@@ -10,15 +10,18 @@
  * then copy latest.yml LAST (installed apps update from it), and update these values. */
 export const WINDOWS_RELEASE = {
   appName: "MAVIN for Windows",
-  versionName: "0.3.12",
+  versionName: "0.4.0",
   /** Release date shown on the website. */
   releaseDate: "2026-11-30",
-  fileName: "MAVIN-Offline-Setup-0.3.12.exe",
-  sizeBytes: 110_556_670,
-  sha256: "36C3F62AAFB0CD2BD95C776AE39B3F795695D67D60AFA3FA15EA84822E5E771E",
+  fileName: "MAVIN-Offline-Setup-0.4.0.exe",
+  sizeBytes: 110_559_198,
+  sha256: "1A38D5684AE41E13325F148076D2F7150B526CE3D308DB2E63BC68DF0002E401",
   needs: "Windows 10 or 11 (64-bit)",
-  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.3.12.exe",
+  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.0.exe",
   notes: [
+    "Fixed: medicines newly added to the shared list could be missing on this computer. A copy that is hours behind now catches up first, and without internet the newest products saved on this computer are shown.",
+    "Lost device key: the business owner can restore it with a code sent by email. The computer stays the same device, so sales waiting to sync go through.",
+    "When MAVIN.pk merges a product you added with the same shared product, your stock, prices and bills move to it; if the pack size differs, they are converted so the number of units stays the same.",
     "Fewer waits and less data: when this computer's copy is slightly behind, it fetches only what changed and then answers invoice and purchase searches itself.",
     "The shared medicine and product list updates every 3 hours, or at once with Sync now; your own sales and stock stay current as before.",
     "A new version keeps this computer's copy: only the lists that changed are downloaded again.",
