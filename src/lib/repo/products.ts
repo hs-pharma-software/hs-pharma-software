@@ -343,7 +343,8 @@ export async function searchProductsByNameOrBarcode(term: string, opts: { servic
     const exact = await findProductByBarcode(term);
     if (exact.length) return exact;
   }
-  const match = wordsAnywhere(searchWords(term));
+  // The business's own products by any part of what Product Details searches.
+  const match = wordsAnywhere(searchWords(term), ["name", "barcode", "description", "company_name"]);
   const found = new Map<string, Product>();
   const add = (rows: Product[]) => { for (const r of rows) if (found.size < limit && !found.has(r.id)) found.set(r.id, r); };
   const shared = sharedRows(currentBusinessType(), "p");

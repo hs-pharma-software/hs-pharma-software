@@ -48,7 +48,7 @@ const callAs = (caller: Caller): ReplicaCall => async <R,>(body: Record<string, 
   if (body.action === "tables") return (await replicaTables(sql, caller, info, BR)) as R;
   if (body.action === "page") return (await replicaPage(sql, caller, info, BR, body.table, body.after)) as R;
   const { tables } = await replicaTables(sql, caller, info, BR);
-  return (await replicaChanges(sql, caller, info, BR, body.since, new Set(tables))) as R;
+  return (await replicaChanges(sql, caller, info, caller.role === "super_admin" ? undefined : BR, body.since, new Set(tables), body)) as R;
 };
 const call = callAs(owner);
 
@@ -185,6 +185,91 @@ test("an update cut off keeps its position, and receiving the same changes again
   await followCopy(m, call);
   assert.deepEqual(copyCustomers(m), serverCustomers());
   assert.equal(await followCopy(m, call), 0);
+});
+
+test("the shared catalogue waits for its own turn; the business's records, and the products of changed stock, do not", async () => {
+  const pharmacy: Caller = { ...owner, businessType: "retail_pharmacy" };
+  const product = (id: string, tenant: string | null, name: string, packing = 10) =>
+    ins("products", { id, tenant_id: tenant, catalog_group: tenant ? null : "pharma", name, packing, created_at: T, updated_at: T });
+  product("own", "t1", "Own syrup");
+  product("sh1", null, "Shared one");
+  product("sh2", null, "Shared two");
+  ins("product_batches", { id: "b1", product_id: "sh1", tenant_id: "t1", branch_id: "br-a", qty: 3, purchase_price: 10, created_at: T, updated_at: T });
+  const m = newCopy();
+  const as = callAs(pharmacy);
+  await fillCopy(m, as);
+  const filledAt = m.meta("replica_shared_at");
+  assert.ok(filledAt, "a first copy counts as a catalogue update");
+  const row = (id: string) => m.query(`SELECT name, packing FROM products WHERE id = ?`, [id])[0];
+  const qty = () => m.query(`SELECT qty FROM product_batches WHERE id = 'b1'`, [])[0].qty;
+
+  // Someone else renames a shared product; this business renames its own and sells.
+  db.prepare(`UPDATE products SET name = 'Shared two renamed' WHERE id = 'sh2'`).run();
+  db.prepare(`UPDATE products SET name = 'Own syrup 2' WHERE id = 'own'`).run();
+  // A new pack size converts a shared product and this business's stock.
+  db.prepare(`UPDATE products SET packing = 14 WHERE id = 'sh1'`).run();
+  db.prepare(`UPDATE product_batches SET qty = 2.5 WHERE id = 'b1'`).run();
+  m.setMeta("replica_shared_at", "2026-01-01T00:00:00.000Z");
+  await followCopy(m, as, { shared: false });
+  assert.equal(row("own").name, "Own syrup 2");
+  assert.deepEqual([qty(), row("sh1").packing], [2.5, 14], "converted stock never arrives without its product's new pack size");
+  assert.equal(row("sh2").name, "Shared two", "other shared changes wait");
+  assert.equal(m.meta("replica_shared_at"), "2026-01-01T00:00:00.000Z");
+  assert.equal(await followCopy(m, as, { shared: false }), 0, "nothing of its own: nothing downloaded");
+
+  // The 3-hour turn (or Sync now): everything shared since the last one, once.
+  await followCopy(m, as, { shared: true });
+  assert.equal(row("sh2").name, "Shared two renamed");
+  assert.ok(m.meta("replica_shared_at")! > filledAt!.slice(0, 10));
+  assert.equal(await followCopy(m, as, { shared: true }), 0);
+});
+
+test("the Super Admin's computer keeps the catalogue and admin lists, and follows every business's product changes", async () => {
+  const admin: Caller = { userId: "sa", role: "super_admin", tenantId: null, permissions: null };
+  ins("products", { id: "p1", tenant_id: "t1", name: "Own of t1", created_at: T, updated_at: T });
+  ins("products", { id: "sh", tenant_id: null, catalog_group: "pharma", name: "Shared", created_at: T, updated_at: T });
+  const m = newCopy("admin.db");
+  const as = callAs(admin);
+  await fillCopy(m, as);
+  assert.deepEqual([...copiedTables(m)].sort(), ["categories", "generic_names", "plan_addons", "products", "sub_categories", "subscription_plans", "tenants", "uoms", "users"]);
+  assert.deepEqual(m.query(`SELECT id FROM products ORDER BY id`, []).map((r) => r.id), ["p1", "sh"]);
+  assert.deepEqual(m.query(`SELECT id FROM tenants WHERE id IN ('t1', 't2') ORDER BY id`, []).map((r) => r.id), ["t1", "t2"]);
+  assert.equal(m.query(`SELECT COUNT(*) AS n FROM customers`, [])[0].n, 0);
+  assert.ok(!answerableLocally(`SELECT * FROM customers`, copiedTables(m), m.tableNames()), "a list not kept is never read as empty");
+  db.prepare(`UPDATE products SET name = 'Changed' WHERE id IN ('p1', 'sh')`).run();
+  db.prepare(`UPDATE tenants SET name = 'Renamed' WHERE id = 't2'`).run();
+  await followCopy(m, as);
+  assert.deepEqual(m.query(`SELECT name FROM products`, []).map((r) => r.name), ["Changed", "Changed"]);
+  assert.equal(m.query(`SELECT name FROM tenants WHERE id = 't2'`, [])[0].name, "Renamed");
+});
+
+test("a newer app version keeps the copy: only tables that gained something are copied again", async () => {
+  const m = newCopy();
+  await fillCopy(m, call);
+  const cursor = m.meta("replica_cursor");
+  m.close();
+  // The next version: a new table, and a new column on one table.
+  const newer = `${SCHEMA_SQL}\nCREATE TABLE brand_new (id TEXT PRIMARY KEY, tenant_id TEXT, name TEXT);\nALTER TABLE rest_menu_items ADD COLUMN spice TEXT NOT NULL DEFAULT 'mild';\n`;
+  const up = new Mirror(join(root, "copy.db"), newer);
+  copies.push(up);
+  assert.equal(copyReady(up), true, "still readable");
+  assert.equal(up.query(`SELECT COUNT(*) AS n FROM customers`, [])[0].n, 2300, "not downloaded again");
+  assert.equal(up.meta("replica_cursor"), cursor);
+  assert.deepEqual(up.query(`SELECT spice FROM rest_menu_items`, []).map((r) => r.spice), ["mild"]);
+  assert.ok(up.tableNames().has("brand_new"));
+  assert.ok(!copiedTables(up).has("rest_menu_items"), "read from MAVIN.pk until copied again");
+  assert.ok(copiedTables(up).has("customers"));
+  net.calls = 0;
+  const asked: string[] = [];
+  await fillCopy(up, async <R,>(body: Record<string, unknown>): Promise<R> => { if (body.action === "page") asked.push(String(body.table)); return call<R>(body); });
+  assert.deepEqual(asked, ["rest_menu_items"], "only that table (the server does not know the new one yet)");
+  assert.ok(copiedTables(up).has("rest_menu_items"));
+  up.close();
+  // A rebuilt table (its rules changed) cannot be upgraded: the copy is made again.
+  const rebuilt = newer.replace("CREATE TABLE brand_new (id TEXT PRIMARY KEY, tenant_id TEXT, name TEXT);", "CREATE TABLE brand_new (id TEXT PRIMARY KEY, tenant_id TEXT, name TEXT CHECK (name <> ''));");
+  const again = new Mirror(join(root, "copy.db"), rebuilt);
+  copies.push(again);
+  assert.equal(copyReady(again), false);
 });
 
 test("product changes reach every computer of the branch: the shared catalogue too, another business's never", async () => {

@@ -19,6 +19,13 @@ export const REPLICA_EXCLUDED = new Set([
   "web_audit", "web_requests", "web_revisions", "web_files", "web_media", "web_domains", "web_sites", "web_pages", "web_products",
 ]);
 
+/** The platform owner's (Super Admin) copy: the catalogue and the admin lists,
+ * followed through the change log. Never a business's stock, prices, sales,
+ * customers or patients. */
+export const ADMIN_COPY_TABLES = ["categories", "generic_names", "products", "sub_categories", "tenants", "uoms", "users"];
+/** Its small platform tables, which have no change log: sent whole with every check. */
+export const ADMIN_COPY_WHOLE = ["plan_addons", "subscription_plans"];
+
 /** How a table belongs to a business: by its tenant_id column, the tenants
  * table itself (its id), or settings (keys "<tenant id>::name"). Null: not a
  * business's table (platform tables). */

@@ -22,8 +22,10 @@ const HISTORY_PARENT: Record<string, { table: string; column: string }> = {
 };
 
 const WRITE = /\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX|ANALYZE|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
-/** How often each table is copied again in full (between: only what changed). */
-export const MIRROR_FULL_EVERY_MS = 7 * 24 * 3_600_000;
+/** How often each table is copied again in full (between: only what changed,
+ * deletions included). Rarely: every computer copying a large catalogue again
+ * is a large share of the database's reading. */
+export const MIRROR_FULL_EVERY_MS = 30 * 24 * 3_600_000;
 
 /** Only one SELECT (or WITH ... SELECT); string literals and comments are ignored when checking. */
 export function readOnlySql(sql: string): boolean {
@@ -51,6 +53,67 @@ const LOCAL_INDEXES = [
  * thousands of products is otherwise read from the disk over and over. */
 const READ_TUNING = "PRAGMA cache_size = -65536; PRAGMA mmap_size = 268435456; PRAGMA temp_store = MEMORY;";
 
+/** The CHECK and UNIQUE rules of a table, to tell whether it was rebuilt. */
+const rulesOf = (sql: string) => (sql.replace(/--[^\n]*/g, "").match(/\b(?:CHECK|UNIQUE)\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/gi) ?? []).map((r) => r.replace(/\s+/g, "").toLowerCase()).sort().join();
+
+/** A new app version with a new structure: the new tables and columns are added
+ * to the copy and only those tables are copied again, so a large catalogue is
+ * not downloaded with every update. False when the file cannot be brought up to
+ * date that way (it is then made again). */
+export function upgradeCopy(path: string, schemaSql: string, version: string): boolean {
+  let want: DatabaseSync | null = null, have: DatabaseSync | null = null;
+  try {
+    want = new DatabaseSync(":memory:");
+    want.exec(schemaSql);
+    have = new DatabaseSync(path);
+    have.exec("PRAGMA foreign_keys = OFF");
+    if (!have.prepare(`SELECT 1 FROM mirror_meta WHERE key = 'schema'`).get()) return false;
+    if ((have.prepare(`PRAGMA quick_check(1)`).get() as { quick_check?: string } | undefined)?.quick_check !== "ok") return false;
+    type Obj = { name: string; sql: string };
+    const objects = (d: DatabaseSync, type: string) => d.prepare(`SELECT name, sql FROM sqlite_master WHERE type = ? AND name NOT LIKE 'sqlite_%' AND sql IS NOT NULL`).all(type) as unknown as Obj[];
+    type Col = { name: string; type: string; notnull: number; dflt_value: unknown; pk: number };
+    const columns = (d: DatabaseSync, t: string) => d.prepare(`PRAGMA table_info("${t}")`).all() as unknown as Col[];
+    const keys = (c: Col[]) => c.filter((x) => x.pk).sort((a, b) => a.pk - b.pk).map((x) => x.name).join();
+    have.exec("BEGIN");
+    for (const t of objects(have, "trigger")) have.exec(`DROP TRIGGER IF EXISTS "${t.name}"`);
+    const mine = new Map(objects(have, "table").map((t) => [t.name, t.sql]));
+    const changed: string[] = [];
+    for (const t of objects(want, "table")) {
+      const old = mine.get(t.name);
+      if (old === undefined) { have.exec(t.sql); changed.push(t.name); continue; }
+      const was = columns(have, t.name), now = columns(want, t.name);
+      if (keys(was) !== keys(now) || rulesOf(old) !== rulesOf(t.sql)) return false;
+      const known = new Set(was.map((c) => c.name));
+      for (const c of now.filter((x) => !known.has(x.name))) {
+        const fallback = c.dflt_value ?? (c.notnull ? (/INT|REAL|NUM/i.test(c.type) ? 0 : "''") : null);
+        have.exec(`ALTER TABLE "${t.name}" ADD COLUMN "${c.name}" ${c.type}${c.notnull ? " NOT NULL" : ""}${fallback === null ? "" : ` DEFAULT ${fallback}`}`);
+        if (!changed.includes(t.name)) changed.push(t.name);
+      }
+    }
+    const indexes = new Set(objects(have, "index").map((i) => i.name));
+    for (const i of objects(want, "index")) if (!indexes.has(i.name)) have.exec(i.sql);
+    const meta = have.prepare(`SELECT value FROM mirror_meta WHERE key = ?`);
+    const forget = have.prepare(`DELETE FROM mirror_meta WHERE key = ?`);
+    for (const t of changed) for (const k of ["mirror_since", "mirror_full", "mirror_cursor", "hist_since", "hist_full", "hist_cursor"]) forget.run(`${k}:${t}`);
+    const copied = (meta.get("replica_tables") as { value?: string } | undefined)?.value;
+    if (copied) {
+      const left = (JSON.parse(copied) as string[]).filter((t) => !changed.includes(t));
+      have.prepare(`UPDATE mirror_meta SET value = ? WHERE key = 'replica_tables'`).run(JSON.stringify(left));
+    }
+    // A first copy half way through starts its list again.
+    forget.run("replica_fill");
+    have.prepare(`UPDATE mirror_meta SET value = ? WHERE key = 'schema'`).run(version);
+    have.exec("COMMIT");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    // Closing undoes a change that was not committed.
+    try { have?.close(); } catch { /* closed */ }
+    try { want?.close(); } catch { /* closed */ }
+  }
+}
+
 export class Mirror {
   private rw: DatabaseSync;
   private ro: DatabaseSync;
@@ -60,13 +123,13 @@ export class Mirror {
     this.path = path;
     mkdirSync(dirname(path), { recursive: true });
     const version = createHash("sha256").update(schemaSql).digest("hex").slice(0, 16);
-    // A new app version with a new structure: the cache is simply rebuilt.
+    // A new app version with a new structure: upgraded in place, else made again.
     if (existsSync(path)) {
       const probe = new DatabaseSync(path);
       let same = false;
       try { same = (probe.prepare(`SELECT value FROM mirror_meta WHERE key = 'schema'`).get() as { value?: string } | undefined)?.value === version; } catch { same = false; }
       probe.close();
-      if (!same) for (const f of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(f)) unlinkSync(f);
+      if (!same && !upgradeCopy(path, schemaSql, version)) for (const f of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(f)) unlinkSync(f);
     }
     const fresh = !existsSync(path);
     this.rw = new DatabaseSync(path);

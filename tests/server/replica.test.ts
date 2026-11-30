@@ -79,7 +79,44 @@ test("the tables a login may copy: business data yes, credentials and server rec
   // A cashier without the Purchase, Suppliers or Reports section: no purchases (as online).
   const staffTables = (await replicaTables(sql, cashier, info, BR_A)).tables;
   assert.ok(!staffTables.includes("purchases") && staffTables.includes("invoices"));
-  await assert.rejects(replicaTables(sql, { ...owner(), role: "super_admin", tenantId: null } as Caller, info), /business login/);
+  // A distributor (Sub Super) or a login without a business has no copy.
+  await assert.rejects(replicaTables(sql, { ...admin, platformRole: "distributor" } as Caller, info), /business login/);
+  await assert.rejects(replicaTables(sql, { ...owner(), tenantId: null } as Caller, info), /business login/);
+});
+
+const admin: Caller = { userId: "sa", role: "super_admin", tenantId: null, permissions: null };
+
+test("the platform owner's copy: the catalogue and admin lists only, without passwords; never stock, sales, customers or settings", async () => {
+  ins("products", { id: "p-shared", name: "Shared med", catalog_group: "pharma", created_at: T, updated_at: T });
+  ins("subscription_plans", { id: "plan-1", name: "Basic", created_at: T, updated_at: T });
+  const { tables } = await replicaTables(sql, admin, info);
+  assert.deepEqual(tables, ["categories", "generic_names", "plan_addons", "products", "sub_categories", "subscription_plans", "tenants", "uoms", "users"]);
+  assert.deepEqual((await copyAll(admin, "products", undefined)).map((r) => r.id), ["p-shared", "p-t1", "p-t2"]);
+  const users = await copyAll(admin, "users", undefined);
+  assert.equal(users.length, 3);
+  for (const u of users) assert.deepEqual(Object.keys(u).filter((k) => /pass|hash|salt|secret|token|pin/i.test(k)), []);
+  for (const t of await Promise.all(tables.map((t) => copyAll(admin, t, undefined)))) for (const r of t) assert.deepEqual(Object.keys(r).filter((k) => /password|secret|token|salt/i.test(k)), []);
+  for (const t of ["product_batches", "purchases", "invoices", "customers", "clinic_patients", "settings", "price_list"]) await assert.rejects(replicaPage(sql, admin, info, undefined, t, ""), /Unknown table/, t);
+});
+
+test("the platform owner's copy follows every business's changes to those lists, and nothing else", async () => {
+  const { seq, tables } = await replicaTables(sql, admin, info);
+  db.prepare(`UPDATE products SET name = 'One' WHERE id = 'p-t1'`).run();
+  db.prepare(`UPDATE products SET name = 'Two' WHERE id = 'p-t2'`).run();
+  db.prepare(`UPDATE tenants SET name = 'Renamed' WHERE id = 't2'`).run();
+  db.prepare(`UPDATE product_batches SET qty = 3 WHERE id = 'b-t1'`).run();
+  ins("customers", { id: "c-new", tenant_id: "t1", name: "New", created_at: T, updated_at: T });
+  const r = await replicaChanges(sql, admin, info, undefined, seq, new Set(tables));
+  assert.deepEqual(r.upserts.products.map((p) => p.name).sort(), ["One", "Two"]);
+  assert.deepEqual(r.upserts.tenants.map((p) => p.name), ["Renamed"]);
+  assert.deepEqual(Object.keys(r.upserts).filter((t) => !tables.includes(t)), []);
+  assert.deepEqual([r.deletes, r.more], [{}, false]);
+  assert.ok(r.seq > seq);
+  // A plan has no change log: a change to it still arrives with the next check.
+  ins("subscription_plans", { id: "plan-2", name: "Pro", created_at: T, updated_at: T });
+  const next = await replicaChanges(sql, admin, info, undefined, r.seq, new Set(tables));
+  assert.ok(next.upserts.subscription_plans.some((p) => p.id === "plan-2"));
+  assert.deepEqual([next.upserts.products, next.seq], [undefined, r.seq]);
 });
 
 test("the first copy holds only this business and branch, without passwords, secrets or hidden purchase prices", async () => {

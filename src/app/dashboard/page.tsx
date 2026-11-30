@@ -289,7 +289,7 @@ function GeneralStoreDashboard() {
   const dateLabel = now.toLocaleDateString("en-PK", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const [logo, setLogo] = useState<string | null>(null);
   useEffect(() => {
-    if (tauriReady) void loadLogo().then(setLogo);
+    if (tauriReady) void loadLogo().then(setLogo).catch(() => undefined);
   }, [tauriReady]);
 
   return (
@@ -517,7 +517,7 @@ function GeneralDashboard() {
   const dateLabel = now.toLocaleDateString("en-PK", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const [logo, setLogo] = useState<string | null>(null);
   useEffect(() => {
-    if (tauriReady) void loadLogo().then(setLogo);
+    if (tauriReady) void loadLogo().then(setLogo).catch(() => undefined);
   }, [tauriReady]);
 
   return (

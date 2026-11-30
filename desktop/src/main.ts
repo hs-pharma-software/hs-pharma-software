@@ -18,9 +18,9 @@ import { join, normalize } from "node:path";
 import { pathToFileURL } from "node:url";
 import { OfflineDevice, TransportError, type OriginalInvoice, type SaleInput, type SecretStore, type Transport } from "./core/device";
 import { Mirror, readOnlySql } from "./core/mirror";
-import { answerableLocally, catalogueOnly, copiedTables, copyReady, fillCopy, followCopy } from "./core/replicaSync";
+import { answerableLocally, catalogueOnly, copiedTables, copyReady, fillCopy, followCopy, restartCopy } from "./core/replicaSync";
 import { dataLocation } from "./core/dataLocation";
-import { AFTER_SAVE_MS, REFRESH_AFTER_AWAY_MS, answerFromCopy, copyFresh, dueWhileInUse, syncInterval, syncNeeded } from "./core/syncPolicy";
+import { AFTER_SAVE_MS, CATCH_UP_WAIT_MS, REFRESH_AFTER_AWAY_MS, answerFromCopy, catalogueDue, copyFresh, dueWhileInUse, syncInterval, syncNeeded } from "./core/syncPolicy";
 import { callAllowed, PROTOCOL_VERSION, type CallModule } from "../../src/offline/protocol";
 
 const API_BASE = (process.env.MAVIN_API_BASE || "https://app.mavin.pk").replace(/\/+$/, "");
@@ -239,7 +239,19 @@ async function pageRequest(a: unknown) {
   const body = method === "GET" ? undefined : typeof o.body === "string" ? o.body : undefined;
   // A save (anything but a read): screens read MAVIN.pk until the copy has it, which is fetched at once.
   const saving = method !== "GET" && !path.startsWith("/api/replica") && !path.startsWith("/api/auth/me") && !safeToRepeat(method, path, body);
-  if (saving) markSaved();
+  if (!saving) return sendPage(path, method, headers, body, false);
+  markSaved();
+  const sent = sendPage(path, method, headers, body, true);
+  const settled = sent.then(() => undefined, () => undefined);
+  savesOnTheWay.add(settled);
+  void settled.then(() => savesOnTheWay.delete(settled));
+  return sent;
+}
+
+/** Saves from the page that MAVIN.pk has not answered yet: until it has, the copy cannot hold them. */
+const savesOnTheWay = new Set<Promise<void>>();
+
+async function sendPage(path: string, method: "GET" | "POST", headers: Record<string, string>, body: string | undefined, saving: boolean) {
   for (let attempt = 0; ; attempt++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 30_000);
@@ -267,6 +279,8 @@ function safeToRepeat(method: string, path: string, body: string | undefined) {
   if (method === "GET" || path.startsWith("/api/auth/login")) return true;
   // Reading shared catalogue prices changes nothing of the business's own.
   if (path.startsWith("/api/catalog/prices") && /"action":"(defaults|notices)"/.test(body ?? "")) return true;
+  // Super Admin > Duplicate Products: its lists.
+  if (path.startsWith("/api/catalog/duplicates") && /"action":"(pairs|plan|strength-plan|log|usage)"/.test(body ?? "")) return true;
   if (!path.startsWith("/api/db") || !body) return false;
   try {
     const b = JSON.parse(body) as { statements?: { sql?: unknown }[] };
@@ -307,13 +321,17 @@ function openMirror() {
 function overlay() {
   const id = device.identity;
   if (!id) return;
-  for (const m of [mirror, replica?.m]) {
+  // Never the platform owner's copy: this business's sales have no place in it.
+  for (const m of [mirror, replica && !replica.admin ? replica.m : null]) {
     if (!m) continue;
     try { m.overlay(device.localSales(30), device.stockNow(), id.tenantId, id.branchId); } catch (e) { console.error("[copy] overlay", e); }
   }
 }
 
 // ── The local copy of the business (Phase 1: fast screens for every business) ──
+//
+// The platform owner (Super Admin) has one too, of the catalogue and the admin
+// lists only. It answers screens like a business's, and offline.
 //
 // One copy per login and branch, filled on first use and then kept up to
 // date from MAVIN.pk's change log every few seconds (core/replicaSync.ts).
@@ -323,7 +341,9 @@ function overlay() {
 
 let replicaFailures = 0;
 let replicaRetryAt = 0;
-let replica: { m: Mirror; userId: string; tenantId: string; branch: string } | null = null;
+let replica: { m: Mirror; userId: string; tenantId: string; branch: string; admin: boolean } | null = null;
+/** "Sync now": the next run asks for the shared catalogue too, due or not. */
+let wantCatalogue = false;
 /** The branch the page last asked for (X-Branch); "" = the login's default. */
 let pageBranch = "";
 /** When something was last saved from this computer, and when the copy last caught up after starting at a time. */
@@ -348,8 +368,11 @@ async function asLogin<T>(path: string, body: unknown, extraHeaders: Record<stri
   if (cookies.size) headers.Cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join("; ");
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 60_000);
+  // A kept-alive connection the server had closed: asking again is harmless for the copy's questions.
+  const repeatable = path.startsWith("/api/auth/me") || path.startsWith("/api/replica");
+  const send = () => fetch(`${API_BASE}${path}`, { method: body === undefined ? "GET" : "POST", headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctrl.signal });
   try {
-    const res = await fetch(`${API_BASE}${path}`, { method: body === undefined ? "GET" : "POST", headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctrl.signal });
+    const res = await send().catch((e) => { if (repeatable && droppedConnection(e)) return send(); throw e; });
     keepCookies(res);
     const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
     if (!res.ok || data === null) throw new Error(data?.error ?? `MAVIN.pk answered ${res.status}`);
@@ -363,12 +386,20 @@ async function asLogin<T>(path: string, body: unknown, extraHeaders: Record<stri
 async function currentReplica() {
   if (!cookies.size) return null;
   const me = await asLogin<{ userId: string; role: string; tenantId: string | null; platformRole: string | null }>("/api/auth/me/", undefined);
-  if (!me.tenantId || me.role === "super_admin" || me.platformRole) return null;
-  if (replica && replica.userId === me.userId && replica.tenantId === me.tenantId && replica.branch === pageBranch) return replica;
+  const admin = me.role === "super_admin" && !me.platformRole;
+  if (!admin && (!me.tenantId || me.role === "super_admin" || me.platformRole)) return null;
+  const tenantId = admin ? "" : me.tenantId!;
+  const branch = admin ? "" : pageBranch;
+  if (replica && replica.userId === me.userId && replica.tenantId === tenantId && replica.branch === branch) return replica;
+  return openCopy(admin ? adminCopyFile(me.userId) : copyFile(tenantId, branch, me.userId), { userId: me.userId, tenantId, branch, admin });
+}
+
+/** Opens a login's copy in place of the one open. */
+function openCopy(file: string, who: { userId: string; tenantId: string; branch: string; admin: boolean }) {
   const schemaFile = join(resources, "schema.sql");
   if (!existsSync(schemaFile)) return null;
   try { replica?.m.close(); } catch { /* closed */ }
-  replica = { m: new Mirror(copyFile(me.tenantId, pageBranch, me.userId), readFileSync(schemaFile, "utf8")), userId: me.userId, tenantId: me.tenantId, branch: pageBranch };
+  replica = { m: new Mirror(file, readFileSync(schemaFile, "utf8")), ...who };
   caughtUpFrom = 0;
   return replica;
 }
@@ -376,24 +407,44 @@ async function currentReplica() {
 const safeName = (s: string) => s.replace(/[^\w-]/g, "_");
 const copyFile = (tenantId: string, branch: string, userId: string) => join(dataRoot, "data", safeName(tenantId), safeName(branch || "default"), "users", safeName(userId), "copy.db");
 
+const adminCopyFile = (userId: string) => join(dataRoot, "data", "_platform", "users", safeName(userId), "copy.db");
+
+/** The platform owner last signed in here and still is (their PIN entered, if one is set), or null. */
+function signedInOwner(): string | null {
+  if (passwordLoginRequired || (hasSavedPin() && !pinUnlocked)) return null;
+  const userId = secrets.get(LAST_USER_KEY);
+  const saved = userId ? secrets.get(sessionKey(userId)) : null;
+  if (!userId || !saved) return null;
+  try {
+    const u = (JSON.parse(saved) as { session?: { user?: { role?: string; platformRole?: string | null } } }).session?.user;
+    return u?.role === "super_admin" && !u.platformRole ? userId : null;
+  } catch { return null; }
+}
+
+/** The platform owner's complete copy on this computer, or null. */
+function ownerCopy(userId: string): Mirror | null {
+  if (replica?.admin && replica.userId === userId) return copyReady(replica.m) ? replica.m : null;
+  const file = adminCopyFile(userId);
+  const r = existsSync(file) ? openCopy(file, { userId, tenantId: "", branch: "", admin: true }) : null;
+  return r && copyReady(r.m) ? r.m : null;
+}
+
 /** Offline: the copy of the login signed in on the offline engine (opened
  * from disk when the app started without internet), if it is complete. */
 function offlineCopy(): Mirror | null {
   const u = device.user;
   const ident = device.identity;
   if (!u || !ident) return null;
-  if (replica) return replica.userId === u.id && replica.tenantId === ident.tenantId && copyReady(replica.m) ? replica.m : null;
+  if (replica && !replica.admin) return replica.userId === u.id && replica.tenantId === ident.tenantId && copyReady(replica.m) ? replica.m : null;
   const file = copyFile(ident.tenantId, "", u.id);
-  const schemaFile = join(resources, "schema.sql");
-  if (!existsSync(file) || !existsSync(schemaFile)) return null;
-  replica = { m: new Mirror(file, readFileSync(schemaFile, "utf8")), userId: u.id, tenantId: ident.tenantId, branch: "" };
-  return copyReady(replica.m) ? replica.m : null;
+  const r = existsSync(file) ? openCopy(file, { userId: u.id, tenantId: ident.tenantId, branch: "", admin: false }) : null;
+  return r && copyReady(r.m) ? r.m : null;
 }
 
 /** Fills the copy the first time, then brings it up to date (one run at a time). */
 let replicaAgain = false;
 function refreshReplica(force = false): Promise<void> {
-  if (force) replicaRetryAt = 0;
+  if (force) { replicaRetryAt = 0; wantCatalogue = true; }
   // Asked again while a run is on (a save just landed): one more run right after it.
   if (replicaBusy) { replicaAgain = true; return replicaBusy; }
   {
@@ -401,13 +452,16 @@ function refreshReplica(force = false): Promise<void> {
       if (quitting || online === false || Date.now() < replicaRetryAt) return;
       const startedAt = Date.now();
       lastCopyRun = startedAt;
+      const asked = wantCatalogue;
+      wantCatalogue = false;
       try {
         const r = await currentReplica();
         if (!r) return;
+        const what = r.admin ? "the catalogue and admin lists" : "this business's data";
         const call = <T,>(body: Record<string, unknown>) => asLogin<{ result: T }>("/api/replica/", body).then((x) => x.result);
-        if (!copyReady(r.m)) replicaNote = "Copying this business's data to this computer…";
-        await fillCopy(r.m, call, (done, total, now) => { replicaNote = `Copying this business's data to this computer: ${now.rows.toLocaleString("en-PK")} records, ${done} of ${total} lists…`; pushStatus(); });
-        await followCopy(r.m, call);
+        if (!copyReady(r.m)) replicaNote = `Copying ${what} to this computer…`;
+        await fillCopy(r.m, call, (done, total, now) => { replicaNote = `Copying ${what} to this computer: ${now.rows.toLocaleString("en-PK")} records, ${done} of ${total} lists…`; pushStatus(); });
+        await followCopy(r.m, call, { shared: r.admin || asked || catalogueDue(r.m.meta("replica_shared_at"), startedAt) });
         overlay();
         replicaNote = null;
         replicaError = null;
@@ -419,8 +473,9 @@ function refreshReplica(force = false): Promise<void> {
           if (lastWriteAt < startedAt) r.m.setMeta("saved_not_copied", "0");
         }
       } catch (e) {
+        wantCatalogue ||= asked;
         replicaRetryAt = Date.now() + Math.min(3_600_000, 60_000 * 2 ** Math.min(replicaFailures++, 6));
-        console.error("[copy]", e instanceof Error ? e.message : e);
+        console.error("[copy]", e instanceof Error ? `${e.message} ${String((e as { cause?: unknown }).cause ?? "")}` : e);
         replicaError = e instanceof Error ? e.message : String(e);
         replicaNote = null;
       }
@@ -433,20 +488,30 @@ function refreshReplica(force = false): Promise<void> {
   return replicaBusy;
 }
 
+/** Brings the copy up to date, including a run asked for while one was on. */
+async function catchUp() {
+  await refreshReplica();
+  if (replicaBusy) await replicaBusy;
+}
+
 /** A read the local copy may answer now (else MAVIN.pk answers it). */
-function localRead(a: unknown): { local: true; rows: Record<string, unknown>[] } | { local: false } {
+async function localRead(a: unknown): Promise<{ local: true; rows: Record<string, unknown>[] } | { local: false }> {
   const o = a as { sql?: unknown; params?: unknown; userId?: unknown; branch?: unknown };
   const r = replica;
   if (!r || typeof o?.sql !== "string" || !copyReady(r.m)) return { local: false };
   // Same login and branch as the page.
-  if (o.userId !== r.userId || String(o.branch ?? "") !== r.branch) return { local: false };
+  if (o.userId !== r.userId || (!r.admin && String(o.branch ?? "") !== r.branch)) return { local: false };
   const tables = r.m.tableNames();
   if (!readOnlySql(o.sql) || !answerableLocally(o.sql, copiedTables(r.m), tables)) return { local: false };
-  const now = Date.now();
-  // Not brought up to date lately: it catches up in the background either way.
-  if (!copyFresh(caughtUpFrom, now) && !replicaBusy) void refreshReplica();
+  const catalogue = catalogueOnly(o.sql, tables);
   // Never while a save from here is not in the copy; the catalogue even while it catches up.
-  if (!answerFromCopy({ savedNotYetCopied: savedNotYetCopied(r.m), catalogueOnly: catalogueOnly(o.sql, tables), caughtUpFrom, now })) return { local: false };
+  const usable = () => replica === r && !savesOnTheWay.size && copyReady(r.m) && answerFromCopy({ savedNotYetCopied: savedNotYetCopied(r.m), catalogueOnly: catalogue, caughtUpFrom, now: Date.now() });
+  // Asking what changed costs the database a few records; MAVIN.pk answering the
+  // screen can cost thousands. So a copy that is behind catches up first.
+  // (While a bill saves in the background there is no wait: the next search must not pause.)
+  if (!usable() && online !== false && !savesOnTheWay.size) await Promise.race([catchUp(), new Promise((done) => setTimeout(done, CATCH_UP_WAIT_MS))]);
+  else if (!copyFresh(caughtUpFrom, Date.now()) && !replicaBusy) void refreshReplica();
+  if (!usable()) return { local: false };
   try {
     return { local: true, rows: r.m.query(o.sql, Array.isArray(o.params) ? o.params : []) };
   } catch {
@@ -472,9 +537,8 @@ function syncAll(force = false): Promise<void> {
       const startedSync = new Date(Date.now() - 1000).toISOString();
       const r = await device.sync({ manual: force }).catch((e) => { console.error("[sync]", e instanceof Error ? e.message : e); return null; });
       // A save from here that MAVIN.pk held or refused: its rows in the copy were never made there; read the copy again.
-      if (r && replica && device.refusedCallsSince(startedSync) > 0) {
-        for (const k of ["replica_ready", "replica_tables", "replica_cursor"]) replica.m.setMeta(k, k === "replica_tables" ? "[]" : "");
-        replica.m.setMeta("replica_fill", "null");
+      if (r && replica && !replica.admin && device.refusedCallsSince(startedSync) > 0) {
+        restartCopy(replica.m);
         void refreshReplica();
       }
       if (!r || r.error) {
@@ -539,7 +603,7 @@ function statusNow() {
     passwordLoginRequired,
     copyRefreshedAt: (replica && copyReady(replica.m) ? replica.m.meta("replica_followed_at") : null) ?? mirror?.meta("refreshed_at") ?? null,
     /** The local copy of the business: complete (screens read it), or being copied. */
-    localCopy: replica ? { ready: copyReady(replica.m), note: replicaNote, error: replicaError, updatedAt: replica.m.meta("replica_followed_at") } : null,
+    localCopy: replica ? { ready: copyReady(replica.m), note: replicaNote, error: replicaError, updatedAt: replica.m.meta("replica_followed_at"), catalogueAt: replica.m.meta("replica_shared_at"), admin: replica.admin } : null,
     /** A newer version: being downloaded, or ready (installed when the app is closed). */
     update,
   };
@@ -740,7 +804,11 @@ const handlers: Record<string, Handler> = {
     secrets.set(sessionKey(userId), JSON.stringify({ username: username.trim().toLowerCase(), session: o.session }));
     secrets.set(LAST_USER_KEY, userId);
     passwordLoginRequired = false;
+    // The password was just accepted: that unlocks, as the PIN does.
+    pinUnlocked = true;
     if (typeof o?.pin === "string" && /^\d{4}$/.test(o.pin.trim())) setSavedPin(userId, o.pin.trim());
+    // The platform owner's copy starts at once (a business's does with its first sync or screens).
+    if (signedInOwner() === userId) void refreshReplica();
     if (device.provisioned) {
       await device.signIn(username, password).catch((e) => console.error("[enrol]", e instanceof Error ? e.message : e));
       void syncAll(true);
@@ -843,9 +911,19 @@ const handlers: Record<string, Handler> = {
   /** Offline: the local copy of the business (the login's own when complete, else the offline sales copy). */
   query: (a) => {
     const o = a as { sql?: unknown; params?: unknown };
-    const m = offlineCopy() ?? (replica && copyReady(replica.m) ? replica.m : mirror);
+    const sql = str(o?.sql, 20000, "query");
+    const params = Array.isArray(o?.params) ? o.params : [];
+    const owner = signedInOwner();
+    if (owner) {
+      const copy = ownerCopy(owner);
+      if (!copy) throw new Error("This computer's copy is not complete yet. Connect to the internet once and let it finish.");
+      // A list it does not keep would read as empty: say so instead.
+      if (!answerableLocally(sql, copiedTables(copy), copy.tableNames())) throw new Error("This needs the internet: this computer keeps the catalogue and the admin lists only.");
+      return copy.query(sql, params);
+    }
+    const m = offlineCopy() ?? (replica && !replica.admin && copyReady(replica.m) ? replica.m : mirror);
     if (!m) throw new Error("This computer has no offline copy yet. Connect to the internet.");
-    return m.query(str(o?.sql, 20000, "query"), Array.isArray(o?.params) ? o.params : []);
+    return m.query(sql, params);
   },
   /** Online: answered from the local copy when it can be (fast), else the page asks MAVIN.pk. */
   read: (a) => localRead(a),
@@ -942,6 +1020,8 @@ function readSyncInterval() {
 /** A computer in use keeps its copy current, so screens read it; one left alone asks nothing. */
 function refreshWhileInUse() {
   if (!win || win.isDestroyed() || quitting) return;
+  // Left alone with the app open: the catalogue is still fetched every few hours.
+  if (replica && !replica.admin && online !== false && copyReady(replica.m) && catalogueDue(replica.m.meta("replica_shared_at"), Date.now()) && Date.now() - lastCopyRun >= everyMs) { void refreshReplica(); return; }
   if (dueWhileInUse({ focused: win.isFocused(), idleSeconds: powerMonitor.getSystemIdleTime(), lastRunAt: lastCopyRun, now: Date.now(), everyMs })) void refreshReplica();
 }
 

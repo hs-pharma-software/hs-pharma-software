@@ -3,11 +3,21 @@
  * - The connection comes back, or the app starts.
  * - Something saved online from this computer: the offline stock catches up.
  * - Screens in use: the local copy is brought up to date when they read it.
+ * - The shared catalogue (products, pack sizes, units): every 3 hours, and on
+ *   "Sync now". The business's own records stay current meanwhile.
  * - Back at the window after a while.
  * - "Sync now".
  * A computer left alone with nothing waiting asks nothing, except to renew its
  * offline selling allowance before it ends. */
 
+/** The shared catalogue is asked for this often. */
+export const CATALOGUE_SYNC_MS = 3 * 3_600_000;
+export function catalogueDue(lastAt: string | null | undefined, now: number): boolean {
+  const last = lastAt ? Date.parse(lastAt) : NaN;
+  return !Number.isFinite(last) || now - last >= CATALOGUE_SYNC_MS;
+}
+/** How long a screen waits for the copy to catch up before MAVIN.pk answers it instead. */
+export const CATCH_UP_WAIT_MS = 4_000;
 /** A copy older than this does not answer an online screen: MAVIN.pk does, while the copy is brought up to date. */
 export const COPY_FRESH_MS = 2 * 60_000;
 /** Back at the window after this long: changes made elsewhere are fetched, so they are here if the internet drops. */

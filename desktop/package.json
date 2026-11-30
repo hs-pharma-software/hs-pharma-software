@@ -1,7 +1,7 @@
 {
   "name": "mavin-desktop",
   "private": true,
-  "version": "0.3.11",
+  "version": "0.3.12",
   "description": "MAVIN.pk offline desktop (pilot)",
   "main": "dist/main.js",
   "scripts": {

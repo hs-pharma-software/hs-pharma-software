@@ -102,7 +102,7 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
                   <RefreshCw size={12} className={busy ? "animate-spin" : ""} /> Sync now
                 </button>
               </>
-            ) : user?.role === "owner" && !off ? (
+            ) : user?.role === "super_admin" ? null : user?.role === "owner" && !off ? (
               <form className="space-y-1.5" onSubmit={async (e) => {
                 e.preventDefault();
                 setBusy(true);
@@ -130,10 +130,11 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
             )}
             {status.localCopy && (
               <section aria-live="polite" className="space-y-1 rounded-lg bg-neutral-50 p-2">
-                <p className="font-medium text-neutral-700">{status.localCopy.ready ? "Products are read from this computer" : "Not ready yet: screens read MAVIN.pk"}</p>
+                <p className="font-medium text-neutral-700">{status.localCopy.ready ? (status.localCopy.admin ? "The catalogue and admin lists are read from this computer" : "Products are read from this computer") : "Not ready yet: screens read MAVIN.pk"}</p>
                 <p className="text-neutral-500">
-                  {status.localCopy.note ?? (status.localCopy.ready ? `This computer's copy was last updated: ${when(status.localCopy.updatedAt)}` : "Preparing this computer's copy of your business…")}
+                  {status.localCopy.note ?? (status.localCopy.ready ? `This computer's copy was last updated: ${when(status.localCopy.updatedAt)}` : "Preparing this computer's copy…")}
                 </p>
+                {status.localCopy.ready && !status.localCopy.admin && <p className="text-neutral-500">Shared catalogue as of {when(status.localCopy.catalogueAt)}: updated every 3 hours, or with Sync now.</p>}
                 {status.localCopy.error && <p className="text-rose-700">The last update failed: {status.localCopy.error}. It is tried again by itself.</p>}
                 {/* Without an offline sales device, this is the only sync button. */}
                 {!status.provisioned && (

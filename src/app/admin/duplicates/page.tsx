@@ -10,6 +10,8 @@ import { FormError } from "@/components/ui/FormError";
 import { notify } from "@/lib/notify";
 import { serverJson } from "@/lib/serverMode";
 import type { DupPair, DupProduct, MergeLogRow, MergeResult } from "@/server/productDuplicates";
+import { BULK_LEVELS, BulkMergeModal } from "./BulkMergeModal";
+import { StrengthModal } from "./StrengthModal";
 
 const card = "rounded-2xl bg-white p-4 shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04] sm:p-5";
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -31,6 +33,10 @@ export default function DuplicateProductsPage() {
   const [error, setError] = useState<string | null>(null);
   const [merging, setMerging] = useState<{ pair: DupPair; keep: "a" | "b" } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  /** The name match chosen for "Select all", and the one now open. */
+  const [level, setLevel] = useState(1);
+  const [bulk, setBulk] = useState<number | null>(null);
+  const [names, setNames] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -78,11 +84,36 @@ export default function DuplicateProductsPage() {
           <div className="w-full max-w-xs"><Input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Product name" aria-label="Search products" /></div>
           <label className="flex items-center gap-2 text-sm text-neutral-600">Names match at least
             <Select value={String(minScore)} onChange={(e) => setMinScore(Number(e.target.value))} aria-label="Lowest match">
-              {[0.5, 0.6, 0.7, 0.8, 0.9].map((s) => <option key={s} value={s}>{Math.round(s * 100)}%</option>)}
+              {[0.5, 0.6, 0.7, 0.8, 0.9, 1].map((s) => <option key={s} value={s}>{Math.round(s * 100)}%</option>)}
             </Select>
           </label>
         </>}
       </div>
+
+      {view === "pairs" && (
+        <section className={`${card} flex flex-wrap items-center gap-x-3 gap-y-2`} aria-label="Merge many at once">
+          <div className="min-w-0 flex-1 basis-64">
+            <h2 className="text-sm font-semibold text-neutral-900">Merge many at once</h2>
+            <p className="text-xs text-neutral-500">Select every duplicate at a name match, check the list, then merge them all.</p>
+          </div>
+          <label className="flex items-center gap-2 whitespace-nowrap text-sm text-neutral-600">Name match
+            <Select value={String(level)} onChange={(e) => setLevel(Number(e.target.value))} aria-label="Name match for select all">
+              {BULK_LEVELS.map((s) => <option key={s} value={s}>{s === 1 ? "100%" : `${Math.round(s * 100)}% and up`}</option>)}
+            </Select>
+          </label>
+          <Button variant="primary" onClick={() => setBulk(level)}><GitMerge size={14} className="mr-1" />Select all</Button>
+        </section>
+      )}
+
+      {view === "pairs" && (
+        <section className={`${card} flex flex-wrap items-center gap-x-3 gap-y-2`} aria-label="Same names, different strengths">
+          <div className="min-w-0 flex-1 basis-64">
+            <h2 className="text-sm font-semibold text-neutral-900">Same names, different strengths</h2>
+            <p className="text-xs text-neutral-500">Adds the strength from the description to repeated names (&quot;Ekma 20mg Cap&quot;, &quot;Ekma 40mg Cap&quot;) and merges those with the same strength.</p>
+          </div>
+          <Button variant="primary" onClick={() => setNames(true)}>Check same names</Button>
+        </section>
+      )}
 
       <FormError message={error} />
 
@@ -95,6 +126,7 @@ export default function DuplicateProductsPage() {
                 <li key={p.key} className={`${card} row-in`} style={{ animationDelay: `${Math.min(i, 10) * 30}ms` }}>
                   <div className="mb-3 flex flex-wrap items-center gap-2">
                     <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${p.score >= 0.9 ? "bg-emerald-100 text-emerald-800" : p.score >= 0.7 ? "bg-sky-100 text-sky-800" : "bg-neutral-100 text-neutral-700"}`}>{Math.round(p.score * 100)}% name match</span>
+                    {p.strengthDiffer && <span className="flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-800 ring-1 ring-rose-200"><AlertTriangle size={12} aria-hidden="true" />Different strength in description: {p.strengthDiffer}</span>}
                     {p.numbersDiffer && <span className="flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200"><AlertTriangle size={12} aria-hidden="true" />Different numbers: {p.numbersDiffer} (strength or pack?)</span>}
                   </div>
                   <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
@@ -111,6 +143,16 @@ export default function DuplicateProductsPage() {
             </ul>
           )}
         </>
+      )}
+
+      {bulk !== null && (
+        <BulkMergeModal call={call} group={group} catalogue={GROUPS.find((g) => g.key === group)!.label} q={q.trim()} level={bulk}
+          onClose={(changed) => { setBulk(null); if (changed) void load(); }} />
+      )}
+
+      {names && (
+        <StrengthModal call={call} group={group} catalogue={GROUPS.find((g) => g.key === group)!.label} q={q.trim()}
+          onClose={(changed) => { setNames(false); if (changed) void load(); }} />
       )}
 
       {merging && (
@@ -166,6 +208,7 @@ function MergeModal({ pair, keep, usage, onClose, onDone }: { pair: DupPair; kee
           <div className="min-w-0 flex-1"><p className="text-xs text-neutral-500">Kept, shown to everyone</p><p className="font-semibold text-emerald-800">{kept.name}</p><p className="text-xs text-neutral-500">Shared catalogue</p></div>
         </div>
         <p className="text-neutral-700">Every record of <b>{gone.name}</b> in every business moves to <b>{kept.name}</b>{lines.length ? `: ${lines.join(", ")}` : ""}. This cannot be undone.</p>
+        {pair.strengthDiffer && <p className="flex gap-1.5 rounded-xl bg-rose-50 px-3 py-2 text-rose-900 ring-1 ring-rose-200"><AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />The descriptions give different strengths ({pair.strengthDiffer}). These are most likely different medicines.</p>}
         {pair.numbersDiffer && <p className="flex gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-amber-900 ring-1 ring-amber-200"><AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />The numbers in the names differ ({pair.numbersDiffer}). Make sure this is the same product and strength.</p>}
         <label className="flex items-start gap-2"><input type="checkbox" checked={fill} onChange={(e) => setFill(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--accent)]" />
           <span>Fill the kept product&apos;s empty fields (barcode, company, generic name, HS code, units) from the merged one</span></label>

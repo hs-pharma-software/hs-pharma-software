@@ -1,6 +1,8 @@
 /** The local copy of the business (Phase 1): the first full copy of every
  * table the signed-in login may read, then only the rows changed since,
- * from MAVIN.pk's change log (/api/replica, read as that login). Screens read
+ * from MAVIN.pk's change log (/api/replica, read as that login). The shared
+ * catalogue has its own position in that log, so it can be asked for less often
+ * than the business's own records. Screens read
  * this copy while it is complete and nothing saved here is still on its way.
  *
  * The first copy is resumable (table by table, page by page): a closed app or
@@ -67,7 +69,11 @@ export async function fillCopy(m: Mirror, call: ReplicaCall, onProgress?: (done:
   }
   // Changes made while copying are applied next from the position taken before the copy started.
   m.setMeta("replica_tables", m.meta("replica_all") ?? "[]");
-  if (!copyReady(m)) m.setMeta("replica_cursor", String(p.seq));
+  if (!copyReady(m)) {
+    m.setMeta("replica_cursor", String(p.seq));
+    m.setMeta("replica_shared_cursor", String(p.seq));
+    m.setMeta("replica_shared_at", new Date().toISOString());
+  }
   m.setMeta("replica_ready", "1");
   m.setMeta("replica_fill", "null");
   m.setMeta("replica_filled_at", new Date().toISOString());
@@ -75,25 +81,36 @@ export async function fillCopy(m: Mirror, call: ReplicaCall, onProgress?: (done:
   return pages;
 }
 
-/** Brings a ready copy up to date from the change log. Returns rows changed. */
-export async function followCopy(m: Mirror, call: ReplicaCall): Promise<number> {
+/** Forgets that the copy is complete, so it is copied again. */
+export function restartCopy(m: Mirror) {
+  for (const k of ["replica_ready", "replica_cursor", "replica_shared_cursor", "replica_shared_at"]) m.setMeta(k, "");
+  m.setMeta("replica_tables", "[]");
+  m.setMeta("replica_fill", "null");
+}
+
+/** Brings a ready copy up to date from the change log: the business's own
+ * records, and with `shared` (the default) the shared catalogue too. Returns rows changed. */
+export async function followCopy(m: Mirror, call: ReplicaCall, o: { shared?: boolean } = {}): Promise<number> {
   if (!copyReady(m)) return 0;
+  const shared = o.shared !== false;
   let n = 0;
   for (let i = 0; i < 100; i++) {
     const since = Number(m.meta("replica_cursor") ?? 0);
-    const r = await call<{ upserts: Record<string, Record<string, unknown>[]>; deletes: Record<string, string[]>; seq: number; more: boolean; reset?: boolean }>({ action: "changes", since });
+    const sharedSince = Number(m.meta("replica_shared_cursor") || since);
+    const r = await call<{ upserts: Record<string, Record<string, unknown>[]>; deletes: Record<string, string[]>; seq: number; sharedSeq?: number; more: boolean; reset?: boolean }>({ action: "changes", since, sharedSince, shared });
     if (r.reset) {
       // Off for longer than MAVIN.pk keeps its change log: copy everything again (screens use MAVIN.pk meanwhile).
-      for (const k of ["replica_ready", "replica_tables", "replica_cursor"]) m.setMeta(k, k === "replica_tables" ? "[]" : "");
-      m.setMeta("replica_fill", "null");
+      restartCopy(m);
       await fillCopy(m, call);
       continue;
     }
-    m.applyChanges(r.upserts, r.deletes, keyOf, () => m.setMeta("replica_cursor", String(r.seq)));
+    // An older server answers both from the one position.
+    m.applyChanges(r.upserts, r.deletes, keyOf, () => { m.setMeta("replica_cursor", String(r.seq)); m.setMeta("replica_shared_cursor", String(r.sharedSeq ?? r.seq)); });
     n += Object.values(r.upserts).reduce((s, x) => s + x.length, 0) + Object.values(r.deletes).reduce((s, x) => s + x.length, 0);
     if (!r.more) break;
   }
   m.setMeta("replica_followed_at", new Date().toISOString());
+  if (shared) m.setMeta("replica_shared_at", new Date().toISOString());
   // A large catch-up changes the tables' sizes: measure them again.
   if (n > 5000) m.analyze();
   return n;

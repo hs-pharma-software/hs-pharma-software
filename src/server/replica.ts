@@ -6,12 +6,16 @@
  * (sqlPolicy.authorize + the tenantScope rewrite): a staff login's copy holds
  * exactly what it may read online (its branch, no purchase prices when they
  * are hidden from it), never another business's rows. Passwords, secrets
- * and credentials never leave the server. */
+ * and credentials never leave the server.
+ *
+ * The platform owner's copy holds the catalogue (shared and every business's
+ * product list) and the admin lists: businesses, plans and logins
+ * (ADMIN_COPY_TABLES), nothing else. */
 import { checkStatements, HttpError } from "./db";
 import { costHidden, HIDDEN_COLUMNS, type Caller } from "./sqlPolicy";
 import type { Schema, Scope } from "./tenantScope";
 import type { Sql } from "./subSupers";
-import { REPLICA_EXCLUDED, replicaTableKind } from "./replicaTables";
+import { ADMIN_COPY_TABLES, ADMIN_COPY_WHOLE, REPLICA_EXCLUDED, replicaTableKind } from "./replicaTables";
 import { KEEP_DAYS, pruneOldest } from "./prune";
 
 export interface ReplicaInfo { names: Set<string>; schema: Schema }
@@ -26,8 +30,18 @@ const SECRET_SETTING = /token|secret|api_?key|pass(word)?|private|pin\b|credenti
 /** The column a table's rows are paged and looked up by. */
 const keyOf = (table: string) => (table === "settings" ? "key" : "id");
 
-function needBusiness(caller: Caller) {
+/** Whose copy: the platform owner's, or a business login's. Others have none. */
+function copyKind(caller: Caller): "admin" | "business" {
+  if (caller.role === "super_admin" && !caller.platformRole) return "admin";
   if (caller.role === "super_admin" || !caller.tenantId) throw new HttpError(403, "The local copy is for a business login.");
+  return "business";
+}
+
+/** Whether a table is part of this kind of copy (before the login's own read rules). */
+function copyable(kind: "admin" | "business", table: string, cols: Set<string>): boolean {
+  if (!cols.has(keyOf(table))) return false;
+  if (kind === "admin") return ADMIN_COPY_TABLES.includes(table) || ADMIN_COPY_WHOLE.includes(table);
+  return !REPLICA_EXCLUDED.has(table) && Boolean(replicaTableKind(table, [...cols]));
 }
 
 /** Runs one SELECT as the login (policy check and business rewrite); null when the login may not read it. */
@@ -55,10 +69,10 @@ function clean(caller: Caller, table: string, rows: Record<string, unknown>[]) {
 
 /** The tables this login's copy holds (those it may read), and the change-log position to follow from after the first copy. */
 export async function replicaTables(sql: Sql, caller: Caller, info: ReplicaInfo, branch?: Scope["branch"]) {
-  needBusiness(caller);
+  const kind = copyKind(caller);
   const tables: string[] = [];
   for (const [t, cols] of info.schema) {
-    if (REPLICA_EXCLUDED.has(t) || !replicaTableKind(t, [...cols]) || !cols.has(keyOf(t))) continue;
+    if (!copyable(kind, t, cols)) continue;
     // The policy check alone (no database access) decides whether this login may read the table.
     try {
       checkStatements(caller, [{ sql: `SELECT * FROM ${t}`, args: [] }], info.names, info.schema, branch);
@@ -72,10 +86,10 @@ export async function replicaTables(sql: Sql, caller: Caller, info: ReplicaInfo,
   return { tables, seq };
 }
 
-function allowed(info: ReplicaInfo, table: unknown): string {
+function allowed(kind: "admin" | "business", info: ReplicaInfo, table: unknown): string {
   const t = String(table ?? "").toLowerCase();
   const cols = info.schema.get(t);
-  if (!cols || REPLICA_EXCLUDED.has(t) || !replicaTableKind(t, [...cols]) || !cols.has(keyOf(t))) throw new HttpError(400, "Unknown table.");
+  if (!cols || !copyable(kind, t, cols)) throw new HttpError(400, "Unknown table.");
   return t;
 }
 
@@ -97,8 +111,7 @@ async function keyIndex(sql: Sql, table: string): Promise<string> {
 
 /** One page of the first copy of a table, in key order (resumable: `after` is the last key received). */
 export async function replicaPage(sql: Sql, caller: Caller, info: ReplicaInfo, branch: Scope["branch"] | undefined, table: unknown, after: unknown) {
-  needBusiness(caller);
-  const t = allowed(info, table);
+  const t = allowed(copyKind(caller), info, table);
   const k = keyOf(t);
   const from = typeof after === "string" ? after : "";
   const rows = await readAs(sql, caller, info, branch, `SELECT * FROM ${t}${await keyIndex(sql, t)} WHERE ${k} > ? ORDER BY ${k} LIMIT ?`, [from, REPLICA_PAGE + 1]);
@@ -111,21 +124,47 @@ export async function replicaPage(sql: Sql, caller: Caller, info: ReplicaInfo, b
 /** The rows changed after `since` (this business's, and shared catalogue rows):
  * current values of those this login may read, and the keys to remove (deleted,
  * or no longer readable by it). */
-/** `tables`: the tables this login copies, or a function giving them (called only when there are changes). */
-export async function replicaChanges(sql: Sql, caller: Caller, info: ReplicaInfo, branch: Scope["branch"] | undefined, since: unknown, tablesOf: Set<string> | (() => Promise<Set<string>>)) {
-  needBusiness(caller);
-  const from = Number.isInteger(Number(since)) && Number(since) >= 0 ? Number(since) : 0;
+/** `tables`: the tables this login copies, or a function giving them (called only when there are changes).
+ * A business's copy follows the shared catalogue from its own position
+ * (`sharedSince`) and may leave it out (`shared: false`): it then asks for it
+ * every few hours, and for the business's own records more often. */
+export async function replicaChanges(sql: Sql, caller: Caller, info: ReplicaInfo, branch: Scope["branch"] | undefined, since: unknown, tablesOf: Set<string> | (() => Promise<Set<string>>), o: { shared?: unknown; sharedSince?: unknown } = {}) {
+  const kind = copyKind(caller);
+  const position = (v: unknown) => (v != null && v !== "" && Number.isInteger(Number(v)) && Number(v) >= 0 ? Number(v) : null);
+  const from = position(since) ?? 0;
+  const withShared = kind === "admin" || o.shared !== false;
+  // An older app sends one position for both.
+  const sharedFrom = kind === "admin" ? from : position(o.sharedSince) ?? from;
+  const lowest = withShared ? Math.min(from, sharedFrom) : from;
   // Older than the kept log (a computer switched off for weeks): it copies everything again.
   const oldest = Number((await sql.execute(`SELECT COALESCE(MIN(seq), 0) AS m FROM data_changes`)).rows[0]?.m ?? 0);
-  if (from > 0 && oldest > from + 1) return { upserts: {}, deletes: {}, seq: from, more: false, reset: true };
+  if (lowest > 0 && oldest > lowest + 1) return { upserts: {}, deletes: {}, seq: from, sharedSeq: sharedFrom, more: false, reset: true };
   // The end of the log now: a business with nothing new moves its position here, so the next
   // check never re-reads other businesses' changes (Turso bills every row scanned).
   const top = Number((await sql.execute(`SELECT COALESCE(MAX(seq), 0) AS m FROM data_changes`)).rows[0]?.m ?? 0);
-  if (top <= from) return { upserts: {}, deletes: {}, seq: from, more: false, reset: false };
-  // Two index range reads (tenant_id, seq): this business's changes, and shared rows. An OR here would scan every business's log.
-  const own = (await sql.execute(`SELECT seq, tbl, row_id FROM data_changes WHERE tenant_id = ? AND seq > ? AND seq <= ? ORDER BY seq LIMIT ?`, [caller.tenantId, from, top, CHANGES_PAGE])).rows;
-  const shared = (await sql.execute(`SELECT seq, tbl, row_id FROM data_changes WHERE tenant_id IS NULL AND seq > ? AND seq <= ? ORDER BY seq LIMIT ?`, [from, top, CHANGES_PAGE])).rows;
-  const log = [...own, ...shared].sort((a, b) => Number(a.seq) - Number(b.seq)).slice(0, CHANGES_PAGE);
+  const upserts: Record<string, Record<string, unknown>[]> = {};
+  const deletes: Record<string, string[]> = {};
+  // The platform owner's small lists without a change log: always as they are now.
+  if (kind === "admin") {
+    for (const t of ADMIN_COPY_WHOLE) {
+      if (!info.schema.has(t)) continue;
+      const rows = await readAs(sql, caller, info, branch, `SELECT * FROM ${t}`, []);
+      if (rows?.length) upserts[t] = clean(caller, t, rows);
+    }
+  }
+  if (top <= from && (!withShared || top <= sharedFrom)) return { upserts, deletes, seq: from, sharedSeq: kind === "admin" ? from : sharedFrom, more: false, reset: false };
+  let log: Record<string, unknown>[];
+  if (kind === "admin") {
+    // Every business's changes to the copied lists: one range of the log, by position.
+    log = (await sql.execute(
+      `SELECT seq, tbl, row_id FROM data_changes WHERE seq > ? AND seq <= ? AND tbl IN (${ADMIN_COPY_TABLES.map(() => "?").join(",")}) ORDER BY seq LIMIT ?`,
+      [from, top, ...ADMIN_COPY_TABLES, CHANGES_PAGE])).rows;
+  } else {
+    // Two index range reads (tenant_id, seq): this business's changes, and shared rows. An OR here would scan every business's log.
+    const own = (await sql.execute(`SELECT seq, tbl, row_id FROM data_changes WHERE tenant_id = ? AND seq > ? AND seq <= ? ORDER BY seq LIMIT ?`, [caller.tenantId, from, top, CHANGES_PAGE])).rows;
+    const shared = withShared ? (await sql.execute(`SELECT seq, tbl, row_id FROM data_changes WHERE tenant_id IS NULL AND seq > ? AND seq <= ? ORDER BY seq LIMIT ?`, [sharedFrom, top, CHANGES_PAGE])).rows : [];
+    log = [...own, ...shared].sort((a, b) => Number(a.seq) - Number(b.seq)).slice(0, CHANGES_PAGE);
+  }
   const tables = !log.length ? new Set<string>() : typeof tablesOf === "function" ? await tablesOf() : tablesOf;
   const byTable = new Map<string, Set<string>>();
   for (const r of log) {
@@ -134,8 +173,6 @@ export async function replicaChanges(sql: Sql, caller: Caller, info: ReplicaInfo
     if (!byTable.has(t)) byTable.set(t, new Set());
     byTable.get(t)!.add(String(r.row_id));
   }
-  const upserts: Record<string, Record<string, unknown>[]> = {};
-  const deletes: Record<string, string[]> = {};
   for (const [t, idSet] of byTable) {
     const k = keyOf(t);
     const ids = [...idSet];
@@ -150,10 +187,21 @@ export async function replicaChanges(sql: Sql, caller: Caller, info: ReplicaInfo
     const gone = ids.filter((id) => !found.has(id));
     if (gone.length) deletes[t] = gone;
   }
+  // Stock or prices without the catalogue (a new pack size converts both): their shared products come along.
+  if (!withShared && (upserts.product_batches || upserts.price_list) && tables.has("products")) {
+    const have = new Set((upserts.products ?? []).map((r) => String(r.id)));
+    const ids = [...new Set([...(upserts.product_batches ?? []), ...(upserts.price_list ?? [])].map((r) => String(r.product_id ?? "")))].filter((id) => id && !have.has(id));
+    for (let i = 0; i < ids.length; i += IN_CHUNK) {
+      const part = ids.slice(i, i + IN_CHUNK);
+      const rows = await readAs(sql, caller, info, branch, `SELECT * FROM products${await keyIndex(sql, "products")} WHERE id IN (${part.map(() => "?").join(",")}) AND tenant_id IS NULL`, part);
+      if (rows?.length) upserts.products = [...(upserts.products ?? []), ...clean(caller, "products", rows)];
+    }
+  }
   // A full page: continue after its last change. Otherwise everything up to `top` has been seen.
   const more = log.length === CHANGES_PAGE;
   const last = more ? Number(log[log.length - 1].seq) : top;
-  return { upserts, deletes, seq: last, more, reset: false };
+  const seq = Math.max(from, last);
+  return { upserts, deletes, seq, sharedSeq: kind === "admin" ? seq : withShared ? Math.max(sharedFrom, last) : sharedFrom, more, reset: false };
 }
 
 /** Keeps the change log bounded (daily job): entries older than `days` go;
