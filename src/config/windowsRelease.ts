@@ -10,15 +10,18 @@
  * then copy latest.yml LAST (installed apps update from it), and update these values. */
 export const WINDOWS_RELEASE = {
   appName: "MAVIN for Windows",
-  versionName: "0.3.11",
+  versionName: "0.3.12",
   /** Release date shown on the website. */
   releaseDate: "2026-11-30",
-  fileName: "MAVIN-Offline-Setup-0.3.11.exe",
-  sizeBytes: 110_552_051,
-  sha256: "79EEA4FB2AC93FE0DC9F7A13EA09B04844DE5F6C786EBE13C5ECA8720C3825EA",
+  fileName: "MAVIN-Offline-Setup-0.3.12.exe",
+  sizeBytes: 110_556_670,
+  sha256: "36C3F62AAFB0CD2BD95C776AE39B3F795695D67D60AFA3FA15EA84822E5E771E",
   needs: "Windows 10 or 11 (64-bit)",
-  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.3.11.exe",
+  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.3.12.exe",
   notes: [
+    "Fewer waits and less data: when this computer's copy is slightly behind, it fetches only what changed and then answers invoice and purchase searches itself.",
+    "The shared medicine and product list updates every 3 hours, or at once with Sync now; your own sales and stock stay current as before.",
+    "A new version keeps this computer's copy: only the lists that changed are downloaded again.",
     "Much faster products with large medicine lists: pages and searches are answered by this computer, and a barcode scan at once.",
     "Search finds names and generic names that start with what you type; your own products and stock are found by any part of the name.",
     "In invoices and purchases, Enter or Tab visits every box of a product, filled ones too, then goes to the next product search. The last purchase rate shows in the purchase rate box.",
@@ -27,7 +30,7 @@ export const WINDOWS_RELEASE = {
     "Fixed: after closing and opening again, your data shows after the PIN (if the password is asked once after this update, enter it).",
     "New invoices and purchases save in the background, so the next one can be entered at once; if a save fails, the form comes back as it was.",
     "New invoices print on the Windows default printer without asking.",
-    "Syncs when there is something to do (a save, the internet returning, Sync now), and keeps this computer's copy up to date while you work.",
+    "Syncs when there is something to do (a save, the internet returning, Sync now), and keeps your records on this computer up to date while you work.",
     "Stock Register: search products (also finished ones), companies, distributors and generic names, and see each product's purchases, sales and available stock, with changes of distributor.",
     "Pharmacies and general stores: when a product's retail price changes, tell others with one answer, and see this week's price and pack size changes on the dashboard.",
     "Opens signed in: no password every time. A 4-digit PIN can lock the app.",
