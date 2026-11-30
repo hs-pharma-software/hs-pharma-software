@@ -41,6 +41,7 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
         <span className={off ? "text-amber-700" : "text-emerald-700"}>{off ? "Offline" : "Online"}</span>
         {pending > 0 && <span className="rounded-full bg-amber-100 px-1.5 font-semibold text-amber-800" title={`${pending} waiting to sync`}>{pending}</span>}
         {problems > 0 && <span className="rounded-full bg-rose-100 px-1.5 font-semibold text-rose-700" title="Need attention">{problems}</span>}
+        {status.localCopy && !status.localCopy.ready && <span className="rounded-full bg-sky-100 px-1.5 font-semibold text-sky-800" title={status.localCopy.note ?? "Copying to this computer"}><RefreshCw size={11} className="animate-spin" aria-hidden="true" /></span>}
         {status.update?.ready && <span className="rounded-full bg-emerald-100 px-1.5 font-semibold text-emerald-800" title={`Version ${status.update.version} installs when you close the app`}>new</span>}
       </button>
       {open && (
@@ -128,9 +129,19 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
               </p>
             )}
             {status.localCopy && (
-              <p className="text-neutral-500">
-                {status.localCopy.note ?? (status.localCopy.ready ? "Fast mode: screens read this computer's copy of your business, brought up to date while you work." : "Preparing this computer's copy of your business…")}
-              </p>
+              <section aria-live="polite" className="space-y-1 rounded-lg bg-neutral-50 p-2">
+                <p className="font-medium text-neutral-700">{status.localCopy.ready ? "Products are read from this computer" : "Not ready yet: screens read MAVIN.pk"}</p>
+                <p className="text-neutral-500">
+                  {status.localCopy.note ?? (status.localCopy.ready ? `This computer's copy was last updated: ${when(status.localCopy.updatedAt)}` : "Preparing this computer's copy of your business…")}
+                </p>
+                {status.localCopy.error && <p className="text-rose-700">The last update failed: {status.localCopy.error}. It is tried again by itself.</p>}
+                {/* Without an offline sales device, this is the only sync button. */}
+                {!status.provisioned && (
+                  <button type="button" disabled={busy || off} onClick={() => void syncNow()} className="inline-flex items-center gap-1 rounded-full border border-neutral-200 bg-white px-2.5 py-1 font-medium hover:bg-neutral-50 disabled:opacity-50">
+                    <RefreshCw size={12} className={busy ? "animate-spin" : ""} /> Sync now
+                  </button>
+                )}
+              </section>
             )}
             <p className="text-neutral-400">App version {status.appVersion ?? "?"}</p>
             {msg && <p className="text-neutral-700">{msg}</p>}

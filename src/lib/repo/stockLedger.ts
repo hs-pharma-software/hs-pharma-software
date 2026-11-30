@@ -131,6 +131,38 @@ export async function productLedger(productId: string): Promise<LedgerView> {
   };
 }
 
+export interface LastRate {
+  /** Per base unit (pack), as purchases save it. */
+  price: number;
+  date: string;
+  supplierId: string | null;
+  supplier: string | null;
+  qty: number;
+  bonus: number;
+  discPct: number;
+}
+
+/** What a product was last bought at: the latest purchase of all, and the latest
+ * from the chosen distributor when that is a different one. Returns, free lines
+ * and the purchase being edited are left out. */
+export async function lastPurchaseRate(productId: string, supplierId: string | null, exceptPurchaseId: string | null = null): Promise<{ latest: LastRate | null; fromSupplier: LastRate | null }> {
+  const t = requireCurrentTenantId();
+  const one = async (bySupplier: boolean) => {
+    const [r] = await dbSelect<LastRate>(
+      `SELECT pi.purchase_price AS price, substr(pu.date, 1, 10) AS date, pu.supplier_id AS supplierId, s.name AS supplier,
+              COALESCE(NULLIF(pi.received_qty, 0), pi.booked_qty, 0) AS qty, COALESCE(pi.bonus_qty, 0) AS bonus, COALESCE(pi.disc_pct, 0) AS discPct
+       FROM purchase_items pi JOIN purchases pu ON pu.id = pi.purchase_id LEFT JOIN suppliers s ON s.id = pu.supplier_id
+       WHERE pu.tenant_id = ? AND pi.product_id = ? AND pu.deleted_at IS NULL AND pi.deleted_at IS NULL AND COALESCE(pu.is_return, 0) = 0
+         AND COALESCE(pi.purchase_price, 0) > 0 AND pu.id <> ? ${bySupplier ? "AND pu.supplier_id = ?" : ""}
+       ORDER BY pu.date DESC, pu.created_at DESC LIMIT 1`,
+      [t, productId, exceptPurchaseId ?? "", ...(bySupplier ? [supplierId] : [])]
+    );
+    return r ?? null;
+  };
+  const [latest, own] = await Promise.all([one(false), supplierId ? one(true) : Promise.resolve(null)]);
+  return { latest, fromSupplier: own && latest && own.supplierId !== latest.supplierId ? own : null };
+}
+
 export interface LastPurchase { supplierId: string; supplier: string; date: string }
 
 /** Each product's latest purchase (returns apart), to point out a new distributor while a purchase is entered. */

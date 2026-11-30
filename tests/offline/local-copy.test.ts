@@ -42,16 +42,17 @@ const ins = (t: string, r: Record<string, unknown>) => {
 };
 
 /** The desktop's call to /api/replica, answered by the server code as this login. */
-const call: ReplicaCall = async <R,>(body: Record<string, unknown>): Promise<R> => {
+const callAs = (caller: Caller): ReplicaCall => async <R,>(body: Record<string, unknown>): Promise<R> => {
   if (net.failAfter >= 0 && net.calls++ >= net.failAfter) throw new Error("fetch failed");
   const sql = sqliteSql(db);
-  if (body.action === "tables") return (await replicaTables(sql, owner, info, BR)) as R;
-  if (body.action === "page") return (await replicaPage(sql, owner, info, BR, body.table, body.after)) as R;
-  const { tables } = await replicaTables(sql, owner, info, BR);
-  return (await replicaChanges(sql, owner, info, BR, body.since, new Set(tables))) as R;
+  if (body.action === "tables") return (await replicaTables(sql, caller, info, BR)) as R;
+  if (body.action === "page") return (await replicaPage(sql, caller, info, BR, body.table, body.after)) as R;
+  const { tables } = await replicaTables(sql, caller, info, BR);
+  return (await replicaChanges(sql, caller, info, BR, body.since, new Set(tables))) as R;
 };
+const call = callAs(owner);
 
-const newCopy = () => { const m = new Mirror(join(root, "copy.db"), SCHEMA_SQL); copies.push(m); return m; };
+const newCopy = (file = "copy.db") => { const m = new Mirror(join(root, file), SCHEMA_SQL); copies.push(m); return m; };
 
 beforeEach(() => {
   db = fullSchemaDb();
@@ -141,4 +142,71 @@ test("a computer switched off for longer than the kept change log copies everyth
   assert.equal(copyReady(m), true);
   assert.equal(m.query(`SELECT name FROM customers WHERE id = 'c-00001'`, [])[0].name, "Renamed", "a change no longer in the log still arrived");
   assert.equal(m.query(`SELECT COUNT(*) AS n FROM customers`, [])[0].n, 2301);
+});
+
+const serverCustomers = () => (db.prepare(`SELECT id, name FROM customers WHERE tenant_id = 't1' ORDER BY id`).all() as Record<string, unknown>[]).map((r) => ({ ...r }));
+const copyCustomers = (c: Mirror) => c.query(`SELECT id, name FROM customers ORDER BY id`, []);
+
+test("what changes while the first copy is downloading arrives with the next update", async () => {
+  const m = newCopy();
+  let changed = false;
+  await fillCopy(m, async <R,>(body: Record<string, unknown>): Promise<R> => {
+    const r = await call<R>(body);
+    // After the first page of customers: edit and remove rows already copied, add one behind the position and one ahead.
+    if (!changed && body.action === "page" && body.table === "customers") {
+      changed = true;
+      db.prepare(`UPDATE customers SET name = 'Edited meanwhile' WHERE id = 'c-00000'`).run();
+      db.prepare(`DELETE FROM customers WHERE id = 'c-00001'`).run();
+      ins("customers", { id: "c-00000a", tenant_id: "t1", name: "Added behind", created_at: T, updated_at: T });
+      ins("customers", { id: "c-99999", tenant_id: "t1", name: "Added ahead", created_at: T, updated_at: T });
+    }
+    return r;
+  });
+  assert.equal(changed, true);
+  await followCopy(m, call);
+  assert.deepEqual(copyCustomers(m), serverCustomers());
+});
+
+test("an update cut off keeps its position, and receiving the same changes again changes nothing", async () => {
+  const m = newCopy();
+  await fillCopy(m, call);
+  const before = m.meta("replica_cursor")!;
+  db.prepare(`UPDATE customers SET name = 'Once' WHERE id = 'c-00003'`).run();
+  ins("customers", { id: "c-more", tenant_id: "t1", name: "More", created_at: T, updated_at: T });
+  db.prepare(`DELETE FROM customers WHERE id = 'c-00004'`).run();
+  Object.assign(net, { failAfter: 0, calls: 0 });
+  await assert.rejects(followCopy(m, call), /fetch failed/);
+  assert.equal(m.meta("replica_cursor"), before);
+  net.failAfter = -1;
+  await followCopy(m, call);
+  assert.deepEqual(copyCustomers(m), serverCustomers());
+  // The same window delivered a second time.
+  m.setMeta("replica_cursor", before);
+  await followCopy(m, call);
+  assert.deepEqual(copyCustomers(m), serverCustomers());
+  assert.equal(await followCopy(m, call), 0);
+});
+
+test("product changes reach every computer of the branch: the shared catalogue too, another business's never", async () => {
+  const pharmacy: Caller = { ...owner, businessType: "retail_pharmacy" };
+  const product = (id: string, tenant: string | null, name: string) =>
+    ins("products", { id, tenant_id: tenant, catalog_group: tenant ? null : "pharma", name, created_at: T, updated_at: T });
+  product("own", "t1", "Own syrup");
+  product("old", "t1", "To be removed");
+  product("shared", null, "Catalogue tablet");
+  product("theirs", "t2", "Other business's");
+  const counters = [newCopy("counter1.db"), newCopy("counter2.db")];
+  for (const c of counters) await fillCopy(c, callAs(pharmacy));
+  const seen = (c: Mirror) => c.query(`SELECT id, name, deleted_at IS NOT NULL AS gone FROM products ORDER BY id`, []).map((r) => [r.id, r.name, r.gone]);
+  for (const c of counters) assert.deepEqual(seen(c), [["old", "To be removed", 0], ["own", "Own syrup", 0], ["shared", "Catalogue tablet", 0]]);
+
+  product("new", "t1", "New item");
+  db.prepare(`UPDATE products SET name = 'Catalogue tablet 500' WHERE id = 'shared'`).run();
+  db.prepare(`UPDATE products SET deleted_at = ? WHERE id = 'own'`).run(T);
+  db.prepare(`DELETE FROM products WHERE id = 'old'`).run();
+  db.prepare(`UPDATE products SET name = 'Still theirs' WHERE id = 'theirs'`).run();
+  for (const c of counters) {
+    await followCopy(c, callAs(pharmacy));
+    assert.deepEqual(seen(c), [["new", "New item", 0], ["own", "Own syrup", 1], ["shared", "Catalogue tablet 500", 0]]);
+  }
 });

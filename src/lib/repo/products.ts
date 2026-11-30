@@ -6,6 +6,8 @@ import { newId, nowIso } from "../id";
 import { recordOutbox } from "../sync/outbox";
 import { sharedUnitFor } from "./uoms";
 import { PRA_SERVICE, notServiceSql } from "../pra/services";
+import { cachedForHours } from "../cachedForHours";
+import { ANYWHERE_FROM, searchCatalogue, searchWords, startsWith, wordsAnywhere } from "./catalogSearch";
 import type { Product, ProductBatch, PriceListEntry } from "../types";
 
 /** Products belong to one tenant (v29; before that the catalog was shared by
@@ -177,9 +179,9 @@ export interface ProductListRow {
   product_classification: string | null;
 }
 
-/** Products list screen: joins category/UOM names and rolls up available
- * stock + current sale price, matching the reference app's Product Detail
- * grid (`Barcode | Product Name | Company | ... | UOM | Avail Qty`).
+/** Every product at once, for the CSV export: the screen itself reads one page
+ * at a time (listProductsPage). Joins category/UOM names and rolls up available
+ * stock + current sale price.
  * `avail_qty`/`sale_price` are scoped to the logged-in tenant's own stock and
  * pricing. Pharmacy-family tenants also see the shared pharma and general-store
  * catalog products (tenant_id IS NULL, catalog_group set). */
@@ -224,13 +226,14 @@ export async function listProductsForGrid(): Promise<ProductListRow[]> {
       p.hs_code,
       p.fbr_sale_type,
       p.fbr_uom,
+      -- "+tenant_id": found by the product's own index, not every row of the business.
       COALESCE((
         SELECT SUM(pb.qty) FROM product_batches pb
-        WHERE pb.product_id = p.id AND pb.tenant_id = ? AND pb.deleted_at IS NULL
+        WHERE pb.product_id = p.id AND +pb.tenant_id = ? AND pb.deleted_at IS NULL
       ), 0) AS avail_qty,
       (
         SELECT pl.sale_price FROM price_list pl
-        WHERE pl.product_id = p.id AND pl.tenant_id = ? AND pl.deleted_at IS NULL
+        WHERE pl.product_id = p.id AND +pl.tenant_id = ? AND pl.deleted_at IS NULL
         ORDER BY pl.created_at DESC LIMIT 1
       ) AS sale_price
     FROM products p
@@ -289,50 +292,227 @@ export async function getCurrentRates(productId: string): Promise<CurrentRates> 
   };
 }
 
+/** A scanned or typed code: digits only, long enough to be a barcode. */
+export const looksLikeBarcode = (term: string): boolean => /^\d{6,18}$/.test(term.trim());
+
+/** The shared catalogue rows this business reads. "+column" keeps the database
+ * on the name or barcode index instead of gathering the whole catalogue first.
+ * (No forced index: MAVIN.pk's business rewrite runs these statements too.) */
+function sharedRows(businessType: string | null, alias: string): { clause: string; params: string[] } | null {
+  const groups = sharedCatalogGroupsFor(businessType);
+  if (!groups.length) return null;
+  const legacy = groups.includes("pharma") ? ` OR +${alias}.catalog_group IS NULL` : "";
+  return { clause: `+${alias}.tenant_id IS NULL AND (+${alias}.catalog_group IN (${groups.map(() => "?").join(", ")})${legacy})`, params: groups };
+}
+
+/** The product with exactly this barcode: the business's own first. */
+export async function findProductByBarcode(code: string): Promise<Product[]> {
+  const barcode = code.trim();
+  if (!barcode) return [];
+  const t = requireCurrentTenantId();
+  const shared = sharedRows(currentBusinessType(), "p");
+  return dbSelect<Product>(
+    `SELECT p.* FROM products p
+     WHERE p.barcode = ? AND p.deleted_at IS NULL AND ${notServiceSql("p")}
+       AND (+p.tenant_id = ?${shared ? ` OR (${shared.clause})` : ""})
+     ORDER BY (p.tenant_id IS NULL), p.name LIMIT 10`,
+    [barcode, t, ...(shared?.params ?? [])]
+  );
+}
+
 /** Searches the tenant's own products and, for pharmacy-family tenants, the
- * shared pharma/general-store catalog as well. PRA services are found only
- * when asked for (`services`: a PRA invoice lists services and nothing else). */
-export async function searchProductsByNameOrBarcode(term: string, opts: { services?: boolean } = {}): Promise<Product[]> {
-  const like = `%${term}%`;
+ * shared pharma/general-store catalog as well. What the business has in stock
+ * comes first, then its other products, then the catalogue (names and generic
+ * names that start with what was typed; anywhere only when nothing does, see
+ * catalogSearch). PRA services are found only when asked for (`services`: a PRA
+ * invoice lists services and nothing else). */
+export async function searchProductsByNameOrBarcode(term: string, opts: { services?: boolean; limit?: number } = {}): Promise<Product[]> {
   const tenantId = currentTenantId();
+  if (!tenantId) return [];
+  const limit = Math.max(1, Math.min(100, opts.limit ?? 25));
   if (opts.services) {
+    const like = `%${term}%`;
     return dbSelect<Product>(
       `SELECT * FROM products WHERE deleted_at IS NULL AND tenant_id = ? AND product_classification = ?
-         AND (name LIKE ? OR barcode LIKE ? OR pct_code LIKE ?) ORDER BY name ASC LIMIT 25`,
+         AND (name LIKE ? OR barcode LIKE ? OR pct_code LIKE ?) ORDER BY name ASC LIMIT ${limit}`,
       [tenantId, PRA_SERVICE, like, like, like]
     );
   }
-  const sharedGroups = sharedCatalogGroupsFor(currentBusinessType());
-
-  if (sharedGroups.length) {
-    const placeholders = sharedGroups.map(() => "?").join(", ");
-    return dbSelect<Product>(
-      `SELECT * FROM products
-       WHERE deleted_at IS NULL
-         AND (tenant_id = ? OR (tenant_id IS NULL AND catalog_group IN (${placeholders})))
-         AND ${notServiceSql()}
-         AND (name LIKE ? OR barcode LIKE ? OR description LIKE ?)
-       ORDER BY name ASC LIMIT 25`,
-      [tenantId, ...sharedGroups, like, like, like]
-    );
+  // A whole barcode is looked up exactly: at once, however large the catalogue.
+  if (looksLikeBarcode(term)) {
+    const exact = await findProductByBarcode(term);
+    if (exact.length) return exact;
   }
-  return dbSelect<Product>(
-    `SELECT * FROM products WHERE deleted_at IS NULL AND tenant_id = ? AND ${notServiceSql()} AND (name LIKE ? OR barcode LIKE ? OR description LIKE ?) ORDER BY name ASC LIMIT 25`,
-    [tenantId, like, like, like]
-  );
+  const match = wordsAnywhere(searchWords(term));
+  const found = new Map<string, Product>();
+  const add = (rows: Product[]) => { for (const r of rows) if (found.size < limit && !found.has(r.id)) found.set(r.id, r); };
+  const shared = sharedRows(currentBusinessType(), "p");
+
+  // 1. In stock here (own products or catalogue ones): found from this business's batches.
+  add(await dbSelect<Product>(
+    `SELECT p.* FROM products p
+     WHERE p.id IN (SELECT b.product_id FROM product_batches b WHERE b.tenant_id = ? AND b.deleted_at IS NULL AND b.qty > 0)
+       AND p.deleted_at IS NULL AND ${notServiceSql("p")} AND (+p.tenant_id = ?${shared ? ` OR (${shared.clause})` : ""})${match.clause}
+     ORDER BY p.name LIMIT ${limit}`,
+    [tenantId, tenantId, ...(shared?.params ?? []), ...match.params]
+  ));
+  // 2. The business's other products.
+  if (found.size < limit) {
+    add(await dbSelect<Product>(
+      `SELECT p.* FROM products p WHERE p.tenant_id = ? AND p.deleted_at IS NULL AND ${notServiceSql("p")}${match.clause} ORDER BY p.name LIMIT ${limit}`,
+      [tenantId, ...match.params]
+    ));
+  }
+  // 3. The shared catalogue.
+  if (shared && found.size < limit) {
+    add(await searchCatalogue<Product>({ where: `p.deleted_at IS NULL AND ${shared.clause} AND ${notServiceSql("p")}`, params: shared.params, term, limit, anywhere: found.size === 0 }));
+  }
+  return [...found.values()];
+}
+
+export const PRODUCT_PAGE_SIZE = 50;
+
+export interface ProductPageRow extends ProductListRow {
+  /** Who it was last bought from, else the supplier it is assigned to. */
+  distributor: string | null;
+}
+type ListedProduct = Omit<ProductListRow, "avail_qty" | "sale_price">;
+
+const LIST_COLUMNS = `p.id, p.barcode, p.name, p.description, p.company_name, p.catalog_group, p.product_classification,
+  c.name AS category_name, sc.name AS sub_category_name, u.name AS base_unit_name, p.secondary_unit_id, su.name AS secondary_unit_name,
+  COALESCE(p.packing, 1) AS packing, p.hs_code, p.fbr_sale_type, p.fbr_uom`;
+const LIST_JOINS = `LEFT JOIN categories c ON c.id = p.category_id LEFT JOIN sub_categories sc ON sc.id = p.sub_category_id
+  LEFT JOIN uoms u ON u.id = p.base_unit_id LEFT JOIN uoms su ON su.id = p.secondary_unit_id`;
+
+/** Each typed word somewhere in the name, generic name, barcode or company. */
+export function productListMatch(search: string): { clause: string; params: string[] } {
+  const words = search.trim().split(/\s+/).filter(Boolean).slice(0, 6);
+  return {
+    clause: words.map(() => "AND (p.name LIKE ? OR p.description LIKE ? OR p.barcode LIKE ? OR p.company_name LIKE ?)").join(" "),
+    params: words.flatMap((w) => Array<string>(4).fill(`%${w}%`)),
+  };
+}
+
+/** One page of the Product Details list: the business's own products first
+ * (newest first), then the shared catalogue by name. Only the rows shown are
+ * read, with their stock, price and distributor. */
+export async function listProductsPage({ search, page, pageSize = PRODUCT_PAGE_SIZE }: { search: string; page: number; pageSize?: number }): Promise<{ rows: ProductPageRow[]; more: boolean }> {
+  const t = requireCurrentTenantId();
+  const shared = sharedRows(currentBusinessType(), "p");
+  const start = Math.max(0, page) * pageSize;
+  const want = pageSize + 1;
+  let found: ListedProduct[] = [];
+  let exact = false;
+
+  if (looksLikeBarcode(search)) {
+    const rows = await dbSelect<ListedProduct>(
+      `SELECT ${LIST_COLUMNS} FROM products p ${LIST_JOINS}
+       WHERE p.barcode = ? AND p.deleted_at IS NULL AND ${notServiceSql("p")} AND (+p.tenant_id = ?${shared ? ` OR (${shared.clause})` : ""})
+       ORDER BY (p.tenant_id IS NULL), p.name LIMIT ?`,
+      [search.trim(), t, ...(shared?.params ?? []), want]
+    );
+    exact = rows.length > 0;
+    if (exact) found = page === 0 ? rows : [];
+  }
+
+  if (!exact) {
+    const match = productListMatch(search);
+    const own = await dbSelect<ListedProduct>(
+      `SELECT ${LIST_COLUMNS} FROM products p ${LIST_JOINS}
+       WHERE p.tenant_id = ? AND p.deleted_at IS NULL AND ${notServiceSql("p")} ${match.clause}
+       ORDER BY p.created_at DESC, p.id LIMIT ? OFFSET ?`,
+      [t, ...match.params, want, start]
+    );
+    found = own;
+    if (shared && found.length < want) {
+      // How many matching products are the business's own: the catalogue starts after them.
+      const ownTotal = own.length ? start + own.length : Number((await dbSelect<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM products p WHERE p.tenant_id = ? AND p.deleted_at IS NULL AND ${notServiceSql("p")} ${match.clause}`,
+        [t, ...match.params]
+      ))[0]?.n ?? 0);
+      found = found.concat(await cataloguePage(shared, search, want - found.length, Math.max(0, start - ownTotal)));
+    }
+  }
+
+  return { rows: await withStockAndDistributor(t, found.slice(0, pageSize)), more: found.length > pageSize };
+}
+
+/** The catalogue's part of a Product Details page, by name. Searching: the names
+ * that start with the first word; if there are none, the generic names that do;
+ * if there are none of those either, the words anywhere (see catalogSearch). */
+async function cataloguePage(shared: { clause: string; params: string[] }, search: string, limit: number, offset: number): Promise<ListedProduct[]> {
+  const base = `p.deleted_at IS NULL AND ${shared.clause} AND ${notServiceSql("p")}`;
+  const read = (where: string, params: unknown[], order: string, take = limit, skip = offset) =>
+    dbSelect<ListedProduct>(`SELECT ${LIST_COLUMNS} FROM products p ${LIST_JOINS} WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`, [...params, take, skip]);
+  const words = searchWords(search);
+  if (!words.length) return read(base, shared.params, "p.name");
+  const rest = productListMatch(words.slice(1).join(" "));
+  for (const column of ["name", "description"] as const) {
+    const first = startsWith(column, words[0]);
+    const where = `${first.clause} AND ${base} ${rest.clause}`;
+    const params = [...first.params, ...shared.params, ...rest.params];
+    const order = `p.${column} COLLATE NOCASE`;
+    const rows = await read(where, params, order);
+    // This is the list being paged if it has any row at all (a later page may be past its end).
+    if (rows.length || (offset > 0 && (await read(where, params, order, 1, 0)).length)) return rows;
+  }
+  if (search.trim().length < ANYWHERE_FROM) return [];
+  const all = productListMatch(search);
+  return read(`${base} ${all.clause}`, [...shared.params, ...all.params], "+p.name");
+}
+
+/** Who may read purchase records (the server refuses others). */
+function maySeePurchases(): boolean {
+  const user = useAuthStore.getState().currentUser;
+  return !(user?.role === "staff" && Array.isArray(user.permissions)) || user.permissions.some((p) => p === "purchase" || p === "suppliers" || p === "reports");
+}
+
+/** Stock, current sale price and distributor of the rows on one page. */
+async function withStockAndDistributor(t: string, rows: ListedProduct[]): Promise<ProductPageRow[]> {
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.id);
+  const marks = ids.map(() => "?").join(", ");
+  const none = Promise.resolve([] as { id: string; name: string }[]);
+  const [stock, prices, assigned, bought] = await Promise.all([
+    dbSelect<{ id: string; q: number }>(
+      `SELECT product_id AS id, SUM(qty) AS q FROM product_batches WHERE product_id IN (${marks}) AND +tenant_id = ? AND deleted_at IS NULL GROUP BY product_id`, [...ids, t]),
+    dbSelect<{ id: string; sale_price: number }>(
+      `SELECT product_id AS id, sale_price FROM price_list WHERE product_id IN (${marks}) AND +tenant_id = ? AND deleted_at IS NULL ORDER BY created_at`, [...ids, t]),
+    maySeePurchases()
+      ? dbSelect<{ id: string; name: string }>(
+          `SELECT ps.product_id AS id, s.name FROM product_suppliers ps JOIN suppliers s ON s.id = ps.supplier_id
+           WHERE ps.product_id IN (${marks}) AND ps.tenant_id = ? AND ps.deleted_at IS NULL`, [...ids, t])
+      : none,
+    maySeePurchases()
+      ? dbSelect<{ id: string; name: string }>(
+          `SELECT pi.product_id AS id, s.name FROM purchase_items pi JOIN purchases pu ON pu.id = pi.purchase_id JOIN suppliers s ON s.id = pu.supplier_id
+           WHERE pi.product_id IN (${marks}) AND pu.tenant_id = ? AND pi.deleted_at IS NULL AND pu.deleted_at IS NULL AND COALESCE(pu.is_return, 0) = 0
+           ORDER BY pu.date, pu.created_at`, [...ids, t])
+      : none,
+  ]);
+  const have = new Map(stock.map((r) => [r.id, Number(r.q) || 0]));
+  const price = new Map(prices.map((r) => [r.id, r.sale_price]));
+  const from = new Map([...assigned, ...bought].map((r) => [r.id, r.name]));
+  return rows.map((r) => ({ ...r, avail_qty: have.get(r.id) ?? 0, sale_price: price.get(r.id) ?? null, distributor: from.get(r.id) ?? null }));
 }
 
 /** Searches ONLY the shared catalog (tenant_id IS NULL) for a given group.
  * Used during product creation to check for duplicates before creating a
  * new shared master product. */
 export async function searchSharedCatalog(term: string, group: SharedCatalogGroup): Promise<Product[]> {
-  const like = `%${term}%`;
+  return searchCatalogue<Product>({ where: "p.deleted_at IS NULL AND +p.tenant_id IS NULL AND +p.catalog_group = ?", params: [group], term, limit: 25 });
+}
+
+/** Products with exactly this generic name that already have an HS code (the
+ * FBR details of a new product are suggested from them), newest first. */
+export async function productsWithGeneric(generic: string, limit = 200): Promise<Product[]> {
+  const t = requireCurrentTenantId();
+  const shared = sharedRows(currentBusinessType(), "p");
   return dbSelect<Product>(
-    `SELECT * FROM products
-     WHERE deleted_at IS NULL AND tenant_id IS NULL AND catalog_group = ?
-       AND (name LIKE ? OR barcode LIKE ? OR description LIKE ?)
-     ORDER BY name ASC LIMIT 25`,
-    [group, like, like, like]
+    `SELECT p.* FROM products p
+     WHERE p.description COLLATE NOCASE = ? AND p.deleted_at IS NULL AND p.hs_code IS NOT NULL AND (+p.tenant_id = ?${shared ? ` OR (${shared.clause})` : ""})
+     ORDER BY p.updated_at DESC LIMIT ${Math.max(1, Math.min(500, limit))}`,
+    [generic.replace(/\s+/g, " ").trim(), t, ...(shared?.params ?? [])]
   );
 }
 
@@ -345,12 +525,18 @@ export interface UsedSro {
 /** SRO schedule/serial pairs already saved on this tenant's (and the shared
  * catalog's) products, offered when FBR's live SRO lists can't be loaded. */
 export async function listUsedSroValues(): Promise<UsedSro[]> {
-  const { clause, params } = sharedCatalogWhereClause(requireCurrentTenantId(), sharedCatalogGroupsFor(currentBusinessType()));
-  return dbSelect<UsedSro>(
-    `SELECT DISTINCT fbr_sale_type AS sale_type, TRIM(sro_no) AS sro_no, TRIM(sro_item_serial_no) AS sro_item_serial_no
-     FROM products
-     WHERE deleted_at IS NULL AND ${clause} AND TRIM(COALESCE(sro_no, '')) <> ''
+  const t = requireCurrentTenantId();
+  const shared = sharedRows(currentBusinessType(), "p");
+  const read = (where: string, params: unknown[]) => dbSelect<UsedSro>(
+    `SELECT DISTINCT p.fbr_sale_type AS sale_type, TRIM(p.sro_no) AS sro_no, TRIM(p.sro_item_serial_no) AS sro_item_serial_no
+     FROM products p
+     WHERE ${where} AND p.deleted_at IS NULL AND TRIM(COALESCE(p.sro_no, '')) <> ''
      LIMIT 500`,
     params
   );
+  const own = await read("p.tenant_id = ?", [t]);
+  // The catalogue's are read once in a while, not each time the product form opens.
+  const catalogue = shared ? await cachedForHours(`sro.${t}`, 12, () => read(shared.clause, shared.params)) : [];
+  const seen = new Map([...own, ...catalogue].map((r) => [`${r.sale_type}|${r.sro_no}|${r.sro_item_serial_no}`, r]));
+  return [...seen.values()].slice(0, 500);
 }

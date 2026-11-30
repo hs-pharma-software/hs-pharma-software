@@ -16,6 +16,7 @@ import type {
 import { localDate } from "../localDate";
 import { isMissingSchemaError } from "../dbErrors";
 import { settlingCreate } from "./docNumbers";
+import { searchCatalogue, searchWords, wordsAnywhere } from "./catalogSearch";
 
 export type { PharmacyRxNotification } from "../types-clinic";
 
@@ -639,6 +640,13 @@ export async function listPharmacyTenants(): Promise<{ id: string; name: string 
   );
 }
 
+type MedicineHit = { id: string; name: string; barcode: string | null; company_name: string | null; description: string | null };
+const MEDICINE_COLUMNS = "p.id, p.name, p.barcode, p.company_name, p.description";
+/** The shared pharma catalogue (see catalogSearch). */
+const sharedMedicines = (term: string, anywhere: boolean) => searchCatalogue<MedicineHit>({
+  columns: MEDICINE_COLUMNS, where: "p.deleted_at IS NULL AND +p.tenant_id IS NULL AND +p.catalog_group = 'pharma'", params: [], term, limit: 20, anywhere,
+});
+
 /** Search a specific pharmacy tenant's products (plus the shared pharma catalog)
  * by name or barcode. Used by the clinic prescription builder. */
 export async function searchProductsForPharmacy(
@@ -646,21 +654,15 @@ export async function searchProductsForPharmacy(
   pharmacyTenantId: string
 ): Promise<{ id: string; name: string; barcode: string | null; company_name: string | null; description: string | null }[]> {
   if (!term.trim()) return [];
-  const like = `%${term.trim()}%`;
   // Another tenant's catalogue: only the pharmacy this clinic has linked.
   await assertLinkedPharmacy(pharmacyTenantId);
-  return dbSelect(
-    `SELECT id, name, barcode, company_name, description
-     FROM products
-     WHERE deleted_at IS NULL
-       AND (
-         tenant_id = ?
-         OR (tenant_id IS NULL AND catalog_group = 'pharma')
-       )
-       AND (name LIKE ? OR barcode LIKE ? OR description LIKE ?)
-     ORDER BY name ASC LIMIT 20`,
-    [pharmacyTenantId, like, like, like]
+  const match = wordsAnywhere(searchWords(term));
+  const own = await dbSelect<MedicineHit>(
+    `SELECT ${MEDICINE_COLUMNS} FROM products p WHERE p.tenant_id = ? AND p.deleted_at IS NULL${match.clause} ORDER BY p.name LIMIT 20`,
+    [pharmacyTenantId, ...match.params]
   );
+  const shared = own.length < 20 ? await sharedMedicines(term, own.length === 0) : [];
+  return [...new Map([...own, ...shared].map((m) => [m.id, m])).values()].slice(0, 20);
 }
 
 /** Medicines from the shared catalogue (no pharmacy linked yet), by name or barcode. */
@@ -668,15 +670,7 @@ export async function searchMedicineCatalog(
   term: string
 ): Promise<{ id: string; name: string; barcode: string | null; company_name: string | null; description: string | null }[]> {
   if (!term.trim()) return [];
-  const like = `%${term.trim()}%`;
-  return dbSelect(
-    `SELECT id, name, barcode, company_name, description
-     FROM products
-     WHERE deleted_at IS NULL AND tenant_id IS NULL AND catalog_group = 'pharma'
-       AND (name LIKE ? OR barcode LIKE ? OR description LIKE ?)
-     ORDER BY name ASC LIMIT 20`,
-    [like, like, like]
-  );
+  return sharedMedicines(term, true);
 }
 
 /** Unread notification count for the pharmacy inbox badge. */

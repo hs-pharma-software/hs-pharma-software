@@ -6,6 +6,7 @@ import { requireCurrentTenantId } from "./base";
 import { useAuthStore } from "../../store/authStore";
 import { sharedCatalogGroupsFor } from "../catalogAccess";
 import { productsRepo } from "./products";
+import { cachedForHours } from "../cachedForHours";
 
 export interface CompanyRow {
   name: string;
@@ -44,9 +45,20 @@ export async function listCompanies(): Promise<CompanyRow[]> {
   return [...groups.values()].map((g) => ({ name: g.best, products: g.products, own: g.own })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Company names for suggestions while typing. */
+/** Company names for suggestions while typing: the business's own as they are
+ * now, the shared catalogue's as read in the last 12 hours (listing them reads
+ * every product, and the product form asks each time it opens). */
 export async function companyNames(): Promise<string[]> {
-  return (await listCompanies()).map((c) => c.name);
+  const t = requireCurrentTenantId();
+  const own = (await dbSelect<{ name: string }>(
+    `SELECT DISTINCT TRIM(p.company_name) AS name FROM products p WHERE p.tenant_id = ? AND p.deleted_at IS NULL AND TRIM(COALESCE(p.company_name, '')) <> ''`, [t]
+  )).map((r) => r.name);
+  const catalogue = sharedCatalogGroupsFor(useAuthStore.getState().currentTenant?.businessType).length
+    ? await cachedForHours(`companies.${t}`, 12, async () => (await listCompanies()).map((c) => c.name))
+    : [];
+  // One spelling of each, whatever the letters' case.
+  const names = new Map([...own, ...catalogue].map((n) => [n.toUpperCase(), n]));
+  return [...names.values()].sort((a, b) => a.localeCompare(b));
 }
 
 export async function companyProducts(name: string): Promise<{ id: string; name: string; tenant_id: string | null }[]> {

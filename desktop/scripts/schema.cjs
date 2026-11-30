@@ -9,9 +9,11 @@ for (let v = 1; ; v++) {
   const name = v === 1 ? "schema_sql" : `schema_sql_v${v}`;
   const m = new RegExp(`fn ${name}\\(\\)[^{]*\\{\\s*r#"([\\s\\S]*?)"#`).exec(rs);
   if (!m) break;
+  // Indexes only the server needs: left out, so the copy on each computer is not rebuilt for them.
+  if (/^\s*-- server-only:/.test(m[1])) continue;
   // Each version ends its own last statement (one of them has no closing ";").
   parts.push(`-- ${name}\n${m[1]}\n;`);
 }
 fs.mkdirSync(path.join(__dirname, "..", "resources"), { recursive: true });
 fs.writeFileSync(path.join(__dirname, "..", "resources", "schema.sql"), parts.join("\n"));
-console.log(`schema.sql: ${parts.length} versions`);
+console.log(`schema.sql: ${parts.length} versions (server-only ones left out)`);

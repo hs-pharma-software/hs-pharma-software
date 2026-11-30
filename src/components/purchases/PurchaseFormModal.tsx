@@ -49,6 +49,7 @@ import { useAuthStore } from "@/store/authStore";
 import type { Supplier, Product, Uom } from "@/lib/types";
 import { localDate } from "@/lib/localDate";
 import { PHONE_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
+import { LastRateBubble } from "./LastRateBubble";
 
 interface Line {
   product: Product;
@@ -426,18 +427,25 @@ export function PurchaseFormModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
 
-  // Keyboard entry: a new line opens at its first empty field; Enter moves to the
-  // next empty field of the line, and from the last one back to the product search.
+  // Keyboard entry: a new line opens at its first box; Enter or Tab visit every
+  // box of the product in turn, and from the last one go back to the product search.
   const pickerRef = useRef<ProductPickerHandle>(null);
   const linesRef = useRef<HTMLDivElement>(null);
+  // The line whose purchase rate box has the cursor: its last purchase rate shows.
+  const [rateRow, setRateRow] = useState<number | null>(null);
+  const watchRate = {
+    onFocus: (e: React.FocusEvent<HTMLDivElement>) => {
+      const el = e.target as HTMLElement;
+      setRateRow(el.dataset.cell === "purchase" ? Number(el.closest<HTMLElement>("[data-row]")?.dataset.row) : null);
+    },
+    onBlur: () => setRateRow(null),
+  };
   const focusRow = useRef<number | null>(null);
   const [priceAsk, setPriceAsk] = useState<PriceQuestion[] | null>(null);
-  // Focus the row's first field when none is empty (a product picked again).
-  const focusFirstIfNone = useRef(false);
   // Phones: the field to focus once its (just opened) row has rendered.
   const focusField = useRef<{ row: number; field: string } | null>(null);
-  const cellsOf = (row: number) => Array.from(linesRef.current?.querySelectorAll<HTMLInputElement>(`[data-row="${row}"] [data-cell]`) ?? []);
-  const isEmpty = (el: HTMLInputElement) => el.value.trim() === "" || (el.dataset.zeroEmpty === "1" && Number(el.value) === 0);
+  const cellsOf = (row: number) => Array.from(linesRef.current?.querySelectorAll<HTMLInputElement>(`[data-row="${row}"] [data-cell]`) ?? [])
+    .filter((el) => !el.disabled && !el.readOnly);
   function focusCell(el: HTMLInputElement | undefined) {
     if (!el) { pickerRef.current?.focus(); return; }
     el.focus();
@@ -450,9 +458,7 @@ export function PurchaseFormModal({
     // Phones: wait for the row to open and render its fields.
     if (cells.length === 0 && row < lines.length && isPhone && openRow !== row) return;
     focusRow.current = null;
-    const firstIfNone = focusFirstIfNone.current;
-    focusFirstIfNone.current = false;
-    focusCell(cells.find(isEmpty) ?? (firstIfNone ? cells[0] : undefined));
+    focusCell(cells[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lines, openRow]);
   /** Focus the pending field if its row is on screen; true when done. */
@@ -471,12 +477,12 @@ export function PurchaseFormModal({
   });
   function onLineKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     const el = e.target as HTMLInputElement;
-    // Enter or Tab: the next empty box; after the last one, the product search (Shift+Tab goes back).
+    // Enter or Tab: the next box; after the last one, the product search (Shift+Tab goes back).
     if ((e.key !== "Enter" && e.key !== "Tab") || e.shiftKey || e.ctrlKey || e.altKey || !el.dataset?.cell) return;
     e.preventDefault();
     const row = Number(el.closest<HTMLElement>("[data-row]")?.dataset.row);
     const cells = cellsOf(row);
-    focusCell(cells.slice(cells.indexOf(el) + 1).find(isEmpty));
+    focusCell(cells[cells.indexOf(el) + 1]);
   }
 
   async function addProduct(p: Product) {
@@ -485,11 +491,10 @@ export function PurchaseFormModal({
       // Already on the list: go to that line (phones: open it, close the other).
       if (isPhone && openRow !== existing) {
         focusRow.current = existing;
-        focusFirstIfNone.current = true;
         setOpenRow(existing);
         return;
       }
-      focusCell(cellsOf(existing).find(isEmpty) ?? cellsOf(existing)[0]);
+      focusCell(cellsOf(existing)[0]);
       return;
     }
     if (!unitsSet(p)) notify(`${p.name}: ${missingUnitLabel(p)}. Set its base unit, secondary unit and packing before saving the purchase.`);
@@ -742,8 +747,22 @@ export function PurchaseFormModal({
           <DistributorChangeNote products={lines.map((l) => l.product)} supplierId={supplierId} supplierName={suppliers.find((s) => s.id === supplierId)?.name ?? "another distributor"} />
         )}
 
+        {active && rateRow !== null && lines[rateRow] && (() => {
+          const l = lines[rateRow];
+          const secondary = l.unit === "secondary";
+          return (
+            <LastRateBubble
+              productId={l.product.id}
+              supplierId={supplierId || null}
+              purchaseId={purchase?.id ?? null}
+              perUnit={(rate) => (secondary ? rate / (l.product.packing || 1) : rate)}
+              unit={unitName(secondary ? l.product.secondary_unit_id : l.product.base_unit_id)}
+            />
+          );
+        })()}
+
         {isPhone ? (
-        <div ref={linesRef} onKeyDown={onLineKeyDown} className="flex flex-col gap-2">
+        <div ref={linesRef} onKeyDown={onLineKeyDown} {...watchRate} className="flex flex-col gap-2">
           {lines.length === 0 ? (
             <p className="rounded-xl px-3 py-5 text-center text-sm text-neutral-400 ring-1 ring-black/[0.06]">No products added yet</p>
           ) : (
@@ -860,7 +879,7 @@ export function PurchaseFormModal({
           )}
         </div>
         ) : (
-        <div ref={linesRef} onKeyDown={onLineKeyDown} className="overflow-x-auto rounded-xl ring-1 ring-black/[0.06]">
+        <div ref={linesRef} onKeyDown={onLineKeyDown} {...watchRate} className="overflow-x-auto rounded-xl ring-1 ring-black/[0.06]">
           <table className="w-full min-w-max text-sm">
             <thead>
               <tr className="bg-neutral-900 text-left text-white">

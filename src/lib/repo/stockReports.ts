@@ -159,7 +159,7 @@ export async function stockRegister(from: string, to: string, search = "", optio
      FROM products p
      LEFT JOIN moves m ON m.pid = p.id
      LEFT JOIN stock st ON st.pid = p.id
-     WHERE p.deleted_at IS NULL AND (p.tenant_id = ? OR p.tenant_id IS NULL)
+     WHERE p.id IN (SELECT pid FROM moves UNION SELECT pid FROM stock) AND p.deleted_at IS NULL AND (+p.tenant_id = ? OR +p.tenant_id IS NULL)
        AND (st.pid IS NOT NULL OR m.pid IS NOT NULL)
        ${q ? "AND (p.name LIKE ? OR p.barcode LIKE ? OR p.description LIKE ? OR p.company_name LIKE ?)" : ""}
      GROUP BY p.id

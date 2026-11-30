@@ -166,16 +166,21 @@ function businessCondition(t: string, s: Scope, schema: Schema): string | null {
   }
   if (MAILBOX_OWNERS[t]) return `(${MAILBOX_OWNERS[t].map((c) => `${c} = ${q(s.tenantId)}`).join(" OR ")})`;
   if (SHARED_CATALOG.has(t)) {
-    const parts = [`tenant_id = ${q(s.tenantId)}`];
+    // A business that reads the shared catalogue sees most of the products table, so this
+    // filter must not choose the index: "+column" leaves that to the query's own words,
+    // id, barcode or name. Otherwise every search and every page of products gathered the
+    // whole catalogue first (the database is billed for each row it reads).
+    const x = t === "products" && (s.sharedGroups.length || s.linkedPharmacies.length) ? "+" : "";
+    const parts = [`${x}tenant_id = ${q(s.tenantId)}`];
     if (s.sharedGroups.length) {
       if (t === "uoms") parts.push("tenant_id IS NULL");
       else {
-        parts.push(`(tenant_id IS NULL AND catalog_group IN (${list(s.sharedGroups)}))`);
-        if (s.sharedGroups.includes("pharma")) parts.push("(tenant_id IS NULL AND catalog_group IS NULL)");
+        parts.push(`(${x}tenant_id IS NULL AND ${x}catalog_group IN (${list(s.sharedGroups)}))`);
+        if (s.sharedGroups.includes("pharma")) parts.push(`(${x}tenant_id IS NULL AND ${x}catalog_group IS NULL)`);
       }
     }
     if (t === "products" && s.linkedPharmacies.length) {
-      parts.push(`tenant_id IN (${list(s.linkedPharmacies)})`, "(tenant_id IS NULL AND catalog_group = 'pharma')");
+      parts.push(`${x}tenant_id IN (${list(s.linkedPharmacies)})`, `(${x}tenant_id IS NULL AND ${x}catalog_group = 'pharma')`);
     }
     return `(${parts.join(" OR ")})`;
   }
@@ -380,7 +385,11 @@ export function scopeStatement(sql: string, args: unknown[], s: Scope, schema: S
     if (!cond) continue;
     const alias = /^\s+(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*)/i.exec(after);
     const hasAlias = alias && !RESERVED.has(alias[1].toLowerCase());
-    edits.push({ at: nameAt, end: nameAt + name.length, text: `(SELECT * FROM ${name} WHERE ${cond})${hasAlias ? "" : ` AS ${name}`}` });
+    // "INDEXED BY x" belongs to the table itself, so it moves inside the filter with it.
+    const aliasEnd = hasAlias ? alias![0].length : 0;
+    const hint = /^\s+INDEXED\s+BY\s+([A-Za-z_][A-Za-z0-9_]*)/i.exec(after.slice(aliasEnd));
+    if (hint) edits.push({ at: nameAt + name.length + aliasEnd, end: nameAt + name.length + aliasEnd + hint[0].length, text: "" });
+    edits.push({ at: nameAt, end: nameAt + name.length, text: `(SELECT * FROM ${name}${hint ? ` INDEXED BY ${hint[1]}` : ""} WHERE ${cond})${hasAlias ? "" : ` AS ${name}`}` });
     scoped.add(nameAt);
   }
   // FROM/JOIN names the rewrite skipped on purpose (unfiltered tables, the DELETE target).

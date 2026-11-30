@@ -30,7 +30,7 @@ export interface DesktopStatus {
   passwordLoginRequired?: boolean;
   deviceRemoved?: boolean;
   /** The local copy of the business: complete (screens read it), or being copied (note). */
-  localCopy?: { ready: boolean; note: string | null } | null;
+  localCopy?: { ready: boolean; note: string | null; error?: string | null; updatedAt?: string | null } | null;
 }
 export interface OfflineSaleInput {
   lines: { productId: string; unit: "pack" | "loose"; qty: number; bonusQty: number; discountPct: number }[];

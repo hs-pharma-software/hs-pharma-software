@@ -3,6 +3,7 @@
  * Kept per business (product_flat_discounts, v94), not on the product row,
  * because pharmacies share catalogue products. */
 import { dbSelect } from "../db";
+import { CARRIED_PRODUCTS } from "../carriedProducts";
 import { createTenantRepo, requireCurrentTenantId } from "./base";
 
 interface FlatDiscountRow { id: string; tenant_id: string; product_id: string; discount_pct: number; created_at: string; updated_at: string; deleted_at: string | null }
@@ -52,11 +53,13 @@ export async function listFlatDiscountProducts(filter: { search?: string; compan
   const T = requireCurrentTenantId();
   const where = [
     "p.deleted_at IS NULL",
-    `(p.tenant_id = ? OR (p.tenant_id IS NULL AND (
+    // Found from the business's own products, stock and prices, not by reading the whole catalogue.
+    `p.id IN (${CARRIED_PRODUCTS} UNION SELECT priced.product_id FROM price_list priced WHERE priced.tenant_id = ? AND priced.deleted_at IS NULL)`,
+    `(+p.tenant_id = ? OR (+p.tenant_id IS NULL AND (
         EXISTS (SELECT 1 FROM product_batches b WHERE b.product_id = p.id AND b.tenant_id = ? AND b.deleted_at IS NULL)
         OR EXISTS (SELECT 1 FROM price_list pl WHERE pl.product_id = p.id AND pl.tenant_id = ? AND pl.deleted_at IS NULL))))`,
   ];
-  const params: unknown[] = [T, T, T, T];
+  const params: unknown[] = [T, T, T, T, T, T, T];
   const q = (filter.search ?? "").trim();
   if (q) { where.push("(p.name LIKE ? OR p.barcode LIKE ? OR p.description LIKE ?)"); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
   if (filter.company) { where.push("p.company_name = ?"); params.push(filter.company); }
@@ -82,10 +85,10 @@ export async function flatDiscountCompanies(): Promise<string[]> {
   const T = requireCurrentTenantId();
   const rows = await dbSelect<{ company_name: string }>(
     `SELECT DISTINCT p.company_name FROM products p
-     WHERE p.deleted_at IS NULL AND TRIM(COALESCE(p.company_name, '')) <> ''
-       AND (p.tenant_id = ? OR (p.tenant_id IS NULL AND EXISTS (SELECT 1 FROM product_batches b WHERE b.product_id = p.id AND b.tenant_id = ? AND b.deleted_at IS NULL)))
+     WHERE p.id IN (${CARRIED_PRODUCTS}) AND p.deleted_at IS NULL AND TRIM(COALESCE(p.company_name, '')) <> ''
+       AND (+p.tenant_id = ? OR (+p.tenant_id IS NULL AND EXISTS (SELECT 1 FROM product_batches b WHERE b.product_id = p.id AND b.tenant_id = ? AND b.deleted_at IS NULL)))
      ORDER BY p.company_name COLLATE NOCASE`,
-    [T, T]
+    [T, T, T, T]
   );
   return rows.map((r) => r.company_name);
 }

@@ -14,6 +14,7 @@
 import { visibleNavFor } from "../config/navFilter";
 import { sharedCatalogGroupsFor, sharedCatalogWhereClause } from "../lib/catalogAccess";
 import { businessType } from "../config/businessTypes";
+import { CARRIED_PRODUCTS } from "../lib/carriedProducts";
 import { HttpError } from "./db";
 import { branchContext } from "./branches";
 import { callerCan, costHidden, type Caller } from "./sqlPolicy";
@@ -140,13 +141,13 @@ export async function listProducts(run: Runner, tenantId: string, q: { search?: 
           LEFT JOIN product_batches pb ON pb.product_id = p.id AND pb.tenant_id = ? AND pb.deleted_at IS NULL
           LEFT JOIN uoms u ON u.id = p.base_unit_id
           LEFT JOIN (${LATEST_PRICE}) pl ON pl.product_id = p.id
-          WHERE p.deleted_at IS NULL AND (p.tenant_id = ? OR (p.tenant_id IS NULL AND pb.id IS NOT NULL))
+          WHERE p.id IN (${CARRIED_PRODUCTS}) AND p.deleted_at IS NULL AND (+p.tenant_id = ? OR (+p.tenant_id IS NULL AND pb.id IS NOT NULL))
             AND COALESCE(p.product_classification, '') <> 'pra_service'
             ${term ? "AND (p.name LIKE ? OR p.barcode LIKE ?)" : ""}
           GROUP BY p.id
           ORDER BY p.name COLLATE NOCASE ASC
           LIMIT ? OFFSET ?`,
-    args: [tenantId, tenantId, tenantId, ...(term ? [like, like] : []), limit + 1, offset],
+    args: [tenantId, tenantId, tenantId, tenantId, tenantId, ...(term ? [like, like] : []), limit + 1, offset],
   }], false);
   const rows = rowsOf(r);
   const more = rows.length > limit;
@@ -226,6 +227,11 @@ export const partyBalance = (table: "customers" | "suppliers") => {
           FROM ${table} p WHERE p.deleted_at IS NULL AND p.tenant_id = ?`;
 };
 
+/** The shared catalogue's size for a business: counted once an hour on each
+ * server, not on every visit to the app's Dashboard (counting reads every product). */
+export const catalogueCounts = new Map<string, { at: number; n: number }>();
+const CATALOGUE_COUNT_MS = 3_600_000;
+
 /** Today's figures, low stock, batches expiring within 180 days and the latest invoices: the same rules as the web Dashboard. */
 export async function appDashboard(run: Runner, caller: Caller, today: string): Promise<AppDashboard> {
   const T = caller.tenantId;
@@ -238,6 +244,11 @@ export async function appDashboard(run: Runner, caller: Caller, today: string): 
   const until = new Date(`${today}T00:00:00Z`);
   until.setUTCDate(until.getUTCDate() + 180);
   const day = `substr(date, 1, 10) = ?`;
+  const shared = sharedCatalogGroupsFor(caller.businessType).length > 0;
+  const countKey = `${T}:${caller.businessType ?? ""}`;
+  const counted = catalogueCounts.get(countKey);
+  const fresh = counted && Date.now() - counted.at < CATALOGUE_COUNT_MS ? counted.n : null;
+  const service = `COALESCE(product_classification, '') <> 'pra_service'`;
   const res = await run([
     { sql: `SELECT COALESCE(SUM(CASE WHEN COALESCE(is_return, 0) = 0 THEN COALESCE(total, 0) ELSE -COALESCE(total, 0) END), 0) AS sales,
                    COALESCE(SUM(CASE WHEN COALESCE(is_return, 0) = 0 THEN 1 ELSE 0 END), 0) AS n
@@ -272,7 +283,11 @@ export async function appDashboard(run: Runner, caller: Caller, today: string): 
     { sql: partyBalance("customers"), args: [T, T, T] },
     { sql: partyBalance("suppliers"), args: [T, T, T] },
     // The web's countProducts: the business's own and the shared catalogue its type may use.
-    { sql: `SELECT COUNT(*) AS n FROM products WHERE deleted_at IS NULL AND ${catalog.clause} AND COALESCE(product_classification, '') <> 'pra_service'`, args: catalog.params },
+    {
+      sql: `SELECT (SELECT COUNT(*) FROM products WHERE tenant_id = ? AND deleted_at IS NULL AND ${service}) AS n,
+              ${!shared ? "0" : fresh !== null ? "?" : `(SELECT COUNT(*) FROM products WHERE tenant_id IS NULL AND deleted_at IS NULL AND ${catalog.clause} AND ${service})`} AS catalogue`,
+      args: [T, ...(!shared ? [] : fresh !== null ? [fresh] : catalog.params)],
+    },
     { sql: `SELECT p.id, p.name,
                    SUM(CASE WHEN i.is_return = 0 THEN ii.qty ELSE -ii.qty END) AS qty,
                    SUM(CASE WHEN i.is_return = 0 THEN ii.sale_price * ii.qty ELSE -ii.sale_price * ii.qty END) AS sales
@@ -283,6 +298,7 @@ export async function appDashboard(run: Runner, caller: Caller, today: string): 
             GROUP BY p.id HAVING sales > 0 ORDER BY sales DESC LIMIT 5`, args: [T] },
   ], false);
   const n = (i: number, col = "n") => num(rowsOf(res[i])[0]?.[col]);
+  if (shared && fresh === null) catalogueCounts.set(countKey, { at: Date.now(), n: n(14, "catalogue") });
   const expenses = n(1);
   return {
     today,
@@ -294,7 +310,7 @@ export async function appDashboard(run: Runner, caller: Caller, today: string): 
     lowStock: rowsOf(res[9]).map((x) => ({ id: String(x.id), name: String(x.name ?? ""), qty: num(x.avail_qty) })),
     expiring: rowsOf(res[10]).map((x) => ({ id: String(x.id), product: String(x.product_name ?? ""), batchNo: strOrNull(x.batch_no), expiry: String(x.expiry_date), qty: num(x.qty) })),
     recentInvoices: rowsOf(res[11]).map((x) => ({ id: String(x.id), invoiceNo: x.invoice_no == null ? null : num(x.invoice_no), date: String(x.date ?? ""), customer: String(x.customer_name), total: num(x.total), balance: num(x.balance) })),
-    totals: { receivable: n(12), payable: n(13), products: n(14), customers: n(12, "c"), suppliers: n(13, "c") },
+    totals: { receivable: n(12), payable: n(13), products: n(14) + n(14, "catalogue"), customers: n(12, "c"), suppliers: n(13, "c") },
     topSelling: rowsOf(res[15]).map((x) => ({ id: String(x.id), name: String(x.name ?? ""), qty: num(x.qty), sales: num(x.sales) })),
   };
 }

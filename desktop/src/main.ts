@@ -10,7 +10,7 @@
  *   server exactly once when the connection returns.
  * The window is locked down: context isolation, no Node in the page, sandbox,
  * no navigation away from the app, a fixed list of validated calls. */
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, safeStorage, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, net, powerMonitor, protocol, safeStorage, shell } from "electron";
 import { autoUpdater } from "electron-updater";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -18,9 +18,9 @@ import { join, normalize } from "node:path";
 import { pathToFileURL } from "node:url";
 import { OfflineDevice, TransportError, type OriginalInvoice, type SaleInput, type SecretStore, type Transport } from "./core/device";
 import { Mirror, readOnlySql } from "./core/mirror";
-import { answerableLocally, copiedTables, copyReady, fillCopy, followCopy } from "./core/replicaSync";
+import { answerableLocally, catalogueOnly, copiedTables, copyReady, fillCopy, followCopy } from "./core/replicaSync";
 import { dataLocation } from "./core/dataLocation";
-import { AFTER_SAVE_MS, REFRESH_AFTER_AWAY_MS, copyFresh, syncNeeded } from "./core/syncPolicy";
+import { AFTER_SAVE_MS, REFRESH_AFTER_AWAY_MS, answerFromCopy, copyFresh, dueWhileInUse, syncInterval, syncNeeded } from "./core/syncPolicy";
 import { callAllowed, PROTOCOL_VERSION, type CallModule } from "../../src/offline/protocol";
 
 const API_BASE = (process.env.MAVIN_API_BASE || "https://app.mavin.pk").replace(/\/+$/, "");
@@ -239,7 +239,7 @@ async function pageRequest(a: unknown) {
   const body = method === "GET" ? undefined : typeof o.body === "string" ? o.body : undefined;
   // A save (anything but a read): screens read MAVIN.pk until the copy has it, which is fetched at once.
   const saving = method !== "GET" && !path.startsWith("/api/replica") && !path.startsWith("/api/auth/me") && !safeToRepeat(method, path, body);
-  if (saving) lastWriteAt = Date.now();
+  if (saving) markSaved();
   for (let attempt = 0; ; attempt++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 30_000);
@@ -247,7 +247,7 @@ async function pageRequest(a: unknown) {
       const res = await fetch(`${API_BASE}${path}`, { method, headers, body, signal: ctrl.signal });
       keepCookies(res);
       setOnline(true);
-      if (saving) { lastWriteAt = Date.now(); setTimeout(() => void refreshReplica(), 200); syncAfterSave(); }
+      if (saving) { markSaved(); setTimeout(() => void refreshReplica(), 200); syncAfterSave(); }
       return { status: res.status, body: await res.text() };
     } catch (e) {
       // A kept-alive connection the server had closed: sent again once, only if repeating is harmless.
@@ -331,6 +331,16 @@ let lastWriteAt = 0;
 let caughtUpFrom = 0;
 let replicaBusy: Promise<void> | null = null;
 let replicaNote: string | null = null;
+/** Why the last attempt to bring the copy up to date failed (cleared by a good one). */
+let replicaError: string | null = null;
+
+/** Something was saved from here: the copy is not read until it has it. The mark
+ * is kept in the copy, so it holds after the app is closed and opened again. */
+function markSaved() {
+  lastWriteAt = Date.now();
+  try { replica?.m.setMeta("saved_not_copied", "1"); } catch { /* copy closed */ }
+}
+const savedNotYetCopied = (m: Mirror) => (lastWriteAt > 0 && lastWriteAt >= caughtUpFrom) || m.meta("saved_not_copied") === "1";
 
 async function asLogin<T>(path: string, body: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json", ...extraHeaders };
@@ -382,7 +392,8 @@ function offlineCopy(): Mirror | null {
 
 /** Fills the copy the first time, then brings it up to date (one run at a time). */
 let replicaAgain = false;
-function refreshReplica(): Promise<void> {
+function refreshReplica(force = false): Promise<void> {
+  if (force) replicaRetryAt = 0;
   // Asked again while a run is on (a save just landed): one more run right after it.
   if (replicaBusy) { replicaAgain = true; return replicaBusy; }
   {
@@ -395,16 +406,23 @@ function refreshReplica(): Promise<void> {
         if (!r) return;
         const call = <T,>(body: Record<string, unknown>) => asLogin<{ result: T }>("/api/replica/", body).then((x) => x.result);
         if (!copyReady(r.m)) replicaNote = "Copying this business's data to this computer…";
-        await fillCopy(r.m, call, (done, total) => { replicaNote = `Copying this business's data to this computer: ${done} of ${total} tables…`; pushStatus(); });
+        await fillCopy(r.m, call, (done, total, now) => { replicaNote = `Copying this business's data to this computer: ${now.rows.toLocaleString("en-PK")} records, ${done} of ${total} lists…`; pushStatus(); });
         await followCopy(r.m, call);
         overlay();
         replicaNote = null;
+        replicaError = null;
         replicaFailures = 0;
         replicaRetryAt = 0;
-        if (r === replica) caughtUpFrom = startedAt;
+        if (r === replica) {
+          caughtUpFrom = startedAt;
+          // Everything saved before this run started is in the copy now.
+          if (lastWriteAt < startedAt) r.m.setMeta("saved_not_copied", "0");
+        }
       } catch (e) {
         replicaRetryAt = Date.now() + Math.min(3_600_000, 60_000 * 2 ** Math.min(replicaFailures++, 6));
         console.error("[copy]", e instanceof Error ? e.message : e);
+        replicaError = e instanceof Error ? e.message : String(e);
+        replicaNote = null;
       }
       pushStatus();
     })().finally(() => {
@@ -420,14 +438,15 @@ function localRead(a: unknown): { local: true; rows: Record<string, unknown>[] }
   const o = a as { sql?: unknown; params?: unknown; userId?: unknown; branch?: unknown };
   const r = replica;
   if (!r || typeof o?.sql !== "string" || !copyReady(r.m)) return { local: false };
-  // Same login and branch as the page, and nothing saved from here still on its way into the copy.
-  if (o.userId !== r.userId || String(o.branch ?? "") !== r.branch || lastWriteAt >= caughtUpFrom) return { local: false };
-  if (!readOnlySql(o.sql) || !answerableLocally(o.sql, copiedTables(r.m), r.m.tableNames())) return { local: false };
-  // Not brought up to date lately: MAVIN.pk answers this one, and the copy catches up for the next.
-  if (!copyFresh(caughtUpFrom, Date.now())) {
-    if (!replicaBusy) void refreshReplica();
-    return { local: false };
-  }
+  // Same login and branch as the page.
+  if (o.userId !== r.userId || String(o.branch ?? "") !== r.branch) return { local: false };
+  const tables = r.m.tableNames();
+  if (!readOnlySql(o.sql) || !answerableLocally(o.sql, copiedTables(r.m), tables)) return { local: false };
+  const now = Date.now();
+  // Not brought up to date lately: it catches up in the background either way.
+  if (!copyFresh(caughtUpFrom, now) && !replicaBusy) void refreshReplica();
+  // Never while a save from here is not in the copy; the catalogue even while it catches up.
+  if (!answerFromCopy({ savedNotYetCopied: savedNotYetCopied(r.m), catalogueOnly: catalogueOnly(o.sql, tables), caughtUpFrom, now })) return { local: false };
   try {
     return { local: true, rows: r.m.query(o.sql, Array.isArray(o.params) ? o.params : []) };
   } catch {
@@ -520,7 +539,7 @@ function statusNow() {
     passwordLoginRequired,
     copyRefreshedAt: (replica && copyReady(replica.m) ? replica.m.meta("replica_followed_at") : null) ?? mirror?.meta("refreshed_at") ?? null,
     /** The local copy of the business: complete (screens read it), or being copied. */
-    localCopy: replica ? { ready: copyReady(replica.m), note: replicaNote } : null,
+    localCopy: replica ? { ready: copyReady(replica.m), note: replicaNote, error: replicaError, updatedAt: replica.m.meta("replica_followed_at") } : null,
     /** A newer version: being downloaded, or ready (installed when the app is closed). */
     update,
   };
@@ -846,12 +865,12 @@ const handlers: Record<string, Handler> = {
     const m = offlineCopy();
     if (!m) throw new Error("This computer has no complete copy of this business for your login yet. Connect to the internet once and let the copy finish.");
     const r = await device.moduleCall(m, mod as CallModule, fn, Array.isArray(o.args) ? o.args : []);
-    lastWriteAt = Date.now();
+    markSaved();
     pushStatus();
     if (online) void syncAll(false);
     return r;
   },
-  syncNow: async () => { await syncAll(true); return statusNow(); },
+  syncNow: async () => { await Promise.all([syncAll(true), refreshReplica(true)]); return statusNow(); },
   printText: (a) => printReceipt(str(a, 20000, "receipt")),
   printPage: (a) => printPage(a),
 };
@@ -915,6 +934,17 @@ async function probe() {
 
 let timers: ReturnType<typeof setInterval>[] = [];
 
+/** How often the copy is refreshed while the app is in use (core/syncPolicy.ts). */
+let everyMs = syncInterval(undefined);
+function readSyncInterval() {
+  try { everyMs = syncInterval((JSON.parse(readFileSync(join(app.getPath("userData"), "settings.json"), "utf8")) as { syncIntervalSeconds?: unknown }).syncIntervalSeconds); } catch { /* no settings file: the usual interval */ }
+}
+/** A computer in use keeps its copy current, so screens read it; one left alone asks nothing. */
+function refreshWhileInUse() {
+  if (!win || win.isDestroyed() || quitting) return;
+  if (dueWhileInUse({ focused: win.isFocused(), idleSeconds: powerMonitor.getSystemIdleTime(), lastRunAt: lastCopyRun, now: Date.now(), everyMs })) void refreshReplica();
+}
+
 /** One backup a day of the offline database (sales not yet sent are in it), in <data folder>\backups. */
 function dailyBackup() {
   if (quitting || !device?.provisioned) return;
@@ -971,7 +1001,8 @@ if (primary) {
       if (!net.isOnline()) setOnline(false);
       else if (online !== true) void probe();
     };
-    timers = [setInterval(syncIfNeeded, SYNC_CHECK_EVERY_MS), setInterval(watchConnection, PROBE_EVERY_MS), setInterval(pushStatus, PROBE_EVERY_MS)];
+    readSyncInterval();
+    timers = [setInterval(syncIfNeeded, SYNC_CHECK_EVERY_MS), setInterval(watchConnection, PROBE_EVERY_MS), setInterval(pushStatus, PROBE_EVERY_MS), setInterval(refreshWhileInUse, 15_000)];
     // Once at the start: what is waiting is sent and what changed meanwhile is fetched.
     void probe().then(() => syncAll(false));
     startUpdates();

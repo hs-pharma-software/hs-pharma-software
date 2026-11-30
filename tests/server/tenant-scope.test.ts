@@ -107,3 +107,11 @@ test("anything unrecognised is refused rather than passed through", () => {
   assert.throws(() => run("SELECT * FROM hospital_patients WHERE id = ?1", ["pa"]), /plain \? parameters/);
   assert.throws(() => run("SELECT * FROM no_such_table"), ScopeError);
 });
+
+test("a named index stays on the table, inside the business filter", () => {
+  const index = String((db.prepare("SELECT name FROM pragma_index_list('hospital_patients') WHERE origin = 'pk'").get() as { name: string }).name);
+  for (const sql of [`SELECT * FROM hospital_patients INDEXED BY ${index} WHERE id > ? ORDER BY id`, `SELECT x.* FROM hospital_patients AS x INDEXED BY ${index} WHERE x.id > ?`]) {
+    assert.match(scopeStatement(sql, [""], A, schema), new RegExp(`FROM hospital_patients INDEXED BY ${index} WHERE .*hosp-a`));
+    assert.deepEqual(names(run(sql, [""])), ["Ali (A)"]);
+  }
+});

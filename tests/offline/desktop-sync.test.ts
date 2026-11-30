@@ -1262,3 +1262,21 @@ test("each sync brings the products' discounts (own flat discount, else the cate
   assert.equal(sale.lines[0].discountPct, 5);
   assert.equal(sale.totals.payable, 95);
 });
+
+test("copying everything again keeps unsent sales: they show again and are sent once", async () => {
+  const d = await provisioned();
+  const m = await copyOf(d);
+  net.down = true;
+  const { sale } = d.createSale({ lines: [{ productId: "p1", unit: "pack", qty: 2 }], tendered: 200 });
+  m.overlay(d.localSales(30), d.stockNow(), "t1", "main-t1");
+  // A resync empties the copied tables; waiting work is kept apart from them.
+  for (const t of ["invoices", "invoice_items", "product_batches"]) m.clearTable(t);
+  assert.equal(m.query(`SELECT COUNT(*) AS n FROM invoices`, [])[0].n, 0);
+  assert.equal(d.localSales(30).filter((x) => x.status === "pending").length, 1);
+  m.overlay(d.localSales(30), d.stockNow(), "t1", "main-t1");
+  assert.deepEqual(m.query(`SELECT id FROM invoices`, []).map((r) => r.id), [sale.saleId]);
+  net.down = false;
+  assert.equal((await d.sync({ manual: true })).applied, 1);
+  assert.equal((await d.sync({ manual: true })).applied, 0);
+  assert.equal(invoices().length, 1);
+});

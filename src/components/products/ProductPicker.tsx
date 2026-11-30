@@ -2,7 +2,8 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Input } from "@/components/ui/Field";
-import { searchProductsByNameOrBarcode } from "@/lib/repo/products";
+import { looksLikeBarcode, searchProductsByNameOrBarcode } from "@/lib/repo/products";
+import { notify } from "@/lib/notify";
 import type { Product } from "@/lib/types";
 
 export interface ProductPickerHandle {
@@ -32,18 +33,29 @@ export const ProductPicker = forwardRef<
     focus: () => inputRef.current?.focus(),
   }));
 
+  /** Only the answer to the newest search is shown: an older, slower one is dropped. */
+  const asked = useRef(0);
+  const shownFor = useRef("");
+
   useEffect(() => {
+    const mine = ++asked.current;
     if (!query.trim()) {
       setResults([]);
       setActiveIdx(-1);
+      shownFor.current = "";
       return;
     }
+    // A whole barcode is looked up at once; typed words after a short pause.
     const t = setTimeout(() => {
       void searchProductsByNameOrBarcode(query, { services }).then((r) => {
+        if (asked.current !== mine) return;
+        shownFor.current = query;
         setResults(r);
         setActiveIdx(-1);
+      }).catch((e) => {
+        if (asked.current === mine) notify(`The product search failed: ${e instanceof Error ? e.message : String(e)}`, "error");
       });
-    }, 200);
+    }, looksLikeBarcode(query) ? 0 : 180);
     return () => clearTimeout(t);
   }, [query, services]);
 
@@ -55,6 +67,12 @@ export const ProductPicker = forwardRef<
   }, [activeIdx]);
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    // A scanner types the code and presses Enter before the list has appeared.
+    if (e.key === "Enter" && !services && looksLikeBarcode(query) && shownFor.current !== query) {
+      e.preventDefault();
+      void scanned(query.trim());
+      return;
+    }
     if (results.length === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -70,6 +88,28 @@ export const ProductPicker = forwardRef<
       setResults([]);
       setActiveIdx(-1);
     }
+  }
+
+  // A code from a scanner or the camera: the one product with that barcode (the
+  // business's own before the catalogue's) is added at once.
+  async function scanned(code: string) {
+    const mine = ++asked.current;
+    let found: Product[] = [];
+    try {
+      found = await searchProductsByNameOrBarcode(code, { services });
+    } catch (e) {
+      return notify(`The barcode could not be looked up: ${e instanceof Error ? e.message : String(e)}`, "error");
+    }
+    if (asked.current !== mine) return;
+    const exact = found.filter((p) => p.barcode === code);
+    const own = exact.filter((p) => p.tenant_id);
+    const one = own.length === 1 ? own[0] : exact.length === 1 ? exact[0] : null;
+    if (one) return select(one);
+    if (!exact.length) notify(`No product has the barcode ${code}.`, "error");
+    shownFor.current = code;
+    setQuery(code);
+    setResults(found);
+    inputRef.current?.focus();
   }
 
   function select(p: Product) {

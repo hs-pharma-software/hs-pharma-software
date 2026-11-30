@@ -3,6 +3,8 @@ import { useAuthStore } from "../../store/authStore";
 import { sharedCatalogGroupsFor, sharedCatalogWhereClause } from "../catalogAccess";
 import { localDate } from "../localDate";
 import { notServiceSql, splitYearTax, type YearTaxReturn, type YearTaxSale } from "../pra/services";
+import { CARRIED_PRODUCTS } from "../carriedProducts";
+import { cachedForHours } from "../cachedForHours";
 
 function currentTenantId(): string | null {
   return useAuthStore.getState().currentTenant?.id ?? null;
@@ -21,7 +23,8 @@ function currentBusinessType(): string | null {
  * would otherwise be ambiguous). */
 function productScopeClause(tenantId: string, alias?: string) {
   const s = sharedCatalogWhereClause(tenantId, sharedCatalogGroupsFor(currentBusinessType()));
-  return alias ? { ...s, clause: s.clause.replace(/\b(tenant_id|catalog_group)\b/g, `${alias}.$1`) } : s;
+  // "+column": the query's own words choose the index, not this filter.
+  return alias ? { ...s, clause: s.clause.replace(/\b(tenant_id|catalog_group)\b/g, `+${alias}.$1`) } : s;
 }
 
 export interface LowStockRow {
@@ -33,8 +36,8 @@ export interface LowStockRow {
 
 /** Flags products at or below a low-stock threshold: their own
  * `max_stock_qty * 0.2` when set, else a flat fallback of 10 units.
- * Only includes products accessible to the current tenant type (general-store
- * tenants see general_store catalog, pharmacy tenants see pharma + general_store). */
+ * Only products the business carries (its own, or ones it has had stock of): a
+ * catalogue medicine it never stocked is not "low". */
 export async function getLowStockProducts(limit = 8): Promise<LowStockRow[]> {
   const tenantId = currentTenantId() ?? "";
   const { clause, params } = productScopeClause(tenantId, "p");
@@ -45,13 +48,13 @@ export async function getLowStockProducts(limit = 8): Promise<LowStockRow[]> {
              COALESCE((SELECT SUM(qty) FROM product_batches WHERE product_id = p.id AND tenant_id = ? AND deleted_at IS NULL), 0) AS avail_qty,
              p.max_stock_qty
       FROM products p
-      WHERE p.deleted_at IS NULL AND (${clause}) AND ${notServiceSql("p")}
+      WHERE p.id IN (${CARRIED_PRODUCTS}) AND p.deleted_at IS NULL AND (${clause}) AND ${notServiceSql("p")}
     )
     WHERE avail_qty <= COALESCE(max_stock_qty * 0.2, 10)
     ORDER BY avail_qty ASC
     LIMIT ?
   `,
-    [tenantId, ...params, limit]
+    [tenantId, tenantId, tenantId, ...params, limit]
   );
 }
 
@@ -139,8 +142,7 @@ export interface InventoryUnitRow {
   total_qty: number;
 }
 
-/** Groups available stock by secondary-unit type. Scoped to the catalog
- * groups the current tenant can access. */
+/** Groups the products the business carries, and their stock, by unit type. */
 export async function getInventoryByUnitType(): Promise<InventoryUnitRow[]> {
   const tenantId = currentTenantId() ?? "";
   const { clause, params } = productScopeClause(tenantId, "p");
@@ -155,12 +157,12 @@ export async function getInventoryByUnitType(): Promise<InventoryUnitRow[]> {
     LEFT JOIN uoms u  ON u.id  = p.base_unit_id
     LEFT JOIN product_batches pb
            ON pb.product_id = p.id AND pb.tenant_id = ? AND pb.deleted_at IS NULL
-    WHERE p.deleted_at IS NULL AND (${clause}) AND ${notServiceSql("p")}
+    WHERE p.id IN (${CARRIED_PRODUCTS}) AND p.deleted_at IS NULL AND (${clause}) AND ${notServiceSql("p")}
     GROUP BY COALESCE(su.name, u.name, 'Other')
     ORDER BY product_count DESC
     LIMIT 8
   `,
-    [tenantId, ...params]
+    [tenantId, tenantId, tenantId, ...params]
   );
 }
 
@@ -170,9 +172,7 @@ export interface InventoryCategoryRow {
   total_qty: number;
 }
 
-/** Groups available stock by product category. Scoped to the catalog
- * groups the current tenant can access (general_store sees only
- * general_store categories, pharmacy sees pharma + general_store). */
+/** Groups the products the business carries, and their stock, by category. */
 export async function getInventoryByCategory(): Promise<InventoryCategoryRow[]> {
   const tenantId = currentTenantId() ?? "";
   const { clause, params } = productScopeClause(tenantId, "p");
@@ -186,24 +186,27 @@ export async function getInventoryByCategory(): Promise<InventoryCategoryRow[]> 
     LEFT JOIN categories c ON c.id = p.category_id
     LEFT JOIN product_batches pb
            ON pb.product_id = p.id AND pb.tenant_id = ? AND pb.deleted_at IS NULL
-    WHERE p.deleted_at IS NULL AND (${clause}) AND ${notServiceSql("p")}
+    WHERE p.id IN (${CARRIED_PRODUCTS}) AND p.deleted_at IS NULL AND (${clause}) AND ${notServiceSql("p")}
     GROUP BY COALESCE(c.name, 'Uncategorized')
     ORDER BY product_count DESC
     LIMIT 8
   `,
-    [tenantId, ...params]
+    [tenantId, tenantId, tenantId, ...params]
   );
 }
 
-/** Counts products visible to the current tenant: own rows + allowed shared catalog. */
+/** Counts products visible to the current tenant: own rows + allowed shared catalog.
+ * The catalogue's share is counted once in 12 hours on each computer: counting
+ * it reads every one of its products. */
 export async function countProducts(): Promise<number> {
   const tenantId = currentTenantId() ?? "";
+  const count = async (where: string, params: unknown[]) =>
+    Number((await dbSelect<{ n: number }>(`SELECT COUNT(*) as n FROM products WHERE ${where} AND deleted_at IS NULL AND ${notServiceSql()}`, params))[0]?.n ?? 0);
+  const own = await count("tenant_id = ?", [tenantId]);
+  if (!sharedCatalogGroupsFor(currentBusinessType()).length) return own;
   const { clause, params } = productScopeClause(tenantId);
-  const rows = await dbSelect<{ n: number }>(
-    `SELECT COUNT(*) as n FROM products WHERE deleted_at IS NULL AND (${clause}) AND ${notServiceSql()}`,
-    params
-  );
-  return rows[0]?.n ?? 0;
+  const catalogue = await cachedForHours(`catalogueCount.${tenantId}`, 12, () => count(`tenant_id IS NULL AND (${clause})`, params));
+  return own + catalogue;
 }
 
 /** Contractors with PRA: the sales tax of a calendar year, net of returns.

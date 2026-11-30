@@ -1,12 +1,12 @@
 "use client";
 
 import { STANDALONE } from "@/lib/edition";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
-import { PackagePlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, PackagePlus } from "lucide-react";
 import { addProductStock } from "@/lib/repo/stock";
 import { businessType } from "@/config/businessTypes";
 import { isPharmacyFamilyType } from "@/lib/catalogAccess";
@@ -15,15 +15,21 @@ import { DataTable, type Column } from "@/components/ui/DataTable";
 import { ProductFormModal } from "@/components/products/ProductFormModal";
 import { ProductImportModal } from "@/components/products/ProductImportModal";
 import { PRODUCT_IMPORT_HEADERS } from "@/lib/productImport";
-import { listProductsForGrid, productsRepo, type ProductListRow } from "@/lib/repo/products";
+import { listProductsForGrid, listProductsPage, productsRepo, PRODUCT_PAGE_SIZE, type ProductListRow, type ProductPageRow } from "@/lib/repo/products";
 import { isTauri, useIsTauri } from "@/lib/platform";
 import { exportCsv, downloadCsv, buildCsv } from "@/lib/csv";
 import { useCan } from "@/lib/actionPermissions";
 import type { Product } from "@/lib/types";
 import { FormError } from "@/components/ui/FormError";
+import { notify } from "@/lib/notify";
 
 export default function ProductsPage() {
-  const [rows, setRows] = useState<ProductListRow[]>([]);
+  const [rows, setRows] = useState<ProductPageRow[]>([]);
+  // Which page of the list, and whether another follows.
+  const [page, setPage] = useState(0);
+  const [more, setMore] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -60,33 +66,56 @@ export default function ProductsPage() {
     }
   }
 
+  /** Only the newest request fills the list: a slower, older one is dropped. */
+  const asked = useRef(0);
   async function reload() {
     if (!isTauri()) {
       setLoading(false);
       return;
     }
+    const mine = ++asked.current;
     setLoading(true);
     try {
-      setRows(await listProductsForGrid());
+      const found = await listProductsPage({ search, page });
+      if (asked.current !== mine) return;
+      setRows(found.rows);
+      setMore(found.more);
+      setLoadError(null);
+    } catch (e) {
+      if (asked.current !== mine) return;
+      setRows([]);
+      setMore(false);
+      setLoadError(`Could not load the products: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
-      setLoading(false);
+      if (asked.current === mine) setLoading(false);
     }
   }
 
+  // A new search starts at the first page; typing is waited for briefly.
+  useEffect(() => { setPage(0); }, [search]);
   useEffect(() => {
-    void reload();
-  }, []);
+    const wait = setTimeout(() => void reload(), search.trim() ? 220 : 0);
+    return () => clearTimeout(wait);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, page, sessionTenant?.id]);
 
-  const filtered = rows.filter((r) => {
-    const term = search.toLowerCase();
-    return (
-      !term ||
-      r.name.toLowerCase().includes(term) ||
-      (r.description ?? "").toLowerCase().includes(term) ||
-      (r.barcode ?? "").toLowerCase().includes(term) ||
-      (r.company_name ?? "").toLowerCase().includes(term)
-    );
-  });
+  /** Every matching product, not just the page on screen. */
+  async function exportAll(headers: string[]) {
+    setExporting(true);
+    try {
+      const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+      const all = (await listProductsForGrid()).filter((r) => words.every((w) => `${r.name}\n${r.description ?? ""}\n${r.barcode ?? ""}\n${r.company_name ?? ""}`.toLowerCase().includes(w)));
+      exportCsv(
+        `products-${new Date().toISOString().slice(0, 10)}.csv`,
+        headers,
+        all.map((r) => [r.barcode, r.name, r.company_name, r.category_name, isPharmacyTenant ? r.description : r.sub_category_name, r.base_unit_name, r.avail_qty, r.sale_price, r.hs_code])
+      );
+    } catch (e) {
+      notify(`Could not export the products: ${e instanceof Error ? e.message : String(e)}`, "error");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   async function openEdit(id: string) {
     const product = await productsRepo.get(id);
@@ -102,7 +131,8 @@ export default function ProductsPage() {
     return `${r.avail_qty} ${r.base_unit_name ?? ""}`.trim();
   };
 
-  const allColumns: Column<ProductListRow>[] = [
+  const wraps = "!whitespace-normal break-words";
+  const allColumns: Column<ProductPageRow>[] = [
     {
       header: "FBR",
       render: (r) => {
@@ -117,13 +147,24 @@ export default function ProductsPage() {
         );
       },
     },
-    { header: "Barcode", render: (r) => r.barcode ?? "—" },
-    { header: "Product Name", render: (r) => <span className="font-medium">{r.name}</span> },
-    { header: "Company", render: (r) => r.company_name ?? "—" },
-    { header: "Category", render: (r) => r.category_name ?? "—" },
+    { header: "Barcode", render: (r) => <span className="tabular-nums">{r.barcode ?? "—"}</span> },
+    {
+      header: "Product",
+      className: `${wraps} w-[38%] min-w-[15rem]`,
+      render: (r) => (
+        <div>
+          <p className="text-base font-bold leading-snug text-neutral-900">{r.name}</p>
+          <p className="mt-0.5 text-xs leading-snug text-neutral-500">
+            {[r.category_name ?? "No category", r.company_name ?? "No company", r.distributor ?? "No distributor yet"].map((part, i) => (
+              <span key={i} className="inline-block"><span title={["Category", "Company", "Distributor"][i]}>{part}</span>{i < 2 && <span aria-hidden="true" className="px-1 text-neutral-300">|</span>}</span>
+            ))}
+          </p>
+        </div>
+      ),
+    },
     ...(isPharmacyTenant
-      ? [{ header: "Generic Name / Description", render: (r: ProductListRow) => r.description ?? "—" }]
-      : [{ header: "Sub Category", render: (r: ProductListRow) => r.sub_category_name ?? "—" }]),
+      ? [{ header: "Generic Name / Description", className: `${wraps} w-[24%] min-w-[10rem]`, render: (r: ProductPageRow) => r.description ?? "—" }]
+      : [{ header: "Sub Category", className: wraps, render: (r: ProductPageRow) => r.sub_category_name ?? "—" }]),
     { header: "UOM", render: (r) => r.base_unit_name ?? "—" },
     {
       header: "Avail Qty",
@@ -133,7 +174,7 @@ export default function ProductsPage() {
     { header: "HS Code", render: (r) => r.hs_code ?? "—" },
     ...(canTopUp ? [{
       header: "Stock",
-      render: (r: ProductListRow) => (
+      render: (r: ProductPageRow) => (
         <button
           type="button"
           title="Add stock to this item"
@@ -173,14 +214,8 @@ export default function ProductsPage() {
               Add
             </Button>
             {canCsv && <Button className="max-sm:hidden"
-              onClick={() => {
-                const PROD_HEADERS = ["Barcode","Product Name","Company","Category",isPharmacyTenant ? "Generic Name / Description" : "Sub Category","UOM","Avail Qty","Sale Price","HS Code"];
-                exportCsv(
-                  `products-${new Date().toISOString().slice(0,10)}.csv`,
-                  PROD_HEADERS,
-                  filtered.map((r) => [r.barcode, r.name, r.company_name, r.category_name, isPharmacyTenant ? r.description : r.sub_category_name, r.base_unit_name, r.avail_qty, r.sale_price, r.hs_code])
-                );
-              }}
+              loading={exporting}
+              onClick={() => void exportAll(["Barcode","Product Name","Company","Category",isPharmacyTenant ? "Generic Name / Description" : "Sub Category","UOM","Avail Qty","Sale Price","HS Code"])}
             >
               Export CSV
             </Button>}
@@ -218,15 +253,23 @@ export default function ProductsPage() {
           Run inside the desktop app (<code>npm run tauri dev</code>) to see live product data.
         </div>
       ) : (
+        <>
+        <FormError message={loadError} className="mb-3" />
         <DataTable
+          fit
+          loading={loading}
+          emptyMessage={search.trim() ? "No product matches." : "No products yet."}
           columns={columns}
-          rows={filtered}
+          rows={rows}
           onRowClick={(r) => void openEdit(r.id)}
           mobile={(r) => ({
             title: r.name,
-            meta: r.avail_qty > 0
-              ? <span className="tabular-nums">Avail {availText(r)}</span>
-              : <span className="font-medium text-rose-600">Out of stock</span>,
+            meta: <>
+              <span className="w-full">{[r.category_name, r.company_name, r.distributor].filter(Boolean).join(" | ") || "No category or company"}</span>
+              {r.avail_qty > 0
+                ? <span className="tabular-nums">Avail {availText(r)}</span>
+                : <span className="font-medium text-rose-600">Out of stock</span>}
+            </>,
             value: r.sale_price != null ? `Rs ${r.sale_price.toFixed(2)}` : "—",
             actions: [
               { label: "Edit", onClick: () => void openEdit(r.id) },
@@ -234,9 +277,19 @@ export default function ProductsPage() {
             ],
           })}
         />
+        </>
       )}
 
-      {loading && tauriReady && <p className="mt-2 text-xs text-neutral-400">Loading...</p>}
+      {tauriReady && (page > 0 || more) && (
+        <nav aria-label="Product pages" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-neutral-600">
+          <span className="tabular-nums">{rows.length ? `Products ${page * PRODUCT_PAGE_SIZE + 1} to ${page * PRODUCT_PAGE_SIZE + rows.length}` : "No more products"}</span>
+          <span className="flex items-center gap-2">
+            <Button disabled={page === 0 || loading} onClick={() => setPage((x) => Math.max(0, x - 1))}><ChevronLeft size={15} aria-hidden="true" />Previous</Button>
+            <span className="tabular-nums">Page {page + 1}</span>
+            <Button disabled={!more || loading} onClick={() => setPage((x) => x + 1)}>Next<ChevronRight size={15} aria-hidden="true" /></Button>
+          </span>
+        </nav>
+      )}
 
       {topUp && (
         <Modal title="Add Stock" onClose={() => setTopUp(null)} width="max-w-sm">

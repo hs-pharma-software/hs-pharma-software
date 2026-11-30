@@ -79,13 +79,29 @@ function allowed(info: ReplicaInfo, table: unknown): string {
   return t;
 }
 
+const keyIndexes = new WeakMap<Sql, Map<string, string | null>>();
+/** The table's primary-key index. Reading by it, a page or a list of rows costs
+ * only those rows: the business rule ("this business or the shared catalogue")
+ * otherwise made the database gather and sort the whole catalogue each time. */
+async function keyIndex(sql: Sql, table: string): Promise<string> {
+  let known = keyIndexes.get(sql);
+  if (!known) keyIndexes.set(sql, (known = new Map()));
+  if (!known.has(table)) {
+    const r = (await sql.execute(`SELECT name FROM pragma_index_list(?) WHERE origin = 'pk'`, [table])).rows[0];
+    const name = r ? String(r.name) : "";
+    known.set(table, /^[A-Za-z0-9_]+$/.test(name) ? name : null);
+  }
+  const name = known.get(table);
+  return name ? ` INDEXED BY ${name}` : "";
+}
+
 /** One page of the first copy of a table, in key order (resumable: `after` is the last key received). */
 export async function replicaPage(sql: Sql, caller: Caller, info: ReplicaInfo, branch: Scope["branch"] | undefined, table: unknown, after: unknown) {
   needBusiness(caller);
   const t = allowed(info, table);
   const k = keyOf(t);
   const from = typeof after === "string" ? after : "";
-  const rows = await readAs(sql, caller, info, branch, `SELECT * FROM ${t} WHERE ${k} > ? ORDER BY ${k} LIMIT ?`, [from, REPLICA_PAGE + 1]);
+  const rows = await readAs(sql, caller, info, branch, `SELECT * FROM ${t}${await keyIndex(sql, t)} WHERE ${k} > ? ORDER BY ${k} LIMIT ?`, [from, REPLICA_PAGE + 1]);
   if (rows === null) return { table: t, rows: [], next: null as string | null };
   const more = rows.length > REPLICA_PAGE;
   const page = rows.slice(0, REPLICA_PAGE);
@@ -127,7 +143,7 @@ export async function replicaChanges(sql: Sql, caller: Caller, info: ReplicaInfo
     const got: Record<string, unknown>[] = [];
     for (let i = 0; i < ids.length; i += IN_CHUNK) {
       const part = ids.slice(i, i + IN_CHUNK);
-      const rows = await readAs(sql, caller, info, branch, `SELECT * FROM ${t} WHERE ${k} IN (${part.map(() => "?").join(",")})`, part);
+      const rows = await readAs(sql, caller, info, branch, `SELECT * FROM ${t}${await keyIndex(sql, t)} WHERE ${k} IN (${part.map(() => "?").join(",")})`, part);
       for (const r of rows ?? []) { found.add(String(r[k])); got.push(r); }
     }
     if (got.length) upserts[t] = clean(caller, t, got);

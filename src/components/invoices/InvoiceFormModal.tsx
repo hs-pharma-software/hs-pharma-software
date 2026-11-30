@@ -59,7 +59,7 @@ import { getRxForInvoice, markPrescriptionInvoiced } from "@/lib/repo/clinic";
 import { localDate } from "@/lib/localDate";
 import { serverJson } from "@/lib/serverMode";
 import { desktopCall, useDesktopStatus, NeedsInternetError } from "@/lib/desktopBridge";
-import { enterToNextField, lineNext, useFieldHotkeys } from "@/lib/formKeys";
+import { enterToNextField, focusSelect, lineCells, lineNext, useFieldHotkeys } from "@/lib/formKeys";
 import { FormError } from "@/components/ui/FormError";
 
 /** Today as YYYY-MM-DD in local (Pakistan) time, not UTC. */
@@ -218,11 +218,14 @@ export function InvoiceFormModal({
   const lineInputRefs = useRef<(HTMLInputElement | null)[][]>([]);
   const prevLinesLen = useRef(0);
 
-  // After a new line is appended, focus its Qty input.
+  // After a new line is appended, the cursor goes to its first box (the
+  // quantity; a contractor's medicine bill has the batch number before it).
   useEffect(() => {
     if (lines.length > prevLinesLen.current) {
-      const newIdx = lines.length - 1;
-      lineInputRefs.current[newIdx]?.[COL_QTY]?.focus();
+      const qty = lineInputRefs.current[lines.length - 1]?.[COL_QTY];
+      const row = qty?.closest("tr");
+      const first = (row && lineCells(row)[0]) || qty;
+      if (first) focusSelect(first);
     }
     prevLinesLen.current = lines.length;
   }, [lines.length]);
@@ -256,8 +259,8 @@ export function InvoiceFormModal({
     lineInputRefs.current[rowIdx][colIdx] = el;
   }
 
-  /** Enter or Tab on a line input: the line's next EMPTY box that can be typed
-   * in (locked ones, e.g. bonus and price offline, are skipped); after the
+  /** Enter or Tab on a line input: the line's next box that can be typed in,
+   * filled or not (locked ones, e.g. price offline, are skipped); after the
    * last, back to the product search bar for the next product. */
   function handleLineEnter(e: React.KeyboardEvent<HTMLElement>) {
     lineNext(e, () => pickerRef.current?.focus());

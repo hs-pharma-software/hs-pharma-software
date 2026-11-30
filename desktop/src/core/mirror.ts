@@ -33,6 +33,24 @@ export function readOnlySql(sql: string): boolean {
   return !WRITE.test(body);
 }
 
+/** Indexes only this computer's copy needs (never on MAVIN.pk): the product
+ * screens look these up product by product. */
+const LOCAL_INDEXES = [
+  // Names and generic names that start with what is typed (as the server's schema v115).
+  ["mirror_products_name_start", "products (name COLLATE NOCASE)"],
+  ["mirror_products_generic_start", "products (description COLLATE NOCASE)"],
+  // Everything a product search looks at, in name order: a rare or unknown word
+  // is answered from the index alone instead of reading the products one by one.
+  ["mirror_products_find", "products (name, description, barcode, company_name, tenant_id, catalog_group, deleted_at, product_classification, id)"],
+  ["mirror_batches_product", "product_batches (product_id, tenant_id)"],
+  ["mirror_prices_product", "price_list (product_id, tenant_id, created_at)"],
+  ["mirror_purchase_items_product", "purchase_items (product_id)"],
+  ["mirror_invoice_items_product", "invoice_items (product_id)"],
+] as const;
+/** Pages of the file kept in memory, and the part read as memory: a catalogue of
+ * thousands of products is otherwise read from the disk over and over. */
+const READ_TUNING = "PRAGMA cache_size = -65536; PRAGMA mmap_size = 268435456; PRAGMA temp_store = MEMORY;";
+
 export class Mirror {
   private rw: DatabaseSync;
   private ro: DatabaseSync;
@@ -53,17 +71,39 @@ export class Mirror {
     const fresh = !existsSync(path);
     this.rw = new DatabaseSync(path);
     // A cache refreshed table by table: no foreign-key checks (the server's database has them).
-    this.rw.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;");
+    this.rw.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF; ${READ_TUNING}`);
     if (fresh) {
-      this.rw.exec(schemaSql);
-      // A cache of the server's rows: the server's triggers (change logs) have no job here.
-      for (const t of this.rw.prepare(`SELECT name FROM sqlite_master WHERE type = 'trigger'`).all() as { name: string }[]) this.rw.exec(`DROP TRIGGER IF EXISTS "${t.name}"`);
-      this.rw.exec(`CREATE TABLE IF NOT EXISTS mirror_meta (key TEXT PRIMARY KEY, value TEXT)`);
-      this.rw.prepare(`INSERT OR REPLACE INTO mirror_meta (key, value) VALUES ('schema', ?)`).run(version);
+      // Made in one transaction: a hundred migrations written one by one took many seconds.
+      // The "schema" mark is written last, so a half-made file is made again next time.
+      const make = () => {
+        this.rw.exec(schemaSql);
+        // A cache of the server's rows: the server's triggers (change logs) have no job here.
+        for (const t of this.rw.prepare(`SELECT name FROM sqlite_master WHERE type = 'trigger'`).all() as { name: string }[]) this.rw.exec(`DROP TRIGGER IF EXISTS "${t.name}"`);
+        this.rw.exec(`CREATE TABLE IF NOT EXISTS mirror_meta (key TEXT PRIMARY KEY, value TEXT)`);
+        this.rw.prepare(`INSERT OR REPLACE INTO mirror_meta (key, value) VALUES ('schema', ?)`).run(version);
+      };
+      this.tx(make);
     }
+    const tables = this.tableNames();
+    for (const [name, on] of LOCAL_INDEXES) if (tables.has(on.slice(0, on.indexOf(" ")))) this.rw.exec(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
     // Rows this computer laid over the copy (its own unsent sales), so only those are ever replaced.
     this.rw.exec(`CREATE TABLE IF NOT EXISTS mirror_overlay (tbl TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (tbl, id))`);
     this.ro = new DatabaseSync(path, { readOnly: true });
+    this.ro.exec(READ_TUNING);
+  }
+
+  /** Whether the file reads back correctly (asked before a first copy is called complete). */
+  sound(): boolean {
+    return (this.rw.prepare(`PRAGMA quick_check(1)`).get() as { quick_check?: string } | undefined)?.quick_check === "ok";
+  }
+
+  /** Tells the database how big each table is, so it picks the quick way to answer screens. */
+  analyze() {
+    this.rw.exec("PRAGMA analysis_limit = 1000; ANALYZE;");
+    // The reading connection takes up what was learnt.
+    this.ro.close();
+    this.ro = new DatabaseSync(this.path, { readOnly: true });
+    this.ro.exec(READ_TUNING);
   }
 
   close() { try { this.ro.close(); } catch { /* closed */ } try { this.rw.close(); } catch { /* closed */ } }

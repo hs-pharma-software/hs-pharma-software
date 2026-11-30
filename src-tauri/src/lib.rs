@@ -1907,6 +1907,21 @@ fn schema_sql_v113() -> &'static str {
     "#
 }
 
+fn schema_sql_v115() -> &'static str {
+    r#"
+    -- server-only: indexes for MAVIN.pk's shared database (billed per row read).
+    -- The Windows app's local copy makes the ones it needs itself
+    -- (desktop/src/core/mirror.ts), so its structure is not rebuilt for these.
+    -- One product's stock, price and purchases, without reading all the business's.
+    CREATE INDEX IF NOT EXISTS idx_product_batches_tenant_product ON product_batches (tenant_id, product_id);
+    CREATE INDEX IF NOT EXISTS idx_price_list_tenant_product ON price_list (tenant_id, product_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_purchase_items_tenant_product ON purchase_items (tenant_id, product_id);
+    -- Names and generic names that start with what is typed.
+    CREATE INDEX IF NOT EXISTS idx_products_name_nocase ON products (name COLLATE NOCASE);
+    CREATE INDEX IF NOT EXISTS idx_products_generic_nocase ON products (description COLLATE NOCASE);
+    "#
+}
+
 fn schema_sql_v114() -> &'static str {
     r#"
     -- Shared catalogue prices (pharmacy and general store). A shared product's
@@ -7391,6 +7406,12 @@ fn all_migrations() -> Vec<Migration> {
             version: 114,
             description: "shared_catalog_prices",
             sql: schema_sql_v114(),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 115,
+            description: "large_catalogue_indexes",
+            sql: schema_sql_v115(),
             kind: MigrationKind::Up,
         },
     ]

@@ -18,7 +18,7 @@ import { ProductFbrFields } from "@/components/products/ProductFbrFields";
 import { detectNarcotic } from "@/lib/narcotics";
 import { categoriesRepo, subCategoriesRepo, listCategoriesWithShared, listSubCategoriesWithShared } from "@/lib/repo/categories";
 import { uomsRepo, listUomsWithShared } from "@/lib/repo/uoms";
-import { productsRepo, productBatchesRepo, priceListRepo, getCurrentRates, createSharedProduct, searchSharedCatalog } from "@/lib/repo/products";
+import { productsRepo, productBatchesRepo, priceListRepo, getCurrentRates, createSharedProduct, searchSharedCatalog, productsWithGeneric } from "@/lib/repo/products";
 import { isPharmacyFamilyType } from "@/lib/catalogAccess";
 import { useAuthStore } from "@/store/authStore";
 import { hasSecondaryUnit, convertQtyOnUnitToggle, convertPriceOnUnitToggle, toBaseUnitQty } from "@/lib/uom";
@@ -164,11 +164,7 @@ export function ProductFormModal({
     lastAutofilled.current = key;
     const previous = currentFbr();
     setAutofill({ status: "running" });
-    const same: CatalogProduct[] = opts.forceAi ? [] : await productsRepo.list({
-      where: "hs_code IS NOT NULL AND UPPER(TRIM(description)) = ?",
-      params: [desc.replace(/\s+/g, " ").trim().toUpperCase()],
-      orderBy: "updated_at DESC LIMIT 200",
-    }).catch(() => []);
+    const same: CatalogProduct[] = opts.forceAi ? [] : await productsWithGeneric(desc).catch(() => []);
     const suggestion = await suggestFbrDetails(name, desc, same, { excludeId: product?.id, forceAi: opts.forceAi });
     applyFbr(suggestion);
     setAutofill({ status: "done", suggestion, previous });

@@ -102,10 +102,11 @@ export default function StockPage() {
       setProductResults([]);
       return;
     }
+    let newest = true;
     const t = setTimeout(() => {
-      void searchProductsByNameOrBarcode(productQuery).then(setProductResults);
+      void searchProductsByNameOrBarcode(productQuery).then((r) => { if (newest) setProductResults(r); });
     }, 200);
-    return () => clearTimeout(t);
+    return () => { newest = false; clearTimeout(t); };
   }, [productQuery]);
 
   const filtered = rows.filter((r) => {

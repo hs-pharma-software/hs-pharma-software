@@ -12,7 +12,11 @@ export type ReplicaCall = <T>(body: Record<string, unknown>) => Promise<T>;
 
 export const keyOf = (table: string) => (table === "settings" ? "key" : "id");
 
-interface Progress { tables: string[]; seq: number; index: number; after: string }
+interface Progress { tables: string[]; seq: number; index: number; after: string; rows?: number }
+
+/** Tables that change rarely and only describe things for sale: screens may read
+ * them from the copy even while it waits to be brought up to date. */
+export const CATALOGUE_TABLES = new Set(["products", "categories", "sub_categories", "uoms", "generic_names"]);
 
 /** Whether the copy is complete (screens may read it). */
 export const copyReady = (m: Mirror) => m.meta("replica_ready") === "1";
@@ -25,7 +29,7 @@ export function copiedTables(m: Mirror): Set<string> {
 /** Fills the copy: every table, page by page, then marks it ready. Tables
  * that appeared on the server since (a newer MAVIN version) are copied too;
  * tables this login may no longer read are emptied. Returns pages copied. */
-export async function fillCopy(m: Mirror, call: ReplicaCall, onProgress?: (done: number, total: number) => void): Promise<number> {
+export async function fillCopy(m: Mirror, call: ReplicaCall, onProgress?: (done: number, total: number, now: { table: string; rows: number }) => void): Promise<number> {
   let p: Progress | null = null;
   try { p = JSON.parse(m.meta("replica_fill") ?? "null") as Progress | null; } catch { p = null; }
   if (!p) {
@@ -48,12 +52,18 @@ export async function fillCopy(m: Mirror, call: ReplicaCall, onProgress?: (done:
     const table = p.tables[p.index];
     if (p.after === "") m.clearTable(table);
     const page = await call<{ rows: Record<string, unknown>[]; next: string | null }>({ action: "page", table, after: p.after });
-    const next: Progress = page.next === null ? { ...p, index: p.index + 1, after: "" } : { ...p, after: page.next };
+    const rows = (p.rows ?? 0) + page.rows.length;
+    const next: Progress = page.next === null ? { ...p, rows, index: p.index + 1, after: "" } : { ...p, rows, after: page.next };
     // The rows and where to continue from, saved together.
     m.applyChanges({ [table]: page.rows }, {}, keyOf, () => m.setMeta("replica_fill", JSON.stringify(next)));
     p = next;
     pages++;
-    onProgress?.(p.index, p.tables.length);
+    onProgress?.(p.index, p.tables.length, { table, rows });
+  }
+  // Ready only if the file reads back correctly; a damaged one is copied again from the start.
+  if (pages && !m.sound()) {
+    m.setMeta("replica_fill", "null");
+    throw new Error("This computer's copy did not pass its check. It will be copied again.");
   }
   // Changes made while copying are applied next from the position taken before the copy started.
   m.setMeta("replica_tables", m.meta("replica_all") ?? "[]");
@@ -61,6 +71,7 @@ export async function fillCopy(m: Mirror, call: ReplicaCall, onProgress?: (done:
   m.setMeta("replica_ready", "1");
   m.setMeta("replica_fill", "null");
   m.setMeta("replica_filled_at", new Date().toISOString());
+  if (pages) m.analyze();
   return pages;
 }
 
@@ -83,6 +94,8 @@ export async function followCopy(m: Mirror, call: ReplicaCall): Promise<number> 
     if (!r.more) break;
   }
   m.setMeta("replica_followed_at", new Date().toISOString());
+  // A large catch-up changes the tables' sizes: measure them again.
+  if (n > 5000) m.analyze();
   return n;
 }
 
@@ -92,10 +105,23 @@ const WORD = /[A-Za-z_][A-Za-z0-9_]*/g;
  * out (such as FBR submissions), wherever it appears (FROM, JOIN, a comma
  * list, a subquery). Strict on purpose: when unsure, the server answers. */
 export function answerableLocally(sql: string, copied: Set<string>, schemaTables: Set<string>): boolean {
+  for (const t of tablesNamed(sql, schemaTables)) if (!copied.has(t)) return false;
+  return true;
+}
+
+/** The database tables a statement names anywhere (comments and quoted text aside). */
+export function tablesNamed(sql: string, schemaTables: Set<string>): Set<string> {
   const body = sql.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/'(?:[^']|'')*'/g, "''");
+  const found = new Set<string>();
   for (const m of body.matchAll(WORD)) {
     const t = m[0].toLowerCase();
-    if (schemaTables.has(t) && !copied.has(t)) return false;
+    if (schemaTables.has(t)) found.add(t);
   }
-  return true;
+  return found;
+}
+
+/** A read of the catalogue alone. */
+export function catalogueOnly(sql: string, schemaTables: Set<string>): boolean {
+  const named = tablesNamed(sql, schemaTables);
+  return named.size > 0 && [...named].every((t) => CATALOGUE_TABLES.has(t));
 }

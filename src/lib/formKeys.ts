@@ -1,11 +1,12 @@
 /** Keyboard help for the long entry forms (invoice, quotation, purchase).
  *
- * - Enter in a field moves to the next EMPTY field, as in the item lines
- *   (where Tab does the same, and after the line's last empty box the
- *   cursor goes to the product search for the next product),
- *   skipping locked (disabled / read-only) ones. Item lines keep their own
- *   Enter handling and are skipped over. With no field left after it, Enter
- *   does what it did before (saves the form).
+ * - Enter in a field of the form's header moves to the next EMPTY field,
+ *   skipping locked (disabled / read-only) ones. With no field left after it,
+ *   Enter does what it did before (saves the form).
+ * - In an item line, Enter and Tab visit EVERY box of the product in turn,
+ *   filled or not (a sale rate already there may still need changing); after
+ *   the line's last box the cursor goes to the product search for the next
+ *   product. Locked boxes are skipped.
  * - The function keys written on field labels, e.g. "Paid (F8)", put the
  *   cursor in that field. */
 import { useEffect, type KeyboardEvent, type RefObject } from "react";
@@ -29,15 +30,21 @@ function isEmpty(el: Control): boolean {
   return el instanceof HTMLInputElement && el.type === "number" && Number(v) === 0;
 }
 
-const focusSelect = (el: Control) => {
+export const focusSelect = (el: Control) => {
   el.focus();
   if (el instanceof HTMLInputElement && el.type !== "date" && el.type !== "checkbox") el.select();
 };
 
-/** An item line: Enter or Tab moves to the line's next EMPTY box (locked ones
- * skipped); after the last one, `home` (the product search, for the next
- * product). Shift+Tab still goes back. True when it handled the key. */
-export function lineNext(e: KeyboardEvent<HTMLElement>, home?: () => void, empty: (el: Control) => boolean = isEmpty): boolean {
+/** The boxes of one item line that can be typed in, in the order shown. */
+export function lineCells(row: Element): Control[] {
+  return Array.from(row.querySelectorAll<Control>("input, select")).filter(usable);
+}
+
+/** An item line: Enter or Tab moves to the line's next box, whether or not it
+ * has a value (locked ones skipped); after the last one, `home` (the product
+ * search, for the next product). Shift+Tab still goes back. True when it
+ * handled the key. */
+export function lineNext(e: KeyboardEvent<HTMLElement>, home?: () => void): boolean {
   if ((e.key !== "Enter" && e.key !== "Tab") || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing) return false;
   const from = e.target as Element;
   if (!(from instanceof HTMLInputElement || from instanceof HTMLSelectElement)) return false;
@@ -45,8 +52,8 @@ export function lineNext(e: KeyboardEvent<HTMLElement>, home?: () => void, empty
   const row = from.closest("tr, [data-row]");
   if (!row) return false;
   e.preventDefault();
-  const cells = Array.from(row.querySelectorAll<Control>("input, select")).filter(usable);
-  const next = cells.slice(cells.indexOf(from as Control) + 1).find(empty);
+  const cells = lineCells(row);
+  const next = cells[cells.indexOf(from as Control) + 1];
   if (next) focusSelect(next);
   else home?.();
   return true;
