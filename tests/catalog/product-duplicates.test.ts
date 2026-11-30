@@ -86,7 +86,7 @@ test("merge: every record of every business moves to the kept product, blanks ar
   assert.equal(r.merged, 1);
   assert.equal(r.moved.product_batches, 2);
   assert.equal(r.moved.invoice_items, 1);
-  assert.deepEqual(db.prepare(`SELECT tenant_id, qty FROM product_batches WHERE product_id = 'p1' ORDER BY tenant_id`).all().map((x) => ({ ...(x as Record<string, unknown>) })), [{ tenant_id: "pharm-a", qty: 40 }, { tenant_id: "pharm-b", qty: 7 }]);
+  assert.deepEqual(db.prepare(`SELECT tenant_id, qty FROM product_batches WHERE product_id = 'p1' ORDER BY tenant_id`).all().map((x) => ({ ...(x as Record<string, unknown>) })), [{ tenant_id: "pharm-a", qty: 4 }, { tenant_id: "pharm-b", qty: 0.7 }], "40 and 7 packs of 1 are 4 and 0.7 packs of 10");
   assert.equal((db.prepare(`SELECT product_id FROM invoice_items WHERE id = 'ii1'`).get() as { product_id: string }).product_id, "p1");
   const fd = db.prepare(`SELECT id, product_id, deleted_at FROM product_flat_discounts ORDER BY id`).all() as { id: string; product_id: string; deleted_at: string | null }[];
   assert.deepEqual(fd.map((x) => [x.id, x.product_id, Boolean(x.deleted_at)]), [["fd1", "p1", false], ["fd2", "p1", true], ["fd3", "p1", false]]);
@@ -203,7 +203,7 @@ test("merge many: every record moves to the right kept product, one row per busi
   assert.deepEqual([r.merged, r.skipped], [4, []]);
   assert.deepEqual(live(), ["p1", "p3", "p4", "shop-own"]);
   assert.deepEqual(db.prepare(`SELECT id, product_id FROM invoice_items ORDER BY id`).all().map((x) => Object.values(x as object)), [["ii1", "p1"], ["ii2", "p3"], ["ii3", "p4"]]);
-  assert.equal((db.prepare(`SELECT SUM(qty) AS n FROM product_batches WHERE product_id = 'p1'`).get() as { n: number }).n, 52);
+  assert.equal((db.prepare(`SELECT SUM(qty) AS n FROM product_batches WHERE product_id = 'p1'`).get() as { n: number }).n, 5.2, "52 units from packs of 1, in packs of 10");
   const fd = db.prepare(`SELECT product_id, deleted_at FROM product_flat_discounts`).all() as { product_id: string; deleted_at: string | null }[];
   assert.deepEqual([fd.every((x) => x.product_id === "p1"), fd.filter((x) => !x.deleted_at).length], [true, 1]);
   assert.equal(db.prepare(`SELECT * FROM web_products`).all().length, 1);
@@ -314,6 +314,64 @@ test("select all never merges two strengths that share a name", async () => {
   assert.deepEqual([r.merged, r.skipped.map((s) => s.reason)], [0, ["different strength", "different strength"]]);
   const pairs = (await run({ action: "pairs", group: "pharma", q: "ekma", minScore: 0.9 })) as { pairs: DupPair[] };
   assert.ok(pairs.pairs.some((x) => x.strengthDiffer === "20mg / 40mg" || x.strengthDiffer === "40mg / 20mg"));
+});
+
+/** A shared product in packs of 10 and a business's own in packs of 1, with its records. */
+function repackSetup() {
+  product("big", "Axibol 550mg Tab", { units: true });
+  product("mine", "Axibol 550mg Tablet", { tenant: "pharm-a" });
+  db.prepare(`INSERT INTO product_batches (id, tenant_id, product_id, batch_no, qty, purchase_price, created_at, updated_at) VALUES ('rb1', 'pharm-a', 'mine', 'A', 50, 8, ?, ?), ('rb2', 'pharm-b', 'big', 'B', 3, 80, ?, ?)`).run(T, T, T, T);
+  db.prepare(`INSERT INTO price_list (id, tenant_id, product_id, sale_price, wholesale_price, mrp, created_at, updated_at) VALUES ('rp1', 'pharm-a', 'mine', 10, 9, 12, ?, ?), ('rp2', 'pharm-b', 'big', 100, 90, 120, ?, ?)`).run(T, T, T, T);
+  db.prepare(`INSERT INTO invoices (id, tenant_id, invoice_no, date, total, paid, created_at, updated_at) VALUES ('rinv', 'pharm-a', 'INV-9', '2026-11-30', 50, 50, ?, ?)`).run(T, T);
+  db.prepare(`INSERT INTO invoice_items (id, invoice_id, product_id, packing, qty, sale_price, total, created_at, updated_at) VALUES ('rii', 'rinv', 'mine', '1', 5, 10, 50, ?, ?)`).run(T, T);
+}
+const one = (q: string) => ({ ...(db.prepare(q).get() as Record<string, unknown>) });
+function assertRepacked() {
+  // 50 packs of 1 are 5 packs of 10: the same 50 units, and every money total the same.
+  assert.deepEqual(one(`SELECT product_id, qty, purchase_price FROM product_batches WHERE id = 'rb1'`), { product_id: "big", qty: 5, purchase_price: 80 });
+  assert.deepEqual(one(`SELECT product_id, sale_price, wholesale_price, mrp FROM price_list WHERE id = 'rp1'`), { product_id: "big", sale_price: 100, wholesale_price: 90, mrp: 120 });
+  const line = one(`SELECT product_id, packing, qty, sale_price, total FROM invoice_items WHERE id = 'rii'`);
+  assert.deepEqual([line.product_id, Number(line.packing), line.qty, line.sale_price, line.total], ["big", 10, 0.5, 100, 50]);
+  // The kept product's own records are untouched.
+  assert.deepEqual(one(`SELECT qty, purchase_price FROM product_batches WHERE id = 'rb2'`), { qty: 3, purchase_price: 80 });
+  assert.deepEqual(one(`SELECT sale_price, mrp FROM price_list WHERE id = 'rp2'`), { sale_price: 100, mrp: 120 });
+  assert.equal(one(`SELECT packing FROM products WHERE id = 'big'`).packing, 10);
+  assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM server_audit_log WHERE verb = 'REPACK'`).get() as { n: number }).n, 1);
+}
+
+test("merging another pack size converts the merged product's records: units and money stay the same (one pair)", async () => {
+  repackSetup();
+  await run({ action: "merge", survivorId: "big", mergeIds: ["mine"] });
+  assertRepacked();
+});
+
+test("own products already shared: listed with the stock that converts, merged many at once with units kept", async () => {
+  repackSetup();
+  const p = await plan({ own: true, q: "axibol", rules: { packing: false } });
+  assert.deepEqual(listed(p), [["big", "mine"]]);
+  assert.equal(p.groups[0].merge[0].stock, 50);
+  // Only businesses' own products into the shared catalogue: shared-with-shared is not listed.
+  const all = await plan({ own: true, rules: { packing: false } });
+  assert.ok(all.groups.every((g) => g.keep.owner === "shared" && g.merge.every((m) => m.product.owner === "own")));
+  const r = await many(asGroups(p), { rules: { packing: false } });
+  assert.deepEqual([r.merged, r.skipped], [1, []]);
+  assertRepacked();
+});
+
+test("filling blanks never changes the pack size of a product that has stock or prices of its own", async () => {
+  product("keep", "Zentel 400mg Tab");
+  product("other", "Zentel 400mg Tablet", { units: true });
+  db.prepare(`INSERT INTO product_batches (id, tenant_id, product_id, qty, purchase_price, created_at, updated_at) VALUES ('zk', 'pharm-b', 'keep', 4, 5, ?, ?), ('zo', 'pharm-a', 'other', 2, 50, ?, ?)`).run(T, T, T, T);
+  await run({ action: "merge", survivorId: "keep", mergeIds: ["other"] });
+  assert.deepEqual(one(`SELECT packing, secondary_unit_id FROM products WHERE id = 'keep'`), { packing: 1, secondary_unit_id: null });
+  // The merged one (packs of 10) came into packs of 1: 2 packs are 20 units.
+  assert.deepEqual(one(`SELECT qty, purchase_price FROM product_batches WHERE id = 'zo'`), { qty: 20, purchase_price: 5 });
+  assert.deepEqual(one(`SELECT qty FROM product_batches WHERE id = 'zk'`), { qty: 4 });
+  // A product with nothing of its own takes the units and pack size.
+  product("empty", "Flagyl 400mg Tab");
+  product("full", "Flagyl 400mg Tablet", { units: true });
+  await run({ action: "merge", survivorId: "empty", mergeIds: ["full"] });
+  assert.deepEqual(one(`SELECT packing, secondary_unit_id FROM products WHERE id = 'empty'`), { packing: 10, secondary_unit_id: "u-tab" });
 });
 
 test("units: a product needs its base unit, secondary unit and packing before it can be purchased", () => {

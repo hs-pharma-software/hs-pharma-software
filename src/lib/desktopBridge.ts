@@ -29,6 +29,8 @@ export interface DesktopStatus {
   /** Password login is required before restoring the persisted renderer session. */
   passwordLoginRequired?: boolean;
   deviceRemoved?: boolean;
+  /** The device key is lost, or MAVIN.pk refuses it (desktop 0.4.0+). */
+  keyMissing?: boolean;
   /** The local copy of the business: complete (screens read it), or being copied (note). */
   localCopy?: { ready: boolean; note: string | null; error?: string | null; updatedAt?: string | null; /** When the shared catalogue was last asked for. */ catalogueAt?: string | null; /** The Super Admin's copy: catalogue and admin lists. */ admin?: boolean } | null;
 }
@@ -62,6 +64,8 @@ interface Bridge {
   provision(a: { username: string; password: string; name?: string }): Promise<Res<{ deviceCode: string; tenantName: string; branchName: string }>>;
   requestDeviceReenrol(): Promise<Res<{ requestId: string; email: string }>>;
   confirmDeviceReenrol(a: { requestId: string; code: string }): Promise<Res<DesktopStatus>>;
+  requestDeviceKey(): Promise<Res<{ requestId: string; email: string }>>;
+  confirmDeviceKey(a: { requestId: string; code: string }): Promise<Res<DesktopStatus>>;
   query(a: { sql: string; params: unknown[] }): Promise<Res<Record<string, unknown>[]>>;
   /** Online: the local copy's answer when it can give one (same login and branch, up to date), else { local: false }. */
   read?(a: { sql: string; params: unknown[]; userId: string | null; branch: string }): Promise<Res<{ local: true; rows: Record<string, unknown>[] } | { local: false }>>;

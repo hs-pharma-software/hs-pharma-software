@@ -54,10 +54,33 @@ export function syncNeeded(s: { hasUnsent: boolean; allowanceEndsAt: string | nu
 /** Whether the copy that caught up from `caughtUpFrom` may still answer a screen. */
 export const copyFresh = (caughtUpFrom: number, now: number) => now - caughtUpFrom <= COPY_FRESH_MS;
 
+/** A copy whose catalogue is older than this does not answer even catalogue screens. */
+export const CATALOGUE_STALE_MS = CATALOGUE_SYNC_MS + 30 * 60_000;
+
 /** Whether a complete copy answers a read now. Never while something saved on
- * this computer is not in it yet. The catalogue is answered even when the copy
- * is waiting to be refreshed (at start, or after a pause); stock, money and
- * everything else only from a copy refreshed recently. */
-export function answerFromCopy(s: { savedNotYetCopied: boolean; catalogueOnly: boolean; caughtUpFrom: number; now: number }): boolean {
-  return !s.savedNotYetCopied && (s.catalogueOnly || copyFresh(s.caughtUpFrom, s.now));
+ * this computer is not in it yet. The catalogue is answered while the copy
+ * waits for its next refresh, but not once it is hours behind (a computer
+ * switched off, or used by another login); stock, money and everything else
+ * only from a copy refreshed recently. */
+export function answerFromCopy(s: { savedNotYetCopied: boolean; catalogueOnly: boolean; caughtUpFrom: number; now: number; catalogueAt?: string | null }): boolean {
+  const at = s.catalogueAt ? Date.parse(s.catalogueAt) : NaN;
+  const recentCatalogue = Number.isFinite(at) && s.now - at <= CATALOGUE_STALE_MS;
+  return !s.savedNotYetCopied && ((s.catalogueOnly && recentCatalogue) || copyFresh(s.caughtUpFrom, s.now));
+}
+
+/** What the page may ask MAVIN.pk through the app: its API, except the offline
+ * device's own address (the app alone calls that). "Offline Tenants" is a
+ * different address and is allowed. */
+export function pageMayCall(path: string): boolean {
+  if (!/^\/api\/[A-Za-z0-9/_\-.?=&%]*$/.test(path)) return false;
+  const route = new URL(path, "https://mavin.invalid").pathname;
+  return route.startsWith("/api/") && !/^\/api\/offline(\/|$)/.test(route);
+}
+
+/** The tables the offline sales copy holds whole: its own reads may come from it when it is the newer one. */
+export const SALES_COPY_TABLES = ["products", "categories", "sub_categories", "uoms", "price_list", "product_batches"];
+/** Without internet: whether the sales copy (refreshed with every sync) is much newer than the login's copy. */
+export function salesCopyNewer(salesAt: string | null | undefined, copyAt: string | null | undefined): boolean {
+  const sales = salesAt ? Date.parse(salesAt) : NaN, copy = copyAt ? Date.parse(copyAt) : NaN;
+  return Number.isFinite(sales) && (!Number.isFinite(copy) || sales - copy > CATALOGUE_SYNC_MS);
 }

@@ -21,6 +21,8 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
   const pending = status.pending ?? 0;
   const problems = (status.conflicts ?? 0) + (status.held ?? 0) + (status.rejected ?? 0);
   const off = status.online === false;
+  // A device that cannot sync until the owner confirms it by email: its key is lost, or it was removed.
+  const recover = !status.provisioned ? null : status.keyMissing ? "key" : status.deviceRemoved ? "removed" : null;
 
   const syncNow = async () => {
     setBusy(true);
@@ -41,6 +43,7 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
         <span className={off ? "text-amber-700" : "text-emerald-700"}>{off ? "Offline" : "Online"}</span>
         {pending > 0 && <span className="rounded-full bg-amber-100 px-1.5 font-semibold text-amber-800" title={`${pending} waiting to sync`}>{pending}</span>}
         {problems > 0 && <span className="rounded-full bg-rose-100 px-1.5 font-semibold text-rose-700" title="Need attention">{problems}</span>}
+        {recover && <span className="rounded-full bg-rose-100 px-1.5 font-semibold text-rose-700" title="This device needs the business owner">!</span>}
         {status.localCopy && !status.localCopy.ready && <span className="rounded-full bg-sky-100 px-1.5 font-semibold text-sky-800" title={status.localCopy.note ?? "Copying to this computer"}><RefreshCw size={11} className="animate-spin" aria-hidden="true" /></span>}
         {status.update?.ready && <span className="rounded-full bg-emerald-100 px-1.5 font-semibold text-emerald-800" title={`Version ${status.update.version} installs when you close the app`}>new</span>}
       </button>
@@ -50,10 +53,12 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
           <div className="absolute right-0 top-10 z-20 w-72 space-y-1.5 rounded-xl border border-neutral-200 bg-white p-3 text-xs shadow-xl ring-1 ring-black/5">
             <p className="font-medium text-neutral-800">{off ? "Offline" : "Online"} · {pending ? `${pending} sale${pending === 1 ? "" : "s"} saved on this device, waiting to sync` : "nothing waiting to sync"}</p>
             {problems > 0 && <p className="text-rose-700">{problems} need attention (see Settings &gt; Offline Desktop online).</p>}
-            {status.provisioned && status.deviceRemoved ? (
+            {recover ? (
               <section className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
-                <p className="font-medium text-amber-900">This device was removed by MAVIN.pk.</p>
-                <p className="text-amber-800">The computer&apos;s local data and pending sales are still here. The business owner can confirm this device by email to restore it.</p>
+                <p className="font-medium text-amber-900">{recover === "key" ? "This computer's device key is lost or no longer accepted." : "This device was removed by MAVIN.pk."}</p>
+                <p className="text-amber-800">{recover === "key"
+                  ? "Sales are still saved here but cannot be sent. The business owner can get a new key by email: it stays the same device, so waiting sales go through."
+                  : "The computer's local data and pending sales are still here. The business owner can confirm this device by email to restore it."}</p>
                 {pending > 0 && <p className="font-medium text-rose-700">{pending} sale{pending === 1 ? "" : "s"} still need to sync. Reconnect before using another computer.</p>}
                 {user?.role !== "owner" ? <p className="text-amber-800">Sign in as the business owner to request the confirmation code.</p>
                   : off ? <p className="text-amber-800">Connect to the internet to restore this device.</p>
@@ -61,7 +66,7 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
                     <button type="button" disabled={busy} onClick={async () => {
                       setBusy(true); setMsg(null);
                       try {
-                        const r = await desktopCall((b) => b.requestDeviceReenrol());
+                        const r = await desktopCall((b) => (recover === "key" ? b.requestDeviceKey() : b.requestDeviceReenrol()));
                         setReenrolRequest(r);
                         setReenrolCode("");
                         setMsg(`A confirmation code was emailed to ${r.email}.`);
@@ -74,9 +79,10 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
                     <form className="space-y-2" onSubmit={async (e) => {
                       e.preventDefault(); setBusy(true); setMsg(null);
                       try {
-                        await desktopCall((b) => b.confirmDeviceReenrol({ requestId: reenrolRequest.requestId, code: reenrolCode }));
+                        const answer = { requestId: reenrolRequest.requestId, code: reenrolCode };
+                        await desktopCall((b) => (recover === "key" ? b.confirmDeviceKey(answer) : b.confirmDeviceReenrol(answer)));
                         setReenrolRequest(null); setReenrolCode("");
-                        setMsg("Device restored. Syncing pending sales and refreshing this computer.");
+                        setMsg(recover === "key" ? "New key saved. Syncing pending sales." : "Device restored. Syncing pending sales and refreshing this computer.");
                       } catch (err) { setMsg(err instanceof Error ? err.message : String(err)); }
                       setBusy(false);
                     }}>
@@ -84,7 +90,7 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
                         <input required inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={reenrolCode} onChange={(e) => setReenrolCode(e.target.value.replace(/\D/g, "").slice(0, 6))} className="mt-1 w-full rounded-md border border-amber-300 bg-white px-2 py-1.5 text-neutral-900" />
                       </label>
                       <div className="flex gap-2">
-                        <button type="submit" disabled={busy || reenrolCode.length !== 6} className="rounded-md bg-neutral-900 px-3 py-1.5 font-medium text-white disabled:opacity-50">{busy ? "Confirming…" : "Restore device"}</button>
+                        <button type="submit" disabled={busy || reenrolCode.length !== 6} className="rounded-md bg-neutral-900 px-3 py-1.5 font-medium text-white disabled:opacity-50">{busy ? "Confirming…" : recover === "key" ? "Restore key" : "Restore device"}</button>
                         <button type="button" disabled={busy} onClick={() => setReenrolRequest(null)} className="rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-neutral-700 disabled:opacity-50">Cancel</button>
                       </div>
                     </form>
@@ -135,6 +141,7 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
                   {status.localCopy.note ?? (status.localCopy.ready ? `This computer's copy was last updated: ${when(status.localCopy.updatedAt)}` : "Preparing this computer's copy…")}
                 </p>
                 {status.localCopy.ready && !status.localCopy.admin && <p className="text-neutral-500">Shared catalogue as of {when(status.localCopy.catalogueAt)}: updated every 3 hours, or with Sync now.</p>}
+                {status.localCopy.admin && off && <p className="text-amber-700">Without internet, the other Super Admin screens show what was last saved on this computer. Changes need internet.</p>}
                 {status.localCopy.error && <p className="text-rose-700">The last update failed: {status.localCopy.error}. It is tried again by itself.</p>}
                 {/* Without an offline sales device, this is the only sync button. */}
                 {!status.provisioned && (

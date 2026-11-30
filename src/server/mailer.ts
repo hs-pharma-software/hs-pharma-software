@@ -70,6 +70,26 @@ If you did not request this, ignore this email. Never share this code.`;
   return { to, subject: `${o.code} is your MAVIN.pk device confirmation code`, text, html };
 }
 
+/** The owner-only code for giving an offline device that lost its key a new one. */
+export function deviceKeyMail(to: string, o: { code: string; deviceCode: string; minutes: number }): Mail {
+  const warning = "If you did not request this, do not share the code, and change your MAVIN.pk password.";
+  const text = `Your MAVIN.pk code for a new offline device key is ${o.code}
+
+It is for device ${o.deviceCode} and expires in ${o.minutes} minutes.
+Entering it gives that device a new key; the old key stops working.
+Enter it only in the MAVIN Offline app on that computer.
+${warning}`;
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:auto;color:#1f2937">
+<p style="font-size:18px;font-weight:bold;color:#0b2a6b">MAVIN.pk</p>
+<p>Your code for a new offline device key is:</p>
+<p style="font-size:32px;font-weight:bold;letter-spacing:6px;color:#0b2a6b;margin:16px 0">${esc(o.code)}</p>
+<p>It is for device <b>${esc(o.deviceCode)}</b> and expires in ${o.minutes} minutes. Entering it gives that device a new key; the old key stops working.</p>
+<p>Enter it only in the MAVIN Offline app on that computer.</p>
+<p style="color:#6b7280;font-size:13px">${warning}</p>
+</div>`;
+  return { to, subject: `${o.code} is your MAVIN.pk device key code`, text, html };
+}
+
 /** Sent when an email or mobile matches several logins: no code, the usernames instead. */
 export function chooseLoginMail(to: string, usernames: string[]): Mail {
   const list = usernames.map((u) => `- ${u}`).join("\n");

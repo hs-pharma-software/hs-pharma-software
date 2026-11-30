@@ -129,7 +129,10 @@ test("the copy answers the catalogue while it catches up, other records only whe
   assert.ok(CATALOGUE_TABLES.has("products") && !CATALOGUE_TABLES.has("price_list"));
   const s = { savedNotYetCopied: false, catalogueOnly: false, caughtUpFrom: 0, now };
   assert.equal(answerFromCopy(s), false, "stale: not stock or money");
-  assert.equal(answerFromCopy({ ...s, catalogueOnly: true }), true, "stale: the catalogue, e.g. just after opening");
+  const catalogueAt = new Date(now - 60_000).toISOString();
+  assert.equal(answerFromCopy({ ...s, catalogueOnly: true, catalogueAt }), true, "stale: a recent catalogue, e.g. just after opening");
+  assert.equal(answerFromCopy({ ...s, catalogueAt }), false, "a recent catalogue says nothing about stock or money");
+  assert.equal(answerFromCopy({ ...s, catalogueOnly: true }), false, "a catalogue of unknown age catches up first");
   assert.equal(answerFromCopy({ ...s, caughtUpFrom: now - 1000 }), true);
   assert.equal(answerFromCopy({ ...s, catalogueOnly: true, savedNotYetCopied: true, caughtUpFrom: now }), false);
 });

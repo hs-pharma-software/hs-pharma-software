@@ -90,7 +90,7 @@ export function restartCopy(m: Mirror) {
 
 /** Brings a ready copy up to date from the change log: the business's own
  * records, and with `shared` (the default) the shared catalogue too. Returns rows changed. */
-export async function followCopy(m: Mirror, call: ReplicaCall, o: { shared?: boolean } = {}): Promise<number> {
+export async function followCopy(m: Mirror, call: ReplicaCall, o: { shared?: boolean; onProgress?: (rows: number) => void } = {}): Promise<number> {
   if (!copyReady(m)) return 0;
   const shared = o.shared !== false;
   let n = 0;
@@ -108,6 +108,7 @@ export async function followCopy(m: Mirror, call: ReplicaCall, o: { shared?: boo
     m.applyChanges(r.upserts, r.deletes, keyOf, () => { m.setMeta("replica_cursor", String(r.seq)); m.setMeta("replica_shared_cursor", String(r.sharedSeq ?? r.seq)); });
     n += Object.values(r.upserts).reduce((s, x) => s + x.length, 0) + Object.values(r.deletes).reduce((s, x) => s + x.length, 0);
     if (!r.more) break;
+    o.onProgress?.(n);
   }
   m.setMeta("replica_followed_at", new Date().toISOString());
   if (shared) m.setMeta("replica_shared_at", new Date().toISOString());

@@ -1,7 +1,8 @@
 /** Offline desktop (src/server/offline/service.ts).
  * Device calls carry X-Mavin-Device "<id>:<secret>" (pull, push, grant, enrol);
- * enrol and provision also carry the user's own session. Management calls are
- * for the business owner (own business) and the Super Admin. */
+ * enrol and provision also carry the user's own session. A new key for a device
+ * that lost its own takes the owner's session and an emailed code. Management
+ * calls are for the business owner (own business) and the Super Admin. */
 import { callerOf, jsonError, HttpError } from "@/server/db";
 import { sqlForServer } from "@/server/subSupersApi";
 import { resendMailer } from "@/server/mailer";
@@ -28,6 +29,9 @@ export async function POST(req: Request): Promise<Response> {
       case "mirror": off.checkProtocol(b.protocol); result = await off.mirrorPage(sql, await device(), b.table, b.offset, b.since); break;
       case "deviceReenrolRequest": off.checkProtocol(b.protocol); result = await off.requestDeviceReenrolCode(sql, await callerOf(req), await device(true), { send: resendMailer() }); break;
       case "deviceReenrolConfirm": off.checkProtocol(b.protocol); result = await off.confirmDeviceReenrolCode(sql, await callerOf(req), await device(true), b.requestId, b.code); break;
+      // A computer that lost its key: the owner's session only (it cannot send the device header).
+      case "deviceKeyRequest": off.checkProtocol(b.protocol); result = await off.requestDeviceKeyCode(sql, await callerOf(req), b.deviceId, { send: resendMailer() }); break;
+      case "deviceKeyConfirm": off.checkProtocol(b.protocol); result = await off.confirmDeviceKeyCode(sql, await callerOf(req), b.deviceId, b.requestId, b.code); break;
       // Management
       case "devices": result = await off.listDevices(sql, await callerOf(req), await tenantOf(req, b)); break;
       case "revoke": result = await off.revokeDevice(sql, await callerOf(req), str(b.id), b.reason); break;

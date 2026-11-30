@@ -39,12 +39,25 @@ function chunks(groups: BulkGroup[], off: Set<string>): Chunk[] {
   return out;
 }
 
-/** Super Admin > Duplicate Products > Select all: every product at the chosen name match, ticked, merged in one go. */
-export function BulkMergeModal({ call, group, catalogue, q, level, onClose }: {
-  call: Call; group: string; catalogue: string; q: string; level: number; onClose: (changed: boolean) => void;
+const packs = (n: number) => Number(n.toFixed(3)).toLocaleString();
+/** What a different pack size does to the merged product's stock: the units stay the same. */
+export function Repacked({ from, to, stock }: { from: number; to: number; stock?: number }) {
+  if (from === to) return null;
+  return (
+    <span className="block text-xs font-medium text-sky-800">
+      Pack size {from} → {to}{stock ? `: stock ${packs(stock)} packs becomes ${packs((stock * from) / to)} (${packs(stock * from)} units stay)` : ": no stock to convert"}
+    </span>
+  );
+}
+
+/** Super Admin > Duplicate Products > Select all: every product at the chosen name match, ticked, merged in one go.
+ * `own`: only businesses' own products that are already in the shared catalogue. */
+export function BulkMergeModal({ call, group, catalogue, q, level, own = false, onClose }: {
+  call: Call; group: string; catalogue: string; q: string; level: number; own?: boolean; onClose: (changed: boolean) => void;
 }) {
   const [minScore, setMinScore] = useState(level);
-  const [rules, setRules] = useState<BulkRules>({ company: true, barcode: true, packing: true });
+  // Own products often carry another pack size (imported as 1): it is converted, so it is not a reason to leave them out.
+  const [rules, setRules] = useState<BulkRules>({ company: true, barcode: true, packing: !own });
   const [plan, setPlan] = useState<BulkPlan | null>(null);
   const [off, setOff] = useState<Set<string>>(() => new Set());
   const [shown, setShown] = useState(PAGE);
@@ -58,12 +71,12 @@ export function BulkMergeModal({ call, group, catalogue, q, level, onClose }: {
     const n = ++asked.current;
     setPlan(null); clear(); setOff(new Set()); setShown(PAGE); setSure(false);
     try {
-      const r = await call<BulkPlan>("plan", { group, minScore, q, rules });
+      const r = await call<BulkPlan>("plan", { group, minScore, q, rules, own });
       if (n === asked.current) setPlan(r);
     } catch (e) {
       if (n === asked.current) { setError(msg(e)); setPlan({ groups: [], totalProducts: 0, listedProducts: 0, skipped: NOTHING }); }
     }
-  }, [call, group, minScore, q, rules]); // eslint-disable-line react-hooks/exhaustive-deps -- clear and setError only set state
+  }, [call, group, minScore, q, rules, own]); // eslint-disable-line react-hooks/exhaustive-deps -- clear and setError only set state
   useEffect(() => { const t = setTimeout(() => void load(), 0); return () => clearTimeout(t); }, [load]);
 
   const selected = (plan?.listedProducts ?? 0) - off.size;
@@ -79,11 +92,12 @@ export function BulkMergeModal({ call, group, catalogue, q, level, onClose }: {
   };
 
   return (
-    <Modal title={`Select all and merge — ${catalogue}`} onClose={close} width="max-w-3xl" closeOnEscape={false}>
+    <Modal title={`${own ? "Own products already shared" : "Select all and merge"} — ${catalogue}`} onClose={close} width="max-w-3xl" closeOnEscape={false}>
       {batches.progress ? <Running progress={batches.progress} stopping={batches.stopping} onStop={batches.stopNow} />
         : batches.done ? <Finished done={batches.done} error={batches.error} onClose={close} onAgain={() => void load()} /> : (
           <div className="flex flex-col gap-3 text-sm">
-            <fieldset className="flex flex-wrap items-center gap-2">
+            {own && <p className="text-neutral-600">Products a business added itself that are in the shared catalogue under the same name, strength, form and company. Merging moves the business&apos;s stock, prices and bills to the shared product. Where pack sizes differ, they are converted so the number of units stays the same.</p>}
+            {!own && <fieldset className="flex flex-wrap items-center gap-2">
               <legend className="sr-only">Name match</legend>
               <span className="text-neutral-600" aria-hidden="true">Name match</span>
               <div className="flex flex-wrap gap-1 rounded-xl bg-neutral-200/70 p-1">
@@ -92,7 +106,7 @@ export function BulkMergeModal({ call, group, catalogue, q, level, onClose }: {
                     className={`min-h-9 rounded-lg px-3 py-1 font-medium sm:min-h-0 ${minScore === l ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-600 hover:text-neutral-900"}`}>{l === 1 ? "100%" : `${Math.round(l * 100)}% and up`}</button>
                 ))}
               </div>
-            </fieldset>
+            </fieldset>}
             <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <legend className="sr-only">Leave out when these differ</legend>
               <span className="text-neutral-600" aria-hidden="true">Leave out when these differ:</span>
@@ -135,6 +149,7 @@ export function BulkMergeModal({ call, group, catalogue, q, level, onClose }: {
                               <input type="checkbox" className={`${check} mt-0.5`} checked={!off.has(m.product.id)} onChange={(e) => toggle(m.product.id, e.target.checked)} />
                               <span className={`min-w-0 flex-1 ${off.has(m.product.id) ? "text-neutral-400" : "text-neutral-800"}`}>{m.product.name} <span className="text-xs text-neutral-500">{details(m.product)}</span>
                                 {m.product.description && <span className="block text-xs text-neutral-500">{m.product.description}</span>}
+                                <Repacked from={m.product.packing} to={g.keep.packing} stock={m.stock} />
                               </span>
                               <span className="shrink-0 text-xs font-medium text-neutral-500">{Math.floor(m.score * 100)}%</span>
                             </label>

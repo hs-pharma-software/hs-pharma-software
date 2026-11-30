@@ -93,6 +93,8 @@ export class OfflineDevice {
   private online: boolean | null = null;
   private lastError: string | null = null;
   private deviceRemoved = false;
+  /** MAVIN.pk refused this computer's key at the last sync. */
+  private keyRefused = false;
   readonly now: () => Date;
 
   private cfg: DeviceConfig;
@@ -117,7 +119,7 @@ export class OfflineDevice {
   private deviceHeader() {
     const { b } = this.need();
     const secret = this.cfg.secrets.get(`device-secret-${b.deviceId}`);
-    if (!secret) throw new Error("The device key is missing from this Windows account. Set the device up again.");
+    if (!secret) throw new Error("The device key is missing from this Windows account. The business owner can restore it from the Online/Offline button.");
     return { "X-Mavin-Device": `${b.deviceId}:${secret}` };
   }
 
@@ -625,9 +627,11 @@ export class OfflineDevice {
       this.online = true;
       this.lastError = null;
       this.deviceRemoved = false;
+      this.keyRefused = false;
     } catch (e) {
       const te = e instanceof TransportError ? e : null;
       this.deviceRemoved = te?.status === 401 && /device was removed by MAVIN\.pk/i.test(te.message);
+      this.keyRefused = te?.status === 401 && /not set up as an offline device/i.test(te.message);
       this.online = te ? !te.network : this.online;
       rep.error = te?.network ? "No connection to MAVIN.pk. Sales are saved on this computer and will be sent later." : e instanceof Error ? e.message : String(e);
       this.lastError = rep.error;
@@ -678,6 +682,7 @@ export class OfflineDevice {
     return {
       provisioned: true as const,
       deviceRemoved: this.deviceRemoved,
+      keyMissing: this.keyRefused || !this.cfg.secrets.get(`device-secret-${this.binding.deviceId}`),
       deviceCode: this.binding.deviceCode,
       tenantName: g?.tenantName ?? null, branchName: g?.branchName ?? null, businessType: g?.businessType ?? null,
       allowanceEndsAt: g?.expiresAt ?? null,
@@ -696,13 +701,29 @@ export class OfflineDevice {
     };
   }
 
-  /** Applies a server-issued grant after the removed device is confirmed by email. */
-  acceptReenrol(grant: SignedGrant) {
+  private checkOwnGrant(grant: SignedGrant) {
     const { b } = this.need();
     const payload = verifyGrant(grant, this.cfg.publicKeyPem);
     if (!payload || payload.deviceId !== b.deviceId || payload.tenantId !== b.tenantId || payload.branchId !== b.branchId) {
       throw new Error("The device confirmation did not match this computer. Nothing was changed.");
     }
+  }
+
+  /** Saves the new key MAVIN.pk gave this device after the owner's emailed code.
+   * No allowance comes with it when the device is blocked, turned off or removed. */
+  acceptNewKey(secret: string, grant: SignedGrant | null) {
+    const { b } = this.need();
+    if (grant) this.checkOwnGrant(grant);
+    if (!/^[A-Za-z0-9_-]{20,100}$/.test(secret ?? "")) throw new Error("MAVIN.pk did not send a usable key. Nothing was changed.");
+    this.cfg.secrets.set(`device-secret-${b.deviceId}`, secret);
+    if (grant) this.saveGrant(grant);
+    this.keyRefused = false;
+    this.lastError = null;
+  }
+
+  /** Applies a server-issued grant after the removed device is confirmed by email. */
+  acceptReenrol(grant: SignedGrant) {
+    this.checkOwnGrant(grant);
     this.saveGrant(grant);
     this.deviceRemoved = false;
     this.lastError = null;

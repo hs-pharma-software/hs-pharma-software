@@ -985,6 +985,98 @@ test("the owner restores a removed device by email without losing its pending sa
   assert.equal(d.status().deviceRemoved, false);
 });
 
+const mailbox = () => {
+  const got = { code: "", sent: 0 };
+  return { got, send: async (mail: { text: string }) => { got.sent++; got.code = /\b(\d{6})\b/.exec(mail.text)?.[1] ?? ""; } };
+};
+
+test("a lost device key is replaced for the same device after the owner's emailed code, and the waiting sale goes through", async () => {
+  const d = await provisioned();
+  const identity = d.identity!;
+  const name = `device-secret-${identity.deviceId}`;
+  const oldSecret = secrets.get(name)!;
+  const owner = LOGINS.owner1.caller;
+  run(`UPDATE users SET email = 'owner@example.com' WHERE id = 'u1'`);
+
+  net.down = true;
+  const { sale } = d.createSale({ lines: [{ productId: "p2", unit: "pack", qty: 1 }], tendered: 300 });
+  net.down = false;
+  secrets.delete(name);
+  assert.equal(d.status().keyMissing, true);
+  assert.match(String((await d.sync({ manual: true })).error), /device key is missing/);
+  assert.equal(d.status().pending, 1);
+
+  const { got, send } = mailbox();
+  for (const who of [LOGINS.cashier.caller, { userId: "sa", role: "super_admin", tenantId: null } as Caller]) {
+    await assert.rejects(off.requestDeviceKeyCode(sql, who, identity.deviceId, { now: clock, send }), /Only this business's owner/);
+  }
+  await assert.rejects(off.requestDeviceKeyCode(sql, LOGINS.owner2.caller, identity.deviceId, { now: clock, send }), /no such offline device/);
+  await assert.rejects(off.requestDeviceKeyCode(sql, owner, "not-a-device", { now: clock, send }), /no such offline device/);
+  assert.equal(got.sent, 0);
+
+  const request = await off.requestDeviceKeyCode(sql, owner, identity.deviceId, { now: clock, send });
+  assert.ok(request.email.endsWith("@example.com"));
+  const wrong = got.code === "000000" ? "111111" : "000000";
+  await assert.rejects(off.confirmDeviceKeyCode(sql, owner, identity.deviceId, request.requestId, wrong, { now: clock }), /wrong or expired/);
+  await assert.rejects(off.confirmDeviceKeyCode(sql, LOGINS.owner2.caller, identity.deviceId, request.requestId, got.code, { now: clock }), /no such offline device/);
+  await assert.rejects(off.confirmDeviceKeyCode(sql, owner, identity.deviceId, request.requestId, got.code, { now: new Date(clock.getTime() + 11 * 60_000) }), /wrong or expired/);
+  assert.ok(await off.deviceFromAuth(sql, `${identity.deviceId}:${oldSecret}`), "nothing changes until the right code");
+
+  const made = await off.confirmDeviceKeyCode(sql, owner, identity.deviceId, request.requestId, got.code, { now: clock });
+  assert.equal(made.deviceCode, identity.deviceCode);
+  assert.notEqual(made.secret, oldSecret);
+  assert.ok(made.grant);
+  await assert.rejects(off.deviceFromAuth(sql, `${identity.deviceId}:${oldSecret}`), /not set up as an offline device/);
+  await assert.rejects(off.confirmDeviceKeyCode(sql, owner, identity.deviceId, request.requestId, got.code, { now: clock }), /wrong or expired/, "a code works once");
+  assert.equal(Number(one(`SELECT COUNT(*) AS n FROM offline_devices`).n), 1, "no second device");
+
+  // The old key put back (a restored file): refused, and the app asks for a key again.
+  secrets.set(name, oldSecret);
+  await d.sync({ manual: true });
+  assert.equal(d.status().keyMissing, true);
+  assert.equal(d.status().pending, 1);
+
+  d.acceptNewKey(made.secret, made.grant);
+  assert.equal(d.status().keyMissing, false);
+  const synced = await d.sync({ manual: true });
+  assert.equal(synced.error, null);
+  assert.equal(synced.applied, 1);
+  assert.equal(invoices()[0].id, sale.saleId);
+  assert.equal(d.status().pending, 0);
+});
+
+test("a new key changes nothing else: a removed device stays removed until restored, and codes are not shared", async () => {
+  const sa = { userId: "sa", role: "super_admin", tenantId: null } as Caller;
+  const d = await provisioned();
+  const identity = d.identity!;
+  const name = `device-secret-${identity.deviceId}`;
+  const owner = LOGINS.owner1.caller;
+  run(`UPDATE users SET email = 'owner@example.com' WHERE id = 'u1'`);
+  await off.blockDevice(sql, sa, identity.deviceId, true, "lost");
+  await off.deleteDevice(sql, sa, identity.deviceId);
+  secrets.delete(name);
+
+  const { got, send } = mailbox();
+  const request = await off.requestDeviceKeyCode(sql, owner, identity.deviceId, { now: clock, send });
+  const made = await off.confirmDeviceKeyCode(sql, owner, identity.deviceId, request.requestId, got.code, { now: clock });
+  assert.equal(made.grant, null, "no offline allowance for a removed device");
+  const row = one(`SELECT status, deleted_at FROM offline_devices WHERE id = ?`, identity.deviceId);
+  assert.equal(String(row.status), "blocked");
+  assert.notEqual(String(row.deleted_at), "null");
+
+  d.acceptNewKey(made.secret, made.grant);
+  assert.match(String((await d.sync({ manual: true })).error), /removed by MAVIN\.pk/);
+  assert.equal(d.status().deviceRemoved, true);
+  assert.equal(d.status().keyMissing, false);
+
+  const device = await off.deviceFromAuth(sql, `${identity.deviceId}:${made.secret}`, true);
+  const again = await off.requestDeviceKeyCode(sql, owner, identity.deviceId, { now: clock, send });
+  await assert.rejects(off.confirmDeviceReenrolCode(sql, owner, device, again.requestId, got.code, { now: clock }), /wrong or expired/, "a key code cannot restore a removed device");
+  const restore = await off.requestDeviceReenrolCode(sql, owner, device, { now: clock, send });
+  d.acceptReenrol((await off.confirmDeviceReenrolCode(sql, owner, device, restore.requestId, got.code, { now: clock })).grant);
+  assert.equal((await d.sync({ manual: true })).error, null);
+});
+
 test("retail shops sell offline too: a cloth store bill keeps the customer's custom size; a foreign size is never linked", async () => {
   run(`UPDATE tenants SET business_type = 'cloth_store' WHERE id = 't1'`);
   serverRow("cloth_measurements", { id: "m1", tenant_id: "t1", customer_name: "Bilal", garment: "Kameez" });

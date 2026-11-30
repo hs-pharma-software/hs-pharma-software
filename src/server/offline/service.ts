@@ -20,7 +20,7 @@ import { callerCan, type Caller } from "../sqlPolicy";
 import { toCurrentPacking } from "../catalogPacking";
 import { HttpError } from "../db";
 import { KEEP_DAYS, pruneOldest } from "../prune";
-import { deviceReenrolMail, type SendMail } from "../mailer";
+import { deviceKeyMail, deviceReenrolMail, type Mail, type SendMail } from "../mailer";
 import { maskEmail } from "../recovery";
 import { callContext, callSummary, idSource, jsonList as callList, runCall, type CallDb } from "@/offline/calls";
 import { tenantAllows } from "@/lib/tenantFeatures";
@@ -199,9 +199,8 @@ function requireReenrolOwner(caller: Caller, d: Device) {
   if (!d.deleted_at) throw new HttpError(409, "This device has not been removed.");
 }
 
-/** Sends an expiring confirmation code to the signed-in owner's saved email. */
-export async function requestDeviceReenrolCode(sql: Sql, caller: Caller, d: Device, deps: { send: SendMail | null; now?: Date }) {
-  requireReenrolOwner(caller, d);
+/** Emails the signed-in owner an expiring code for one action on a device. */
+async function sendDeviceCode(sql: Sql, caller: Caller, d: Device, channel: string, mail: (to: string, o: { code: string; deviceCode: string; minutes: number }) => Mail, deps: { send: SendMail | null; now?: Date }) {
   if (!deps.send) throw new HttpError(503, "Email confirmation is not configured. Ask MAVIN.pk to set up email delivery.");
   const account = (await sql.execute(
     `SELECT username, email FROM users WHERE id = ? AND tenant_id = ? AND role = 'owner' AND is_active = 1 AND deleted_at IS NULL`,
@@ -211,7 +210,6 @@ export async function requestDeviceReenrolCode(sql: Sql, caller: Caller, d: Devi
   if (!email) throw new HttpError(409, "Add a recovery email to the business owner's login before restoring this device.");
 
   const now = deps.now ?? new Date();
-  const channel = `device_reenrol:${d.id}`;
   const since = new Date(now.getTime() - REENROL_WINDOW_MINUTES * 60_000).toISOString();
   const recent = Number((await sql.execute(
     `SELECT COUNT(*) AS n FROM password_resets WHERE user_id = ? AND channel = ? AND created_at >= ?`,
@@ -228,7 +226,7 @@ export async function requestDeviceReenrolCode(sql: Sql, caller: Caller, d: Devi
     { sql: `INSERT INTO password_resets (id, user_id, channel, code_hash, attempts, ip, created_at, expires_at) VALUES (?, ?, ?, ?, 0, NULL, ?, ?)`, args: [requestId, caller.userId, channel, codeHash, createdAt, new Date(now.getTime() + REENROL_CODE_MINUTES * 60_000).toISOString()] },
   ]);
   try {
-    await deps.send(deviceReenrolMail(email, { code, deviceCode: d.device_code, minutes: REENROL_CODE_MINUTES }));
+    await deps.send(mail(email, { code, deviceCode: d.device_code, minutes: REENROL_CODE_MINUTES }));
   } catch {
     await sql.execute(`UPDATE password_resets SET used_at = ? WHERE id = ? AND channel = ?`, [createdAt, requestId, channel]);
     throw new HttpError(502, "The confirmation code could not be emailed. Try again shortly.");
@@ -236,25 +234,44 @@ export async function requestDeviceReenrolCode(sql: Sql, caller: Caller, d: Devi
   return { requestId, email: maskEmail(email) };
 }
 
-/** Verifies the email code and restores the same device record. */
-export async function confirmDeviceReenrolCode(sql: Sql, caller: Caller, d: Device, requestId: unknown, submittedCode: unknown, deps: { now?: Date } = {}) {
-  requireReenrolOwner(caller, d);
+const wrongDeviceCode = () => new HttpError(400, "The code is wrong or expired. Request a new one and try again.");
+
+/** Checks an emailed code, counting wrong tries. Returns the request's id; the
+ * code is used up only by `spendDeviceCode`, once everything else is in order. */
+async function checkDeviceCode(sql: Sql, caller: Caller, channel: string, requestId: unknown, submittedCode: unknown, now: Date) {
   const id = typeof requestId === "string" && /^[0-9a-f]{32}$/.test(requestId) ? requestId : "";
   const code = typeof submittedCode === "string" ? submittedCode.replace(/\s/g, "") : "";
-  const channel = `device_reenrol:${d.id}`;
-  const now = deps.now ?? new Date();
-  const wrong = new HttpError(400, "The code is wrong or expired. Request a new one and try again.");
-  if (!id || !/^\d{6}$/.test(code)) throw wrong;
+  if (!id || !/^\d{6}$/.test(code)) throw wrongDeviceCode();
   const reset = (await sql.execute(`SELECT * FROM password_resets WHERE id = ? AND user_id = ? AND channel = ?`, [id, caller.userId, channel])).rows[0];
-  if (!reset || reset.used_at || String(reset.expires_at) <= now.toISOString() || Number(reset.attempts) >= REENROL_MAX_TRIES) throw wrong;
+  if (!reset || reset.used_at || String(reset.expires_at) <= now.toISOString() || Number(reset.attempts) >= REENROL_MAX_TRIES) throw wrongDeviceCode();
   if (!sameHash(sha(`${id}:${code}`), String(reset.code_hash))) {
     await sql.execute(
       `UPDATE password_resets SET attempts = attempts + 1, used_at = CASE WHEN attempts + 1 >= ? THEN ? ELSE used_at END WHERE id = ? AND user_id = ? AND channel = ? AND used_at IS NULL AND attempts < ?`,
       [REENROL_MAX_TRIES, now.toISOString(), id, caller.userId, channel, REENROL_MAX_TRIES],
     );
     const tries = Number((await sql.execute(`SELECT attempts FROM password_resets WHERE id = ? AND user_id = ? AND channel = ?`, [id, caller.userId, channel])).rows[0]?.attempts ?? REENROL_MAX_TRIES);
-    throw tries >= REENROL_MAX_TRIES ? new HttpError(400, "Too many wrong codes. Request a new one.") : wrong;
+    throw tries >= REENROL_MAX_TRIES ? new HttpError(400, "Too many wrong codes. Request a new one.") : wrongDeviceCode();
   }
+  return id;
+}
+
+async function spendDeviceCode(sql: Sql, caller: Caller, channel: string, id: string, now: Date) {
+  const claimed = await sql.execute(`UPDATE password_resets SET used_at = ? WHERE id = ? AND user_id = ? AND channel = ? AND used_at IS NULL AND attempts < ?`, [now.toISOString(), id, caller.userId, channel, REENROL_MAX_TRIES]);
+  if (!claimed.rowsAffected) throw wrongDeviceCode();
+}
+
+/** Sends an expiring confirmation code to the signed-in owner's saved email. */
+export async function requestDeviceReenrolCode(sql: Sql, caller: Caller, d: Device, deps: { send: SendMail | null; now?: Date }) {
+  requireReenrolOwner(caller, d);
+  return sendDeviceCode(sql, caller, d, `device_reenrol:${d.id}`, deviceReenrolMail, deps);
+}
+
+/** Verifies the email code and restores the same device record. */
+export async function confirmDeviceReenrolCode(sql: Sql, caller: Caller, d: Device, requestId: unknown, submittedCode: unknown, deps: { now?: Date } = {}) {
+  requireReenrolOwner(caller, d);
+  const channel = `device_reenrol:${d.id}`;
+  const now = deps.now ?? new Date();
+  const id = await checkDeviceCode(sql, caller, channel, requestId, submittedCode, now);
 
   const tenant = await tenantRow(sql, d.tenant_id);
   if (!offlineAllowed(tenant)) throw new HttpError(403, "Offline Desktop is disabled for this business. Ask MAVIN.pk.");
@@ -265,8 +282,7 @@ export async function confirmDeviceReenrolCode(sql: Sql, caller: Caller, d: Devi
   const active = Number((await sql.execute(`SELECT COUNT(*) AS n FROM offline_devices WHERE tenant_id = ? AND branch_id = ? AND status IN ('active', 'blocked') AND deleted_at IS NULL`, [d.tenant_id, d.branch_id])).rows[0]?.n ?? 0);
   if (active >= limit) throw new HttpError(409, "This branch already has the maximum number of offline devices. Free a device slot first.");
 
-  const claimed = await sql.execute(`UPDATE password_resets SET used_at = ? WHERE id = ? AND user_id = ? AND channel = ? AND used_at IS NULL AND attempts < ?`, [now.toISOString(), id, caller.userId, channel, REENROL_MAX_TRIES]);
-  if (!claimed.rowsAffected) throw wrong;
+  await spendDeviceCode(sql, caller, channel, id, now);
   const updated = await sql.execute(
     `UPDATE offline_devices SET status = 'active', deleted_at = NULL, revoked_at = NULL, revoked_by = NULL, revoke_reason = NULL, updated_at = ? WHERE id = ? AND tenant_id = ? AND deleted_at IS NOT NULL AND (SELECT COUNT(*) FROM offline_devices WHERE tenant_id = ? AND branch_id = ? AND status IN ('active', 'blocked') AND deleted_at IS NULL) < ?`,
     [now.toISOString(), d.id, d.tenant_id, d.tenant_id, d.branch_id, limit],
@@ -276,6 +292,41 @@ export async function confirmDeviceReenrolCode(sql: Sql, caller: Caller, d: Devi
   const grant = await grantFor(sql, restored);
   await audit(sql, d.tenant_id, caller.userId, "device.reenrolled", { device: d.id, code: d.device_code });
   return { grant, userId: caller.userId, deviceCode: d.device_code };
+}
+
+// ── A lost device key ─────────────────────────────────────────────────────
+// The computer no longer has its secret, so it cannot prove which device it is:
+// it names the device, and the business owner proves who they are with their
+// own sign-in and a code sent to their email.
+
+async function ownersDevice(sql: Sql, caller: Caller, deviceId: unknown): Promise<Device> {
+  if (caller.role !== "owner" || !caller.tenantId) throw new HttpError(403, "Only this business's owner can give its offline device a new key.");
+  const d = typeof deviceId === "string" && deviceId ? await deviceById(sql, deviceId) : null;
+  if (!d || d.tenant_id !== caller.tenantId) throw new HttpError(404, "This business has no such offline device.");
+  return d;
+}
+
+export async function requestDeviceKeyCode(sql: Sql, caller: Caller, deviceId: unknown, deps: { send: SendMail | null; now?: Date }) {
+  const d = await ownersDevice(sql, caller, deviceId);
+  return sendDeviceCode(sql, caller, d, `device_newkey:${d.id}`, deviceKeyMail, deps);
+}
+
+/** Verifies the email code and gives the same device a new key (the old one
+ * stops working). Only the key changes: a device that is blocked, turned off or
+ * removed stays so, and gets no offline allowance. Its code stays, so sales
+ * saved on the computer are still its own. */
+export async function confirmDeviceKeyCode(sql: Sql, caller: Caller, deviceId: unknown, requestId: unknown, submittedCode: unknown, deps: { now?: Date } = {}) {
+  const d = await ownersDevice(sql, caller, deviceId);
+  const channel = `device_newkey:${d.id}`;
+  const now = deps.now ?? new Date();
+  const id = await checkDeviceCode(sql, caller, channel, requestId, submittedCode, now);
+  await spendDeviceCode(sql, caller, channel, id, now);
+  const secret = randomBytes(32).toString("base64url");
+  await sql.execute(`UPDATE offline_devices SET secret_hash = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`, [sha(secret), now.toISOString(), d.id, d.tenant_id]);
+  await audit(sql, d.tenant_id, caller.userId, "device.key_replaced", { device: d.id, code: d.device_code });
+  const fresh = (await deviceById(sql, d.id))!;
+  const grant = !fresh.deleted_at && (await deviceUsable(sql, fresh)) ? await grantFor(sql, fresh) : null;
+  return { secret, grant, deviceCode: d.device_code };
 }
 
 /** Device still allowed to work offline: active and the business still has the switch. */

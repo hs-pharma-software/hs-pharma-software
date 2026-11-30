@@ -20,12 +20,18 @@
  * "Same names" (action "strength-plan") looks at shared products that share a
  * name: where their descriptions give different strengths, the strength goes
  * into each name ("Ekma 20mg Cap", "Ekma 40mg Cap"), and those of one name,
- * strength, form and company are merged ("strength-apply"). */
+ * strength, form and company are merged ("strength-apply").
+ *
+ * Where the two products have different pack sizes, a merge first rewrites the
+ * merged product's records into the kept product's packs (as a pack-size change
+ * does, catalogPacking.ts): quantities are kept in packs, so this keeps the
+ * number of units and every money total the same. */
 import { randomUUID } from "node:crypto";
 import { HttpError, type ClientStatement } from "./db";
 import type { Caller } from "./sqlPolicy";
 import type { Sql } from "./subSupers";
 import { sharedCatalogGroupsFor, type SharedCatalogGroup } from "../lib/catalogAccess";
+import { PER_PACK } from "./catalogPacking";
 import { formOf, ingredientsOf, nameDisagrees, nameWithStrength, releaseKind, sameIngredients, strengthOf, MAX_PARTS_IN_NAME, type Strength } from "../lib/medicineStrength";
 
 if (typeof window !== "undefined") throw new Error("src/server is server-only code.");
@@ -183,22 +189,79 @@ export async function findDuplicatePairs(sql: Sql, o: { group: SharedCatalogGrou
 
 // ── Merging ─────────────────────────────────────────────────────────────────
 
+interface ProductTable { table: string; hasUpdated: boolean; columns: Set<string> }
 /** Tables that point at products (product_id), found in the database itself so a new one is never missed. */
-async function productTables(sql: Pick<Sql, "execute">): Promise<{ table: string; hasUpdated: boolean }[]> {
-  // One query for every table's product_id / updated_at columns.
+async function productTables(sql: Pick<Sql, "execute">): Promise<ProductTable[]> {
+  // One query for every table's columns.
   const rows = (await sql.execute(
     `SELECT m.name AS t, p.name AS c FROM sqlite_master m JOIN pragma_table_info(m.name) p
-     WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND p.name IN ('product_id', 'updated_at')`)).rows;
+     WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'`)).rows;
   const cols = new Map<string, Set<string>>();
   for (const r of rows) { const t = String(r.t); if (!cols.has(t)) cols.set(t, new Set()); cols.get(t)!.add(String(r.c)); }
   return [...cols].filter(([t, c]) => c.has("product_id") && t !== "product_merges" && t !== "product_duplicate_dismissals" && /^[A-Za-z0-9_]+$/.test(t))
-    .map(([table, c]) => ({ table, hasUpdated: c.has("updated_at") }));
+    .map(([table, c]) => ({ table, hasUpdated: c.has("updated_at"), columns: c }));
 }
+
+const packOf = (v: unknown) => (num(v) > 0 ? num(v) : 1);
+interface Repack { id: unknown; from: number; to: number }
+/** The merged products' records rewritten from their pack size into the kept
+ * product's: quantities (in packs) by from/to, prices per pack by to/from. One
+ * statement per table; run before the records move. */
+function repackStatements(tables: ProductTable[], changes: Repack[], t: string): ClientStatement[] {
+  const list = changes.filter((c) => Math.abs(c.from - c.to) > 1e-9);
+  if (!list.length) return [];
+  /** A value chosen by the product of the row. */
+  const per = (value: (c: Repack) => number, other: string) => ({
+    sql: `CASE product_id ${list.map(() => "WHEN ? THEN ?").join(" ")} ELSE ${other} END`,
+    args: list.flatMap((c) => [c.id, value(c)]),
+  });
+  const from = () => per((c) => c.from, "1"), to = () => per((c) => c.to, "1");
+  const out: ClientStatement[] = [];
+  for (const { table, hasUpdated, columns } of tables) {
+    const spec = PER_PACK[table];
+    if (!spec) continue;
+    const sets: string[] = [];
+    const args: unknown[] = [];
+    // Multiplied first, then divided: 7 packs of 1 are exactly 0.7 packs of 10.
+    const scale = (column: string, by: { sql: string; args: unknown[] }, over: { sql: string; args: unknown[] }) => {
+      if (!columns.has(column)) return;
+      sets.push(`${column} = ${column} * 1.0 * ${by.sql} / ${over.sql}`);
+      args.push(...by.args, ...over.args);
+    };
+    for (const column of spec.qty ?? []) scale(column, from(), to());
+    for (const column of spec.price ?? []) scale(column, to(), from());
+    if (spec.packing && columns.has("packing")) { const c = per((x) => x.to, "packing"); sets.push(`packing = ${c.sql}`); args.push(...c.args); }
+    if (!sets.length) continue;
+    if (hasUpdated) { sets.push("updated_at = ?"); args.push(t); }
+    out.push({ sql: `UPDATE ${table} SET ${sets.join(", ")} WHERE product_id IN (${marks(list.length)})`, args: [...args, ...list.map((c) => c.id)] });
+  }
+  return out;
+}
+const repackNote = (caller: Caller, m: Record<string, unknown>, keep: unknown, c: Repack, t: string): ClientStatement => ({
+  sql: `INSERT INTO server_audit_log (id, user_id, tenant_id, role, verb, tables, statement, ip, created_at) VALUES (?, ?, NULL, 'super_admin', 'REPACK', 'products', ?, NULL, ?)`,
+  args: [randomUUID(), caller.userId, `${m.name} [${m.id}] pack ${c.from} → ${c.to}, merged into [${keep}]`, t],
+});
+
+/** How many records each product has in each table: for the merge log, and to know whose pack size may change. */
+async function recordsOf(sql: Pick<Sql, "execute">, tables: ProductTable[], ids: unknown[]): Promise<Map<string, Record<string, number>>> {
+  const by = new Map<string, Record<string, number>>();
+  if (!tables.length || !ids.length) return by;
+  const q = tables.map((x) => `SELECT '${x.table}' AS t, product_id AS p, COUNT(*) AS n FROM ${x.table} WHERE product_id IN (SELECT value FROM ids) GROUP BY product_id`).join(" UNION ALL ");
+  for (const r of (await sql.execute(`WITH ids(value) AS (SELECT value FROM json_each(?)) ${q}`, [JSON.stringify(ids)])).rows) {
+    const p = String(r.p), m = by.get(p) ?? {};
+    m[String(r.t)] = num(r.n);
+    by.set(p, m);
+  }
+  return by;
+}
+/** Whether any of these records holds a quantity or a price per pack. */
+const heldPerPack = (records: Record<string, number> | undefined) => Object.keys(records ?? {}).some((t) => PER_PACK[t] && records![t] > 0);
 
 export interface MergeResult { ok: true; survivorId: string; merged: number; moved: Record<string, number> }
 
-/** The kept product's blank fields from the merged ones (units and categories only when they are shared, never a business's own). */
-async function blankFills(sql: Pick<Sql, "execute">, S: Record<string, unknown>, Ms: Record<string, unknown>[]): Promise<Record<string, unknown>> {
+/** The kept product's blank fields from the merged ones (units and categories only when they are shared, never a business's own).
+ * `keptInUse`: it has stock, prices or documents of its own, so its pack size is not changed. */
+async function blankFills(sql: Pick<Sql, "execute">, S: Record<string, unknown>, Ms: Record<string, unknown>[], keptInUse: boolean): Promise<Record<string, unknown>> {
   const fill: Record<string, unknown> = {};
   const known = new Map<string, boolean>();
   const sharedRow = async (table: "uoms" | "categories" | "sub_categories", id: unknown) => {
@@ -210,9 +273,10 @@ async function blankFills(sql: Pick<Sql, "execute">, S: Record<string, unknown>,
   for (const M of Ms) {
     for (const f of ["barcode", "company_name", "description", "hs_code"]) if (!S[f] && !fill[f] && M[f]) fill[f] = M[f];
     if (!S.base_unit_id && !fill.base_unit_id && (await sharedRow("uoms", M.base_unit_id))) fill.base_unit_id = M.base_unit_id;
-    if (!S.secondary_unit_id && !fill.secondary_unit_id && (await sharedRow("uoms", M.secondary_unit_id))) {
+    const newPack = num(M.packing) > 1 && !(num(S.packing) > 1);
+    if (!S.secondary_unit_id && !fill.secondary_unit_id && !(keptInUse && newPack) && (await sharedRow("uoms", M.secondary_unit_id))) {
       fill.secondary_unit_id = M.secondary_unit_id;
-      if (num(M.packing) > 1 && !(num(S.packing) > 1)) fill.packing = M.packing;
+      if (newPack) fill.packing = M.packing;
     }
     if (!S.category_id && !fill.category_id && (await sharedRow("categories", M.category_id))) {
       fill.category_id = M.category_id;
@@ -244,12 +308,18 @@ export async function mergeProducts(sql: Sql, caller: Caller, b: Record<string, 
   const tables = await productTables(sql);
   const t = now();
 
-  const fill = b.fillBlanks !== false ? await blankFills(sql, S, Ms) : {};
+  const records = await recordsOf(sql, tables, [survivorId, ...mergeIds]);
+  const fill = b.fillBlanks !== false ? await blankFills(sql, S, Ms, heldPerPack(records.get(survivorId))) : {};
+  const pack = packOf(fill.packing ?? S.packing);
 
   const work = async (tx: Pick<Sql, "execute">) => {
     const moved: Record<string, number> = {};
     for (const M of Ms) {
       const mid = String(M.id);
+      const change: Repack = { id: mid, from: packOf(M.packing), to: pack };
+      const converted = repackStatements(tables, [change], t);
+      for (const st of converted) await tx.execute(st.sql, st.args);
+      if (converted.length && heldPerPack(records.get(mid))) { const note = repackNote(caller, M, survivorId, change, t); await tx.execute(note.sql, note.args); }
       // One row per business and product: the kept product's row stays, the merged one's goes.
       if (tables.some((x) => x.table === "product_flat_discounts")) {
         await tx.execute(`UPDATE product_flat_discounts SET deleted_at = ?, updated_at = ? WHERE product_id = ? AND deleted_at IS NULL
@@ -296,7 +366,7 @@ const PLAN_LIMIT = 2000;
 /** The Super Admin's choice: leave out products where both have the value and it differs. */
 export interface BulkRules { company: boolean; barcode: boolean; packing: boolean }
 export type SkipReason = "numbers" | "form" | "variant" | "strength" | "ingredient" | "company" | "barcode" | "packing";
-export interface BulkItem { product: DupProduct; score: number }
+export interface BulkItem { product: DupProduct; score: number; /** Its stock in packs, when its pack size differs from the kept product's. */ stock?: number }
 export interface BulkGroup { keep: DupProduct; merge: BulkItem[] }
 export interface BulkPlan { groups: BulkGroup[]; totalProducts: number; listedProducts: number; skipped: Record<SkipReason, number> }
 export interface BulkResult { ok: true; merged: number; moved: number; skipped: { id: string; name: string; reason: string }[] }
@@ -370,10 +440,13 @@ function betterFirst(a: Row, b: Row): number {
 
 /** Every product that "Select all" would merge, grouped under the product kept.
  * A product only joins a kept product it matches directly, never through a third one. */
-export async function planBulkMerge(sql: Sql, o: { group: SharedCatalogGroup; minScore?: unknown; q?: string; rules?: unknown }): Promise<BulkPlan> {
-  const minScore = bulkScore(o.minScore);
+export async function planBulkMerge(sql: Sql, o: { group: SharedCatalogGroup; minScore?: unknown; q?: string; rules?: unknown; own?: boolean }): Promise<BulkPlan> {
+  const minScore = o.own ? 1 : bulkScore(o.minScore);
   const rules = rulesOf(o.rules);
-  const { found, info, tenantName, dismissed } = await scanPairs(sql, o.group, minScore, o.q ?? "");
+  const scanned = await scanPairs(sql, o.group, minScore, o.q ?? "");
+  const { info, tenantName, dismissed } = scanned;
+  // "own": only businesses' own products into the shared one they match.
+  const found = o.own ? scanned.found.filter((p) => (p.x.tenant_id == null) !== (p.y.tenant_id == null)) : scanned.found;
   const skipped: Record<SkipReason, number> = { numbers: 0, form: 0, variant: 0, strength: 0, ingredient: 0, company: 0, barcode: 0, packing: 0 };
   // Each shared product with those that may merge into it.
   const near = new Map<string, { keep: Row; matches: { row: Row; score: number }[] }>();
@@ -412,6 +485,14 @@ export async function planBulkMerge(sql: Sql, o: { group: SharedCatalogGroup; mi
     const merge = g.merge.slice(0, PLAN_LIMIT - n);
     n += merge.length;
     listed.push({ keep: toDup(g.keep, tenantName), merge: merge.map((m) => ({ product: toDup(m.row, tenantName), score: Math.floor(m.score * 1000) / 1000 })) });
+  }
+  // Stock that a different pack size will convert, shown before merging.
+  const converting = listed.flatMap((g) => g.merge.filter((m) => m.product.packing !== g.keep.packing));
+  if (converting.length) {
+    const stock = new Map((await sql.execute(
+      `SELECT product_id AS id, SUM(qty) AS q FROM product_batches WHERE product_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL GROUP BY product_id`,
+      [JSON.stringify(converting.map((m) => m.product.id))])).rows.map((r) => [String(r.id), num(r.q)]));
+    for (const m of converting) m.stock = stock.get(m.product.id) ?? 0;
   }
   return { groups: listed, totalProducts: taken.size, listedProducts: n, skipped };
 }
@@ -493,7 +574,7 @@ type Accepted = { keep: Record<string, unknown>; merge: Record<string, unknown> 
 
 /** Writes checked merges (and `extra` statements) as one batch, all or nothing.
  * Returns the records moved. */
-async function writeMerges(sql: Sql, caller: Caller, tables: { table: string; hasUpdated: boolean }[], accepted: Accepted, fillBlanks: boolean, extra: ClientStatement[]): Promise<number> {
+async function writeMerges(sql: Sql, caller: Caller, tables: ProductTable[], accepted: Accepted, fillBlanks: boolean, extra: ClientStatement[]): Promise<number> {
   if (!accepted.length) {
     if (extra.length) await sql.batch(extra);
     return 0;
@@ -501,28 +582,20 @@ async function writeMerges(sql: Sql, caller: Caller, tables: { table: string; ha
   const has = (t: string) => tables.some((x) => x.table === t);
   const t = now();
   const gone = accepted.map((a) => String(a.merge.id));
-  // What each merged product has, for the merge log.
-  const movedBy = new Map<string, Record<string, number>>();
-  if (tables.length) {
-    const q = tables.map((x) => `SELECT '${x.table}' AS t, product_id AS p, COUNT(*) AS n FROM ${x.table} WHERE product_id IN (SELECT value FROM ids) GROUP BY product_id`).join(" UNION ALL ");
-    for (const r of (await sql.execute(`WITH ids(value) AS (SELECT value FROM json_each(?)) ${q}`, [JSON.stringify(gone)])).rows) {
-      const p = String(r.p), m = movedBy.get(p) ?? {};
-      m[String(r.t)] = num(r.n);
-      movedBy.set(p, m);
-    }
-  }
+  const records = await recordsOf(sql, tables, [...new Set([...gone, ...accepted.map((a) => String(a.keep.id))])]);
   const fills: ClientStatement[] = [];
-  if (fillBlanks) {
-    const groups = new Map<string, { keep: Record<string, unknown>; members: Record<string, unknown>[] }>();
-    for (const a of accepted) {
-      const g = groups.get(String(a.keep.id));
-      if (g) g.members.push(a.merge); else groups.set(String(a.keep.id), { keep: a.keep, members: [a.merge] });
-    }
-    for (const [id, g] of groups) {
-      const fill = await blankFills(sql, g.keep, g.members);
-      const sets = Object.keys(fill);
-      if (sets.length) fills.push({ sql: `UPDATE products SET ${sets.map((f) => `${f} = ?`).join(", ")}, updated_at = ? WHERE id = ?`, args: [...sets.map((f) => fill[f]), t, id] });
-    }
+  /** Each kept product's pack size once its blanks are filled. */
+  const packs = new Map<string, number>();
+  const groups = new Map<string, { keep: Record<string, unknown>; members: Record<string, unknown>[] }>();
+  for (const a of accepted) {
+    const g = groups.get(String(a.keep.id));
+    if (g) g.members.push(a.merge); else groups.set(String(a.keep.id), { keep: a.keep, members: [a.merge] });
+  }
+  for (const [id, g] of groups) {
+    const fill = fillBlanks ? await blankFills(sql, g.keep, g.members, heldPerPack(records.get(id))) : {};
+    const sets = Object.keys(fill);
+    if (sets.length) fills.push({ sql: `UPDATE products SET ${sets.map((f) => `${f} = ?`).join(", ")}, updated_at = ? WHERE id = ?`, args: [...sets.map((f) => fill[f]), t, id] });
+    packs.set(id, packOf(fill.packing ?? g.keep.packing));
   }
 
   const statements: ClientStatement[] = [];
@@ -532,9 +605,13 @@ async function writeMerges(sql: Sql, caller: Caller, tables: { table: string; ha
   for (const { keep, merge } of accepted) {
     statements.push({
       sql: `INSERT INTO product_merges (id, survivor_id, survivor_name, merged_id, merged_name, merged_tenant_id, moved, merged_by, created_at) VALUES (?, ?, ${live}, ?, ${live}, ?, ?, ?, ?)`,
-      args: [randomUUID(), keep.id, keep.id, merge.id, merge.id, merge.tenant_id ?? null, JSON.stringify(movedBy.get(String(merge.id)) ?? {}), caller.userId, t],
+      args: [randomUUID(), keep.id, keep.id, merge.id, merge.id, merge.tenant_id ?? null, JSON.stringify(records.get(String(merge.id)) ?? {}), caller.userId, t],
     });
   }
+  // Into the kept product's pack size first, while the records still carry the merged product.
+  const changes = accepted.map((a) => ({ id: a.merge.id, from: packOf(a.merge.packing), to: packs.get(String(a.keep.id))! }));
+  statements.push(...repackStatements(tables, changes, t));
+  accepted.forEach((a, i) => { const c = changes[i]; if (Math.abs(c.from - c.to) > 1e-9 && heldPerPack(records.get(String(c.id)))) statements.push(repackNote(caller, a.merge, a.keep.id, c, t)); });
   const toKept = (pairs: Accepted) => ({ sql: `CASE product_id ${pairs.map(() => "WHEN ? THEN ?").join(" ")} END`, args: pairs.flatMap((p) => [p.merge.id, p.keep.id]) });
   const moves: number[] = [];
   const repoint = (table: string, hasUpdated: boolean, pairs: Accepted) => {
@@ -736,7 +813,7 @@ export async function duplicatesAction(sql: Sql, caller: Caller, b: Record<strin
   switch (b.action) {
     case "pairs": return findDuplicatePairs(sql, { group, minScore: Number(b.minScore), q: typeof b.q === "string" ? b.q : "", limit: Number(b.limit) || 100 });
     case "merge": return mergeProducts(sql, caller, b);
-    case "plan": return planBulkMerge(sql, { group, minScore: b.minScore, q: typeof b.q === "string" ? b.q : "", rules: b.rules });
+    case "plan": return planBulkMerge(sql, { group, minScore: b.minScore, q: typeof b.q === "string" ? b.q : "", rules: b.rules, own: b.own === true });
     case "merge-many": return mergeMany(sql, caller, b);
     case "strength-plan": return planStrengthNames(sql, { group, q: typeof b.q === "string" ? b.q : "" });
     case "strength-apply": return applyStrengthNames(sql, caller, b);

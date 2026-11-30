@@ -10,7 +10,7 @@ import { FormError } from "@/components/ui/FormError";
 import { notify } from "@/lib/notify";
 import { serverJson } from "@/lib/serverMode";
 import type { DupPair, DupProduct, MergeLogRow, MergeResult } from "@/server/productDuplicates";
-import { BULK_LEVELS, BulkMergeModal } from "./BulkMergeModal";
+import { BULK_LEVELS, BulkMergeModal, Repacked } from "./BulkMergeModal";
 import { StrengthModal } from "./StrengthModal";
 
 const card = "rounded-2xl bg-white p-4 shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04] sm:p-5";
@@ -37,6 +37,7 @@ export default function DuplicateProductsPage() {
   const [level, setLevel] = useState(1);
   const [bulk, setBulk] = useState<number | null>(null);
   const [names, setNames] = useState(false);
+  const [mine, setMine] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -89,6 +90,16 @@ export default function DuplicateProductsPage() {
           </label>
         </>}
       </div>
+
+      {view === "pairs" && (
+        <section className={`${card} flex flex-wrap items-center gap-x-3 gap-y-2`} aria-label="Own products already shared">
+          <div className="min-w-0 flex-1 basis-64">
+            <h2 className="text-sm font-semibold text-neutral-900">Own products already in the shared catalogue</h2>
+            <p className="text-xs text-neutral-500">Review the matches and merge them in one go. Stock, prices and bills move to the shared product; the number of units stays the same.</p>
+          </div>
+          <Button variant="primary" onClick={() => setMine(true)}><GitMerge size={14} className="mr-1" />Review matches</Button>
+        </section>
+      )}
 
       {view === "pairs" && (
         <section className={`${card} flex flex-wrap items-center gap-x-3 gap-y-2`} aria-label="Merge many at once">
@@ -150,6 +161,11 @@ export default function DuplicateProductsPage() {
           onClose={(changed) => { setBulk(null); if (changed) void load(); }} />
       )}
 
+      {mine && (
+        <BulkMergeModal own call={call} group={group} catalogue={GROUPS.find((g) => g.key === group)!.label} q={q.trim()} level={1}
+          onClose={(changed) => { setMine(false); if (changed) void load(); }} />
+      )}
+
       {names && (
         <StrengthModal call={call} group={group} catalogue={GROUPS.find((g) => g.key === group)!.label} q={q.trim()}
           onClose={(changed) => { setNames(false); if (changed) void load(); }} />
@@ -208,6 +224,7 @@ function MergeModal({ pair, keep, usage, onClose, onDone }: { pair: DupPair; kee
           <div className="min-w-0 flex-1"><p className="text-xs text-neutral-500">Kept, shown to everyone</p><p className="font-semibold text-emerald-800">{kept.name}</p><p className="text-xs text-neutral-500">Shared catalogue</p></div>
         </div>
         <p className="text-neutral-700">Every record of <b>{gone.name}</b> in every business moves to <b>{kept.name}</b>{lines.length ? `: ${lines.join(", ")}` : ""}. This cannot be undone.</p>
+        {gone.packing !== kept.packing && <p className="rounded-xl bg-sky-50 px-3 py-2 text-sky-900 ring-1 ring-sky-200"><Repacked from={gone.packing} to={kept.packing} stock={u?.stock} />Its quantities and prices per pack are converted, so the number of units and the money totals stay the same.</p>}
         {pair.strengthDiffer && <p className="flex gap-1.5 rounded-xl bg-rose-50 px-3 py-2 text-rose-900 ring-1 ring-rose-200"><AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />The descriptions give different strengths ({pair.strengthDiffer}). These are most likely different medicines.</p>}
         {pair.numbersDiffer && <p className="flex gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-amber-900 ring-1 ring-amber-200"><AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />The numbers in the names differ ({pair.numbersDiffer}). Make sure this is the same product and strength.</p>}
         <label className="flex items-start gap-2"><input type="checkbox" checked={fill} onChange={(e) => setFill(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--accent)]" />

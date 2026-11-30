@@ -13,14 +13,15 @@
 import { app, BrowserWindow, dialog, ipcMain, net, powerMonitor, protocol, safeStorage, shell } from "electron";
 import { autoUpdater } from "electron-updater";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, normalize } from "node:path";
 import { pathToFileURL } from "node:url";
 import { OfflineDevice, TransportError, type OriginalInvoice, type SaleInput, type SecretStore, type Transport } from "./core/device";
 import { Mirror, readOnlySql } from "./core/mirror";
 import { answerableLocally, catalogueOnly, copiedTables, copyReady, fillCopy, followCopy, restartCopy } from "./core/replicaSync";
 import { dataLocation } from "./core/dataLocation";
-import { AFTER_SAVE_MS, CATCH_UP_WAIT_MS, REFRESH_AFTER_AWAY_MS, answerFromCopy, catalogueDue, copyFresh, dueWhileInUse, syncInterval, syncNeeded } from "./core/syncPolicy";
+import { AFTER_SAVE_MS, CATCH_UP_WAIT_MS, REFRESH_AFTER_AWAY_MS, SALES_COPY_TABLES, answerFromCopy, catalogueDue, copyFresh, dueWhileInUse, pageMayCall, salesCopyNewer, syncInterval, syncNeeded } from "./core/syncPolicy";
+import { AdminCache, adminPrefetch, adminReadKey } from "./core/adminCache";
 import { callAllowed, PROTOCOL_VERSION, type CallModule } from "../../src/offline/protocol";
 
 const API_BASE = (process.env.MAVIN_API_BASE || "https://app.mavin.pk").replace(/\/+$/, "");
@@ -227,19 +228,26 @@ function keepCookies(res: Response) {
 async function pageRequest(a: unknown) {
   const o = a as { path?: unknown; method?: unknown; body?: unknown; headers?: unknown };
   const path = typeof o?.path === "string" ? o.path : "";
-  if (!/^\/api\/[A-Za-z0-9/_\-.?=&%]*$/.test(path) || path.startsWith("/api/offline")) throw new Error("Not allowed.");
+  if (!pageMayCall(path)) throw new Error("Not allowed.");
   const method = o.method === "GET" ? "GET" : "POST";
   const headers: Record<string, string> = {};
   const h = (o.headers ?? {}) as Record<string, unknown>;
   for (const k of ["Content-Type", "X-Branch"]) if (typeof h[k] === "string") headers[k] = h[k] as string;
-  // The app's sign-in lasts between openings (MAVIN.pk renews it while in use).
-  headers["X-Mavin-Client"] = "desktop";
   if (path.startsWith("/api/db")) pageBranch = headers["X-Branch"] ?? "";
-  if (cookies.size) headers.Cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+  Object.assign(headers, pageHeaders(headers));
   const body = method === "GET" ? undefined : typeof o.body === "string" ? o.body : undefined;
   // A save (anything but a read): screens read MAVIN.pk until the copy has it, which is fetched at once.
   const saving = method !== "GET" && !path.startsWith("/api/replica") && !path.startsWith("/api/auth/me") && !safeToRepeat(method, path, body);
-  if (!saving) return sendPage(path, method, headers, body, false);
+  if (!saving) {
+    const key = method === "POST" ? adminReadKey(path, body) : null;
+    const owner = key ? signedInOwner() : null;
+    const res = await sendPage(path, method, headers, body, false);
+    if (!key || !owner) return res;
+    if (res.status === 200) { try { adminCache(owner).save(key, res.body); } catch (e) { logCopy(`admin answer not saved: ${errorText(e)}`); } return res; }
+    // No connection: the last answer to the same question.
+    const kept = res.status === 0 ? adminCache(owner).load(key) : null;
+    return kept ? { status: 200, body: kept.body } : res;
+  }
   markSaved();
   const sent = sendPage(path, method, headers, body, true);
   const settled = sent.then(() => undefined, () => undefined);
@@ -273,14 +281,22 @@ async function sendPage(path: string, method: "GET" | "POST", headers: Record<st
   }
 }
 
+/** The headers of the page's calls: this app, and its sign-in (kept here, never in the page). */
+function pageHeaders(given: Record<string, string>): Record<string, string> {
+  // The app's sign-in lasts between openings (MAVIN.pk renews it while in use).
+  const headers: Record<string, string> = { ...given, "X-Mavin-Client": "desktop" };
+  if (cookies.size) headers.Cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+  return headers;
+}
+
 /** Repeating this page call cannot change anything twice: a GET, signing in,
  * or database statements that only read. Saves are never repeated. */
 function safeToRepeat(method: string, path: string, body: string | undefined) {
   if (method === "GET" || path.startsWith("/api/auth/login")) return true;
   // Reading shared catalogue prices changes nothing of the business's own.
   if (path.startsWith("/api/catalog/prices") && /"action":"(defaults|notices)"/.test(body ?? "")) return true;
-  // Super Admin > Duplicate Products: its lists.
-  if (path.startsWith("/api/catalog/duplicates") && /"action":"(pairs|plan|strength-plan|log|usage)"/.test(body ?? "")) return true;
+  // The Super Admin screens' lists.
+  if (adminReadKey(path, body)) return true;
   if (!path.startsWith("/api/db") || !body) return false;
   try {
     const b = JSON.parse(body) as { statements?: { sql?: unknown }[] };
@@ -461,7 +477,13 @@ function refreshReplica(force = false): Promise<void> {
         const call = <T,>(body: Record<string, unknown>) => asLogin<{ result: T }>("/api/replica/", body).then((x) => x.result);
         if (!copyReady(r.m)) replicaNote = `Copying ${what} to this computer…`;
         await fillCopy(r.m, call, (done, total, now) => { replicaNote = `Copying ${what} to this computer: ${now.rows.toLocaleString("en-PK")} records, ${done} of ${total} lists…`; pushStatus(); });
-        await followCopy(r.m, call, { shared: r.admin || asked || catalogueDue(r.m.meta("replica_shared_at"), startedAt) });
+        const changed = await followCopy(r.m, call, {
+          shared: r.admin || asked || catalogueDue(r.m.meta("replica_shared_at"), startedAt),
+          // A computer far behind says what it is doing.
+          onProgress: (rows) => { replicaNote = `Updating this computer's copy: ${rows.toLocaleString("en-PK")} changes so far…`; pushStatus(); },
+        });
+        if (changed > 1000) logCopy(`copy updated (${r.admin ? "Super Admin" : "business"}): ${changed} changes in ${Math.round((Date.now() - startedAt) / 1000)} s`);
+        if (r.admin && (asked || catalogueDue(prefetchedAt ? new Date(prefetchedAt).toISOString() : null, Date.now()))) { prefetchedAt = Date.now(); void prefetchAdmin(r.userId); }
         overlay();
         replicaNote = null;
         replicaError = null;
@@ -475,7 +497,8 @@ function refreshReplica(force = false): Promise<void> {
       } catch (e) {
         wantCatalogue ||= asked;
         replicaRetryAt = Date.now() + Math.min(3_600_000, 60_000 * 2 ** Math.min(replicaFailures++, 6));
-        console.error("[copy]", e instanceof Error ? `${e.message} ${String((e as { cause?: unknown }).cause ?? "")}` : e);
+        console.error("[copy]", errorText(e));
+        logCopy(`copy update failed: ${errorText(e)}`);
         replicaError = e instanceof Error ? e.message : String(e);
         replicaNote = null;
       }
@@ -488,6 +511,43 @@ function refreshReplica(force = false): Promise<void> {
   return replicaBusy;
 }
 
+const adminCache = (userId: string) => new AdminCache(join(appData, "admin-cache", safeName(userId)), {
+  encrypt: (text) => safeStorage.encryptString(text),
+  decrypt: (data) => safeStorage.decryptString(data),
+});
+let prefetchedAt = 0;
+/** The login whose screens are being saved now: one run at a time, so nothing is asked twice. */
+let prefetchingFor = "";
+/** Asks each Super Admin screen's first questions and keeps the answers, so the screens open without internet. */
+async function prefetchAdmin(userId: string) {
+  if (prefetchingFor === userId) return;
+  prefetchingFor = userId;
+  try {
+    const cache = adminCache(userId);
+    let saved = 0;
+    for (const [path, body] of adminPrefetch(new Date().getFullYear())) {
+      if (quitting || online === false || signedInOwner() !== userId) break;
+      const text = JSON.stringify(body);
+      const res = await sendPage(path, "POST", pageHeaders({ "Content-Type": "application/json" }), text, false);
+      const key = adminReadKey(path, text);
+      if (res.status === 200 && key) { try { cache.save(key, res.body); saved++; } catch (e) { logCopy(`admin answer not saved: ${errorText(e)}`); } }
+    }
+    logCopy(`Super Admin screens saved for offline: ${saved}`);
+  } finally {
+    if (prefetchingFor === userId) prefetchingFor = "";
+  }
+}
+
+/** What happened to this computer's copy, for support (the app's own folder, copy.log). */
+function logCopy(line: string) {
+  try {
+    const file = join(appData, "copy.log");
+    if (existsSync(file) && statSync(file).size > 200_000) writeFileSync(file, "");
+    appendFileSync(file, `${new Date().toISOString()} ${line}\n`);
+  } catch { /* no log */ }
+}
+const errorText = (e: unknown) => (e instanceof Error ? `${e.message} ${String((e as { cause?: unknown }).cause ?? "")}`.trim() : String(e));
+
 /** Brings the copy up to date, including a run asked for while one was on. */
 async function catchUp() {
   await refreshReplica();
@@ -498,14 +558,18 @@ async function catchUp() {
 async function localRead(a: unknown): Promise<{ local: true; rows: Record<string, unknown>[] } | { local: false }> {
   const o = a as { sql?: unknown; params?: unknown; userId?: unknown; branch?: unknown };
   const r = replica;
-  if (!r || typeof o?.sql !== "string" || !copyReady(r.m)) return { local: false };
-  // Same login and branch as the page.
-  if (o.userId !== r.userId || (!r.admin && String(o.branch ?? "") !== r.branch)) return { local: false };
+  if (typeof o?.sql !== "string") return { local: false };
+  // Same login and branch as the page. Another one (or none yet): its copy is opened and brought up to date.
+  if (!r || o.userId !== r.userId || (!r.admin && String(o.branch ?? "") !== r.branch)) {
+    if (o.userId && !replicaBusy && online !== false && Date.now() - lastCopyRun > 15_000) void refreshReplica();
+    return { local: false };
+  }
+  if (!copyReady(r.m)) return { local: false };
   const tables = r.m.tableNames();
   if (!readOnlySql(o.sql) || !answerableLocally(o.sql, copiedTables(r.m), tables)) return { local: false };
   const catalogue = catalogueOnly(o.sql, tables);
   // Never while a save from here is not in the copy; the catalogue even while it catches up.
-  const usable = () => replica === r && !savesOnTheWay.size && copyReady(r.m) && answerFromCopy({ savedNotYetCopied: savedNotYetCopied(r.m), catalogueOnly: catalogue, caughtUpFrom, now: Date.now() });
+  const usable = () => replica === r && !savesOnTheWay.size && copyReady(r.m) && answerFromCopy({ savedNotYetCopied: savedNotYetCopied(r.m), catalogueOnly: catalogue, caughtUpFrom, now: Date.now(), catalogueAt: r.m.meta("replica_shared_at") });
   // Asking what changed costs the database a few records; MAVIN.pk answering the
   // screen can cost thousands. So a copy that is behind catches up first.
   // (While a bill saves in the background there is no wait: the next search must not pause.)
@@ -807,8 +871,9 @@ const handlers: Record<string, Handler> = {
     // The password was just accepted: that unlocks, as the PIN does.
     pinUnlocked = true;
     if (typeof o?.pin === "string" && /^\d{4}$/.test(o.pin.trim())) setSavedPin(userId, o.pin.trim());
-    // The platform owner's copy starts at once (a business's does with its first sync or screens).
-    if (signedInOwner() === userId) void refreshReplica();
+    // This login's copy is brought up to date at once, the shared catalogue included.
+    prefetchedAt = 0;
+    void refreshReplica(true);
     if (device.provisioned) {
       await device.signIn(username, password).catch((e) => console.error("[enrol]", e instanceof Error ? e.message : e));
       void syncAll(true);
@@ -892,7 +957,7 @@ const handlers: Record<string, Handler> = {
     const identity = device.identity;
     if (!identity) throw new Error("This computer has no offline device to restore.");
     const secret = secrets.get(`device-secret-${identity.deviceId}`);
-    if (!secret) throw new Error("The device key is missing from this Windows account. Contact MAVIN.pk support.");
+    if (!secret) throw new Error("The device key is missing from this Windows account. Restore the key first.");
     const r = await asLogin<{ result: { requestId: string; email: string } }>("/api/offline/", { action: "deviceReenrolRequest", protocol: PROTOCOL_VERSION }, { "X-Mavin-Device": `${identity.deviceId}:${secret}` });
     return r.result;
   },
@@ -900,11 +965,30 @@ const handlers: Record<string, Handler> = {
     const identity = device.identity;
     if (!identity) throw new Error("This computer has no offline device to restore.");
     const secret = secrets.get(`device-secret-${identity.deviceId}`);
-    if (!secret) throw new Error("The device key is missing from this Windows account. Contact MAVIN.pk support.");
+    if (!secret) throw new Error("The device key is missing from this Windows account. Restore the key first.");
     const r = await asLogin<{ result: { grant: import("../../src/offline/protocol").SignedGrant } }>("/api/offline/", {
       action: "deviceReenrolConfirm", protocol: PROTOCOL_VERSION, requestId: str((a as { requestId?: unknown })?.requestId, 32, "request"), code: str((a as { code?: unknown })?.code, 6, "code"),
     }, { "X-Mavin-Device": `${identity.deviceId}:${secret}` });
     device.acceptReenrol(r.result.grant);
+    await syncAll(true);
+    return statusNow();
+  },
+  /** The device key is lost: the signed-in owner asks for a code by email... */
+  requestDeviceKey: async () => {
+    const identity = device.identity;
+    if (!identity) throw new Error("This computer has no offline device to restore.");
+    const r = await asLogin<{ result: { requestId: string; email: string } }>("/api/offline/", { action: "deviceKeyRequest", protocol: PROTOCOL_VERSION, deviceId: identity.deviceId });
+    return r.result;
+  },
+  /** ...and with it gets a new key for the same device, so its unsent sales go through. */
+  confirmDeviceKey: async (a) => {
+    const identity = device.identity;
+    if (!identity) throw new Error("This computer has no offline device to restore.");
+    const r = await asLogin<{ result: { secret: string; grant: import("../../src/offline/protocol").SignedGrant | null } }>("/api/offline/", {
+      action: "deviceKeyConfirm", protocol: PROTOCOL_VERSION, deviceId: identity.deviceId,
+      requestId: str((a as { requestId?: unknown })?.requestId, 32, "request"), code: str((a as { code?: unknown })?.code, 6, "code"),
+    });
+    device.acceptNewKey(r.result.secret, r.result.grant);
     await syncAll(true);
     return statusNow();
   },
@@ -921,7 +1005,9 @@ const handlers: Record<string, Handler> = {
       if (!answerableLocally(sql, copiedTables(copy), copy.tableNames())) throw new Error("This needs the internet: this computer keeps the catalogue and the admin lists only.");
       return copy.query(sql, params);
     }
-    const m = offlineCopy() ?? (replica && !replica.admin && copyReady(replica.m) ? replica.m : mirror);
+    let m = offlineCopy() ?? (replica && !replica.admin && copyReady(replica.m) ? replica.m : mirror);
+    // The sales copy is refreshed with every sync: products and stock come from it when the login's copy is old.
+    if (mirror && m && m !== mirror && salesCopyNewer(mirror.meta("refreshed_at"), m.meta("replica_followed_at")) && answerableLocally(sql, new Set(SALES_COPY_TABLES), m.tableNames())) m = mirror;
     if (!m) throw new Error("This computer has no offline copy yet. Connect to the internet.");
     return m.query(sql, params);
   },
