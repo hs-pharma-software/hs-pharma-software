@@ -10,15 +10,18 @@
  * then copy latest.yml LAST (installed apps update from it), and update these values. */
 export const WINDOWS_RELEASE = {
   appName: "MAVIN for Windows",
-  versionName: "0.4.1",
+  versionName: "0.4.2",
   /** Release date shown on the website. */
   releaseDate: "2026-12-01",
-  fileName: "MAVIN-Offline-Setup-0.4.1.exe",
-  sizeBytes: 110_633_733,
-  sha256: "789148CB5DEC42FE45A3FBEEC8EEA4DA961063F495F25EEE26082E2CC362964F",
+  fileName: "MAVIN-Offline-Setup-0.4.2.exe",
+  sizeBytes: 110_635_085,
+  sha256: "8C82C492D1FFEC4D2D95C5EFCDBCC8112DC2E9050E0DF1B9150DD19DDCE044E7",
   needs: "Windows 10 or 11 (64-bit)",
-  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.1.exe",
+  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.2.exe",
   notes: [
+    "The product list for offline selling updates by itself every 3 hours, whoever is signed in on the computer.",
+    "The status button shows how many products are on this computer and warns when a copy is old. Sync now says whether it finished, or why it failed.",
+    "If someone else signs in while a copy is updating, each login's data stays in its own copy.",
     "For MAVIN.pk's administrator: invoices to businesses, payments, reports and settings, also usable without internet; changes are sent when it returns. Nothing changes in a shop's own billing.",
     "Fixed: medicines newly added to the shared list could be missing on this computer. A copy that is hours behind now catches up first, and without internet the newest products saved on this computer are shown.",
     "Lost device key: the business owner can restore it with a code sent by email. The computer stays the same device, so sales waiting to sync go through.",
