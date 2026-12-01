@@ -577,15 +577,18 @@ export class OfflineDevice {
 
   // ── Sync ────────────────────────────────────────────────────────────────
 
-  /** One sync run at a time (a second call gets the running one). */
-  sync(opts: { manual?: boolean } = {}): Promise<SyncReport> {
-    if (!this.syncing) this.syncing = this.runSync(opts.manual === true).finally(() => { this.syncing = null; });
+  /** When the last sync finished well (null: never). */
+  get lastSyncOk(): string | null { return this.db ? meta.get(this.db, "last_sync_ok") ?? null : null; }
+
+  /** One sync run at a time (a second call gets the running one). `onChanges`: told how many changed records have arrived so far. */
+  sync(opts: { manual?: boolean; onChanges?: (n: number) => void } = {}): Promise<SyncReport> {
+    if (!this.syncing) this.syncing = this.runSync(opts.manual === true, opts.onChanges).finally(() => { this.syncing = null; });
     return this.syncing;
   }
 
-  private async runSync(manual: boolean): Promise<SyncReport> {
+  private async runSync(manual: boolean, onChanges?: (n: number) => void): Promise<SyncReport> {
     const { db } = this.need();
-    const rep: SyncReport = { pushed: 0, applied: 0, conflicts: 0, held: 0, rejected: 0, pulledPages: 0, error: null };
+    const rep: SyncReport = { pushed: 0, applied: 0, conflicts: 0, held: 0, rejected: 0, pulledPages: 0, changes: 0, error: null };
     try {
       // 1. Up: oldest first, a few at a time; each answer is stored before the next send.
       for (;;) {
@@ -618,7 +621,9 @@ export class OfflineDevice {
         const r = await this.cfg.transport.post<{ result: PullResponse }>("/api/offline/", { action: "pull", protocol: PROTOCOL_VERSION, cursor, status: this.counts() }, this.deviceHeader());
         this.applyPull(r.result);
         rep.pulledPages++;
+        rep.changes += r.result.products.length + r.result.prices.length + r.result.batches.length;
         if (!r.result.more) break;
+        onChanges?.(rep.changes);
       }
       // 3. Housekeeping: answered operations older than the retention period.
       const cut = new Date(this.now().getTime() - OUTBOX_KEEP_DAYS * 86_400_000).toISOString();
@@ -789,7 +794,7 @@ export class OfflineDevice {
   }
 }
 
-export interface SyncReport { pushed: number; applied: number; conflicts: number; held: number; rejected: number; pulledPages: number; error: string | null }
+export interface SyncReport { pushed: number; applied: number; conflicts: number; held: number; rejected: number; pulledPages: number; /** Products, prices and stock records received. */ changes: number; error: string | null }
 
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 const safe = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");

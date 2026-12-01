@@ -17,6 +17,7 @@ import type { Schema, Scope } from "./tenantScope";
 import type { Sql } from "./subSupers";
 import { ADMIN_COPY_TABLES, ADMIN_COPY_WHOLE, REPLICA_EXCLUDED, replicaTableKind } from "./replicaTables";
 import { KEEP_DAYS, pruneOldest } from "./prune";
+import { keyIndex } from "./keyIndex";
 
 export interface ReplicaInfo { names: Set<string>; schema: Schema }
 export const REPLICA_PAGE = 1000;
@@ -91,22 +92,6 @@ function allowed(kind: "admin" | "business", info: ReplicaInfo, table: unknown):
   const cols = info.schema.get(t);
   if (!cols || !copyable(kind, t, cols)) throw new HttpError(400, "Unknown table.");
   return t;
-}
-
-const keyIndexes = new WeakMap<Sql, Map<string, string | null>>();
-/** The table's primary-key index. Reading by it, a page or a list of rows costs
- * only those rows: the business rule ("this business or the shared catalogue")
- * otherwise made the database gather and sort the whole catalogue each time. */
-async function keyIndex(sql: Sql, table: string): Promise<string> {
-  let known = keyIndexes.get(sql);
-  if (!known) keyIndexes.set(sql, (known = new Map()));
-  if (!known.has(table)) {
-    const r = (await sql.execute(`SELECT name FROM pragma_index_list(?) WHERE origin = 'pk'`, [table])).rows[0];
-    const name = r ? String(r.name) : "";
-    known.set(table, /^[A-Za-z0-9_]+$/.test(name) ? name : null);
-  }
-  const name = known.get(table);
-  return name ? ` INDEXED BY ${name}` : "";
 }
 
 /** One page of the first copy of a table, in key order (resumable: `after` is the last key received). */

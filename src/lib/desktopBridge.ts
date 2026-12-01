@@ -34,7 +34,9 @@ export interface DesktopStatus {
   /** The device key is lost, or MAVIN.pk refuses it (desktop 0.4.0+). */
   keyMissing?: boolean;
   /** The local copy of the business: complete (screens read it), or being copied (note). */
-  localCopy?: { ready: boolean; note: string | null; error?: string | null; updatedAt?: string | null; /** When the shared catalogue was last asked for. */ catalogueAt?: string | null; /** The Super Admin's copy: catalogue and admin lists. */ admin?: boolean } | null;
+  localCopy?: { ready: boolean; note: string | null; error?: string | null; updatedAt?: string | null; /** When the shared catalogue was last asked for. */ catalogueAt?: string | null; /** The Super Admin's copy: catalogue and admin lists. */ admin?: boolean; /** Products it holds, and how many of them are the shared list's (desktop 0.4.2+). */ products?: number; shared?: number; behind?: boolean } | null;
+  /** The offline billing lists of this computer's device (desktop 0.4.2+). */
+  salesCopy?: { note: string | null; result: { at: string; ok: boolean; message: string } | null; behind: boolean; products?: number; shared?: number } | null;
 }
 export interface OfflineSaleInput {
   lines: { productId: string; unit: "pack" | "loose"; qty: number; bonusQty: number; discountPct: number }[];

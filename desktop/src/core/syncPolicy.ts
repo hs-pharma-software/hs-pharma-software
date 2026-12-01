@@ -5,6 +5,8 @@
  * - Screens in use: the local copy is brought up to date when they read it.
  * - The shared catalogue (products, pack sizes, units): every 3 hours, and on
  *   "Sync now". The business's own records stay current meanwhile.
+ * - The offline billing lists (this computer's device): every 3 hours too,
+ *   whoever is signed in, so they never fall days behind.
  * - Back at the window after a while.
  * - "Sync now".
  * A computer left alone with nothing waiting asks nothing, except to renew its
@@ -49,6 +51,21 @@ export function syncNeeded(s: { hasUnsent: boolean; allowanceEndsAt: string | nu
   if (s.hasUnsent) return true;
   const ends = s.allowanceEndsAt ? Date.parse(s.allowanceEndsAt) : NaN;
   return Number.isFinite(ends) && ends - s.now < RENEW_ALLOWANCE_MS && s.now - s.lastSyncAt >= RENEW_RETRY_MS;
+}
+
+/** The offline billing lists are brought up to date this often by themselves. */
+export const SALES_SYNC_MS = CATALOGUE_SYNC_MS;
+/** ...trying again no sooner than this after a run that did not succeed. */
+export const SALES_SYNC_RETRY_MS = 10 * 60_000;
+export function salesSyncDue(s: { lastOkAt: string | null | undefined; lastRunAt: number; now: number }): boolean {
+  const ok = s.lastOkAt ? Date.parse(s.lastOkAt) : NaN;
+  return (!Number.isFinite(ok) || s.now - ok >= SALES_SYNC_MS) && s.now - s.lastRunAt >= SALES_SYNC_RETRY_MS;
+}
+
+/** Whether a copy last brought up to date at `at` is behind: more than the 3 hours it is given, and some slack. */
+export function copyBehind(at: string | null | undefined, now: number): boolean {
+  const t = at ? Date.parse(at) : NaN;
+  return !Number.isFinite(t) || now - t > CATALOGUE_STALE_MS;
 }
 
 /** Whether the copy that caught up from `caughtUpFrom` may still answer a screen. */

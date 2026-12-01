@@ -16,11 +16,13 @@ export async function POST(req: Request): Promise<Response> {
     const sql = sqlForServer();
     const branch = await branchScopeFor(sql, caller, req.headers.get("x-branch"));
     const info = await schemaInfo();
+    // Whose answer this is: the app keeps one login's rows out of another's copy.
+    const answer = (result: unknown) => Response.json({ result, userId: caller.userId });
     switch (body.action) {
-      case "tables": return Response.json({ result: await replicaTables(sql, caller, info, branch) });
-      case "page": return Response.json({ result: await replicaPage(sql, caller, info, branch, body.table, body.after) });
+      case "tables": return answer(await replicaTables(sql, caller, info, branch));
+      case "page": return answer(await replicaPage(sql, caller, info, branch, body.table, body.after));
       // The tables this login may copy are worked out only when there are changes to sort (most checks have none).
-      case "changes": return Response.json({ result: await replicaChanges(sql, caller, info, branch, body.since, async () => new Set((await replicaTables(sql, caller, info, branch)).tables), body) });
+      case "changes": return answer(await replicaChanges(sql, caller, info, branch, body.since, async () => new Set((await replicaTables(sql, caller, info, branch)).tables), body));
       default: throw new HttpError(400, "Unknown action.");
     }
   } catch (e) {

@@ -20,6 +20,7 @@ import { callerCan, type Caller } from "../sqlPolicy";
 import { toCurrentPacking } from "../catalogPacking";
 import { HttpError } from "../db";
 import { KEEP_DAYS, pruneOldest } from "../prune";
+import { keyIndex } from "../keyIndex";
 import { deviceKeyMail, deviceReenrolMail, type Mail, type SendMail } from "../mailer";
 import { maskEmail } from "../recovery";
 import { callContext, callSummary, idSource, jsonList as callList, runCall, type CallDb } from "@/offline/calls";
@@ -454,13 +455,14 @@ export async function pull(sql: Sql, d: Device, cursorIn: unknown, status?: { pe
     const ids = (tbl: string) => [...new Set(ch.filter((c) => c.tbl === tbl).map((c) => String(c.row_id)))];
     const inList = (n: number) => Array(n).fill("?").join(",");
     const pIds = ids("products"), plIds = ids("price_list"), bIds = ids("product_batches");
-    if (pIds.length) out.products = (await sql.execute(`SELECT p.* FROM products p WHERE p.id IN (${inList(pIds.length)}) AND ${BRANCH_PRODUCTS}`, [...pIds, T, T, B])).rows.map(mapProduct);
-    if (plIds.length) out.prices = (await sql.execute(`SELECT * FROM price_list WHERE id IN (${inList(plIds.length)}) AND tenant_id = ?`, [...plIds, T])).rows.map(mapPrice);
-    if (bIds.length) out.batches = (await sql.execute(`SELECT * FROM product_batches WHERE id IN (${inList(bIds.length)}) AND tenant_id = ? AND branch_id = ?`, [...bIds, T, B])).rows.map(mapBatch);
+    // Each by its key: a changed row must not cost a reading of all the business's rows.
+    if (pIds.length) out.products = (await sql.execute(`SELECT p.* FROM products p${await keyIndex(sql, "products")} WHERE p.id IN (${inList(pIds.length)}) AND ${BRANCH_PRODUCTS}`, [...pIds, T, T, B])).rows.map(mapProduct);
+    if (plIds.length) out.prices = (await sql.execute(`SELECT * FROM price_list${await keyIndex(sql, "price_list")} WHERE id IN (${inList(plIds.length)}) AND tenant_id = ?`, [...plIds, T])).rows.map(mapPrice);
+    if (bIds.length) out.batches = (await sql.execute(`SELECT * FROM product_batches${await keyIndex(sql, "product_batches")} WHERE id IN (${inList(bIds.length)}) AND tenant_id = ? AND branch_id = ?`, [...bIds, T, B])).rows.map(mapBatch);
     // A new batch of a shared catalogue product: send the product too.
     const known = new Set(out.products.map((p) => p.id));
     const missing = [...new Set(out.batches.map((b) => b.productId))].filter((id) => !known.has(id));
-    if (missing.length) out.products.push(...(await sql.execute(`SELECT * FROM products WHERE id IN (${inList(missing.length)})`, missing)).rows.map(mapProduct));
+    if (missing.length) out.products.push(...(await sql.execute(`SELECT * FROM products${await keyIndex(sql, "products")} WHERE id IN (${inList(missing.length)})`, missing)).rows.map(mapProduct));
     out.more = ch.length === PAGE;
     out.cursor = { phase: "live", seq: out.more ? Number(ch[ch.length - 1].seq) : Math.max(cursor.seq, top) };
   }
@@ -473,16 +475,28 @@ export async function pull(sql: Sql, d: Device, cursorIn: unknown, status?: { pe
 /** The discount % of this branch's products that have one: the business's own flat discount
  * (Products > Flat Discounts), else the sub-category's, else the category's. */
 async function productDiscounts(sql: Sql, T: string, B: string): Promise<{ productId: string; pct: number }[]> {
+  const none = () => ({ rows: [] as Row[] });
+  // Without a category discount, only the products with their own discount are
+  // looked at: a sync must not read every product to find none.
+  const bySection = (await sql.execute(
+    `SELECT 1 AS x FROM categories WHERE (tenant_id = ? OR tenant_id IS NULL) AND flat_discount_pct > 0
+     UNION ALL SELECT 1 FROM sub_categories WHERE (tenant_id = ? OR tenant_id IS NULL) AND flat_discount_pct > 0 LIMIT 1`,
+    [T, T]
+  ).catch(none)).rows.length > 0;
+  const from = bySection
+    ? `FROM products p
+     LEFT JOIN product_flat_discounts fd ON fd.product_id = p.id AND fd.tenant_id = ? AND fd.deleted_at IS NULL`
+    : `FROM product_flat_discounts fd
+     CROSS JOIN products p${await keyIndex(sql, "products")} ON p.id = fd.product_id AND fd.tenant_id = ? AND fd.deleted_at IS NULL`;
   const rows = (await sql.execute(
     `SELECT p.id, COALESCE(NULLIF(fd.discount_pct, 0), NULLIF(sc.flat_discount_pct, 0), NULLIF(c.flat_discount_pct, 0), 0) AS pct
-     FROM products p
-     LEFT JOIN product_flat_discounts fd ON fd.product_id = p.id AND fd.tenant_id = ? AND fd.deleted_at IS NULL
+     ${from}
      LEFT JOIN categories c ON c.id = p.category_id
      LEFT JOIN sub_categories sc ON sc.id = p.sub_category_id
      WHERE ${BRANCH_PRODUCTS} AND p.deleted_at IS NULL
        AND (fd.id IS NOT NULL OR COALESCE(c.flat_discount_pct, 0) > 0 OR COALESCE(sc.flat_discount_pct, 0) > 0)`,
     [T, T, T, B]
-  ).catch(() => ({ rows: [] as Row[] }))).rows;
+  ).catch(none)).rows;
   return rows.map((r) => ({ productId: String(r.id), pct: Math.max(0, Math.min(100, Number(r.pct) || 0)) })).filter((r) => r.pct > 0);
 }
 
@@ -1125,7 +1139,8 @@ export async function mirrorPage(sql: Sql, d: Device, table: unknown, offset: un
     }
     where += ` AND ${key} IN (${changed})`;
   }
-  const rows = (await sql.execute(`SELECT * FROM ${name} WHERE ${where} ORDER BY rowid LIMIT ? OFFSET ?`, [...args, MIRROR_PAGE + 1, from])).rows;
+  // Changes only: read by the changed keys, never all of the business's rows.
+  const rows = (await sql.execute(`SELECT * FROM ${name}${delta ? await keyIndex(sql, name) : ""} WHERE ${where} ORDER BY rowid LIMIT ? OFFSET ?`, [...args, MIRROR_PAGE + 1, from])).rows;
   const more = rows.length > MIRROR_PAGE;
   const clean = rows.slice(0, MIRROR_PAGE)
     .filter((r) => name !== "settings" || !SECRET_SETTING.test(String(r.key).slice(d.tenant_id.length + 2)))

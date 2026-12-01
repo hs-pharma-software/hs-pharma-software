@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { RefreshCw, Wifi, WifiOff } from "lucide-react";
+import { AlertTriangle, RefreshCw, Wifi, WifiOff } from "lucide-react";
 import { desktopCall, type DesktopStatus } from "@/lib/desktopBridge";
 import { useAuthStore } from "@/store/authStore";
 
 const when = (s: string | null | undefined) => (s ? new Date(s).toLocaleString("en-PK", { dateStyle: "medium", timeStyle: "short" }) : "not yet");
+const count = (products: number, shared: number | undefined) => `${products.toLocaleString("en-PK")} products${shared ? ` (${shared.toLocaleString("en-PK")} from the shared list)` : ""}`;
 
 /** MAVIN desktop app: connection, sales waiting to sync and the offline copy,
  * in the header's sync spot. "Online" does not mean everything is sent: the
@@ -24,11 +25,19 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
   const off = status.online === false;
   // A device that cannot sync until the owner confirms it by email: its key is lost, or it was removed.
   const recover = !status.provisioned ? null : status.keyMissing ? "key" : status.deviceRemoved ? "removed" : null;
+  const sales = status.salesCopy ?? null;
+  const syncFailure = status.lastError ?? (sales?.result && !sales.result.ok ? sales.result.message : null);
+  // Something on this computer is old or failed: said on the button too, not only inside.
+  const stale = !off && !recover && Boolean((sales?.behind && !sales.note) || (status.localCopy?.behind && !status.localCopy.note) || syncFailure);
 
   const syncNow = async () => {
     setBusy(true);
     setMsg(null);
-    try { await desktopCall((b) => b.syncNow()); } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
+    try {
+      const r = await desktopCall((b) => b.syncNow());
+      const failed = r.lastError ?? (r.salesCopy?.result && !r.salesCopy.result.ok ? r.salesCopy.result.message : null) ?? (r.localCopy?.error ? `This login's copy could not be updated: ${r.localCopy.error}` : null);
+      setMsg(r.online === false ? "No internet: nothing was synced. It is tried again when the internet returns." : failed ? `Sync failed. ${failed}` : "Sync finished.");
+    } catch (e) { setMsg(`Sync failed. ${e instanceof Error ? e.message : String(e)}`); }
     setBusy(false);
   };
 
@@ -46,6 +55,7 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
         {problems > 0 && <span className="rounded-full bg-rose-100 px-1.5 font-semibold text-rose-700" title="Need attention">{problems}</span>}
         {recover && <span className="rounded-full bg-rose-100 px-1.5 font-semibold text-rose-700" title="This device needs the business owner">!</span>}
         {status.localCopy && !status.localCopy.ready && <span className="rounded-full bg-sky-100 px-1.5 font-semibold text-sky-800" title={status.localCopy.note ?? "Copying to this computer"}><RefreshCw size={11} className="animate-spin" aria-hidden="true" /></span>}
+        {stale && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-amber-800" title="This computer's copy is behind: open and press Sync now"><AlertTriangle size={11} aria-label="This computer's copy is behind" /></span>}
         {status.update?.ready && <span className="rounded-full bg-emerald-100 px-1.5 font-semibold text-emerald-800" title={`Version ${status.update.version} installs when you close the app`}>new</span>}
       </button>
       {open && (
@@ -107,13 +117,16 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
             ) : status.provisioned ? (
               <>
                 <p className="text-neutral-500">Last synced: {when(status.lastSyncOk)}</p>
-                {status.lastError && !off && <p className="text-rose-700">Last sync failed: {status.lastError}</p>}
+                {syncFailure && !off && <p className="text-rose-700">Last sync failed: {syncFailure}</p>}
+                {sales?.products != null && <p className="text-neutral-500">For offline screens: {count(sales.products, sales.shared)}</p>}
+                {sales?.note && <p className="text-sky-700" aria-live="polite">{sales.note}</p>}
+                {sales?.behind && !sales.note && !off && <p className="text-amber-700">Behind: not synced for more than 3 hours. Press Sync now.</p>}
                 <p className="text-neutral-500">Stock and prices on this computer: as of {when(status.copyRefreshedAt)}</p>
                 {status.allowanceEndsAt && <p className="text-neutral-500">Offline selling allowed until {when(status.allowanceEndsAt)}</p>}
                 {status.sellBlock && <p className="text-amber-700">{status.sellBlock}</p>}
                 <p className="text-neutral-400">Device {status.deviceCode} · {status.tenantName} · {status.branchName}</p>
                 <button type="button" disabled={busy || off} onClick={() => void syncNow()} className="mt-1 inline-flex items-center gap-1 rounded-full border border-neutral-200 px-2.5 py-1 font-medium hover:bg-neutral-50 disabled:opacity-50">
-                  <RefreshCw size={12} className={busy ? "animate-spin" : ""} /> Sync now
+                  <RefreshCw size={12} className={busy ? "animate-spin" : ""} /> {busy ? "Syncing…" : "Sync now"}
                 </button>
               </>
             ) : user?.role === "super_admin" ? null : user?.role === "owner" && !off ? (
@@ -148,19 +161,21 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
                 <p className="text-neutral-500">
                   {status.localCopy.note ?? (status.localCopy.ready ? `This computer's copy was last updated: ${when(status.localCopy.updatedAt)}` : "Preparing this computer's copy…")}
                 </p>
+                {status.localCopy.ready && status.localCopy.products != null && <p className="text-neutral-500">In this login&apos;s copy: {count(status.localCopy.products, status.localCopy.shared)}</p>}
                 {status.localCopy.ready && !status.localCopy.admin && <p className="text-neutral-500">Shared catalogue as of {when(status.localCopy.catalogueAt)}: updated every 3 hours, or with Sync now.</p>}
+                {status.localCopy.behind && !status.localCopy.note && !off && <p className="text-amber-700">Behind: the product list is more than 3 hours old. Press Sync now.</p>}
                 {status.localCopy.admin && off && <p className="text-amber-700">Without internet, Overview, Invoices, Reports and Settings work and send their changes later. Other Super Admin screens show what was last saved; their changes need internet.</p>}
                 {status.localCopy.error && <p className="text-rose-700">The last update failed: {status.localCopy.error}. It is tried again by itself.</p>}
                 {/* Without an offline sales device, this is the only sync button. */}
                 {!status.provisioned && (
                   <button type="button" disabled={busy || off} onClick={() => void syncNow()} className="inline-flex items-center gap-1 rounded-full border border-neutral-200 bg-white px-2.5 py-1 font-medium hover:bg-neutral-50 disabled:opacity-50">
-                    <RefreshCw size={12} className={busy ? "animate-spin" : ""} /> Sync now
+                    <RefreshCw size={12} className={busy ? "animate-spin" : ""} /> {busy ? "Syncing…" : "Sync now"}
                   </button>
                 )}
               </section>
             )}
             <p className="text-neutral-400">App version {status.appVersion ?? "?"}</p>
-            {msg && <p className="text-neutral-700">{msg}</p>}
+            {msg && <p role="status" className={msg.startsWith("Sync failed") ? "text-rose-700" : "text-neutral-700"}>{msg}</p>}
           </div>
         </>
       )}

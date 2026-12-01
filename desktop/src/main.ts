@@ -20,7 +20,7 @@ import { OfflineDevice, TransportError, type OriginalInvoice, type SaleInput, ty
 import { Mirror, readOnlySql } from "./core/mirror";
 import { answerableLocally, catalogueOnly, copiedTables, copyReady, fillCopy, followCopy, restartCopy } from "./core/replicaSync";
 import { dataLocation } from "./core/dataLocation";
-import { AFTER_SAVE_MS, CATCH_UP_WAIT_MS, REFRESH_AFTER_AWAY_MS, SALES_COPY_TABLES, answerFromCopy, catalogueDue, copyFresh, dueWhileInUse, pageMayCall, salesCopyNewer, syncInterval, syncNeeded } from "./core/syncPolicy";
+import { AFTER_SAVE_MS, CATCH_UP_WAIT_MS, REFRESH_AFTER_AWAY_MS, SALES_COPY_TABLES, answerFromCopy, SALES_SYNC_RETRY_MS, catalogueDue, copyBehind, copyFresh, dueWhileInUse, salesSyncDue, pageMayCall, salesCopyNewer, syncInterval, syncNeeded } from "./core/syncPolicy";
 import { AdminCache, adminPrefetch, adminReadKey } from "./core/adminCache";
 import { AdminBilling, isBillingWrite } from "./core/adminBilling";
 import { callAllowed, PROTOCOL_VERSION, type CallModule } from "../../src/offline/protocol";
@@ -413,9 +413,9 @@ function markSaved() {
 }
 const savedNotYetCopied = (m: Mirror) => (lastWriteAt > 0 && lastWriteAt >= caughtUpFrom) || m.meta("saved_not_copied") === "1";
 
-async function asLogin<T>(path: string, body: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
+async function asLogin<T>(path: string, body: unknown, extraHeaders: Record<string, string> = {}, branch: string = pageBranch): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json", ...extraHeaders };
-  if (pageBranch) headers["X-Branch"] = pageBranch;
+  if (branch) headers["X-Branch"] = branch;
   if (cookies.size) headers.Cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join("; ");
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 60_000);
@@ -452,6 +452,10 @@ function openCopy(file: string, who: { userId: string; tenantId: string; branch:
   try { replica?.m.close(); } catch { /* closed */ }
   replica = { m: new Mirror(file, readFileSync(schemaFile, "utf8")), ...who };
   caughtUpFrom = 0;
+  // Another copy: the last one's failure does not delay it.
+  replicaFailures = 0;
+  replicaRetryAt = 0;
+  replicaError = null;
   return replica;
 }
 
@@ -505,18 +509,25 @@ function refreshReplica(force = false): Promise<void> {
       lastCopyRun = startedAt;
       const asked = wantCatalogue;
       wantCatalogue = false;
+      let mine: typeof replica = null;
       try {
         const r = await currentReplica();
         if (!r) return;
+        mine = r;
         const what = r.admin ? "the catalogue and admin lists" : "this business's data";
-        const call = <T,>(body: Record<string, unknown>) => asLogin<{ result: T }>("/api/replica/", body).then((x) => x.result);
+        const call = <T,>(body: Record<string, unknown>) => asLogin<{ result: T; userId?: string }>("/api/replica/", body, {}, r.branch).then((x) => {
+          // Someone else signed in while this ran: their rows must not go into this login's copy.
+          if (replica !== r || (x.userId && x.userId !== r.userId)) throw new Error("Another login was opened.");
+          return x.result;
+        });
         if (!copyReady(r.m)) replicaNote = `Copying ${what} to this computer…`;
-        await fillCopy(r.m, call, (done, total, now) => { replicaNote = `Copying ${what} to this computer: ${now.rows.toLocaleString("en-PK")} records, ${done} of ${total} lists…`; pushStatus(); });
+        await fillCopy(r.m, call, (done, total, now) => { copyVersion++; replicaNote = `Copying ${what} to this computer: ${now.rows.toLocaleString("en-PK")} records, ${done} of ${total} lists…`; pushStatus(); });
         const changed = await followCopy(r.m, call, {
           shared: r.admin || asked || catalogueDue(r.m.meta("replica_shared_at"), startedAt),
           // A computer far behind says what it is doing.
           onProgress: (rows) => { replicaNote = `Updating this computer's copy: ${rows.toLocaleString("en-PK")} changes so far…`; pushStatus(); },
         });
+        if (changed > 0) copyVersion++;
         if (changed > 1000) logCopy(`copy updated (${r.admin ? "Super Admin" : "business"}): ${changed} changes in ${Math.round((Date.now() - startedAt) / 1000)} s`);
         if (r.admin && (asked || catalogueDue(prefetchedAt ? new Date(prefetchedAt).toISOString() : null, Date.now()))) { prefetchedAt = Date.now(); void prefetchAdmin(r.userId); }
         if (r.admin && signedInOwner() === r.userId) syncBilling(r.userId, asked);
@@ -532,6 +543,13 @@ function refreshReplica(force = false): Promise<void> {
         }
       } catch (e) {
         wantCatalogue ||= asked;
+        // Another login took over: not a failure. Its own copy is brought up to date next.
+        if (mine && (mine !== replica || errorText(e).startsWith("Another login was opened"))) {
+          replicaNote = null;
+          // The same copy still open: wait a minute rather than ask again at once.
+          replicaRetryAt = mine === replica ? Date.now() + 60_000 : 0;
+          return;
+        }
         replicaRetryAt = Date.now() + Math.min(3_600_000, 60_000 * 2 ** Math.min(replicaFailures++, 6));
         console.error("[copy]", errorText(e));
         logCopy(`copy update failed: ${errorText(e)}`);
@@ -627,6 +645,24 @@ let lastCopyRun = 0;
 let syncing: Promise<void> | null = null;
 let syncFailures = 0;
 let syncRetryAt = 0;
+/** The offline billing lists: what the running sync is doing, and how the last one ended. */
+let salesNote: string | null = null;
+let salesResult: { at: string; ok: boolean; message: string } | null = null;
+function salesEnded(ok: boolean, message: string) {
+  salesNote = null;
+  salesResult = { at: new Date().toISOString(), ok, message };
+  if (!ok) logCopy(`sales sync failed: ${message}`);
+  pushStatus();
+}
+function salesProgress(note: string) { salesNote = note; pushStatus(); }
+/** Since when the offline lists are wholly up to date: the older of the billing engine's last sync and the product list's last refresh (null: never). */
+function salesListsAt(): string | null {
+  const engine = device.lastSyncOk;
+  if (!mirror || !engine) return engine;
+  const list = mirror.meta("refreshed_at");
+  return !list || Date.parse(list) < Date.parse(engine) ? list : engine;
+}
+
 /** Sends pending sales, downloads changes, and refreshes the offline copy. Called when there is a
  * reason to (core/syncPolicy.ts); `force` ("Sync now", back online) ignores the back-off after a failure. */
 function syncAll(force = false): Promise<void> {
@@ -634,8 +670,13 @@ function syncAll(force = false): Promise<void> {
     syncing = (async () => {
       if (!device?.provisioned || quitting || (!force && (online === false || Date.now() < syncRetryAt))) return;
       lastSyncRun = Date.now();
-      const startedSync = new Date(Date.now() - 1000).toISOString();
-      const r = await device.sync({ manual: force }).catch((e) => { console.error("[sync]", e instanceof Error ? e.message : e); return null; });
+      const startedAt = lastSyncRun;
+      const startedSync = new Date(startedAt - 1000).toISOString();
+      // Worth a line in copy.log when it goes well: asked for, after a failure, or the first in hours.
+      const worthNoting = force || syncFailures > 0 || mirrorFailures > 0 || copyBehind(salesListsAt(), startedAt);
+      let thrown = "";
+      const r = await device.sync({ manual: force, onChanges: (n) => salesProgress(`Updating offline billing: ${n.toLocaleString("en-PK")} changes so far…`) })
+        .catch((e) => { thrown = errorText(e); console.error("[sync]", thrown); return null; });
       // A save from here that MAVIN.pk held or refused: its rows in the copy were never made there; read the copy again.
       if (r && replica && !replica.admin && device.refusedCallsSince(startedSync) > 0) {
         restartCopy(replica.m);
@@ -644,23 +685,34 @@ function syncAll(force = false): Promise<void> {
       if (!r || r.error) {
         syncRetryAt = Date.now() + Math.min(3_600_000, 60_000 * 2 ** Math.min(syncFailures++, 6));
         if (r?.error) console.error("[sync]", r.error);
-        pushStatus();
+        salesEnded(false, r?.error ?? (thrown || "The sync stopped."));
         return;
       }
       syncFailures = 0;
       syncRetryAt = 0;
       // A Radiology Centre has no stock or sales lists to refresh: its local copy follows only what changed.
-      if (quietDevice()) { overlay(); pushStatus(); return; }
-      const due = force || Date.now() - lastMirror > MIRROR_EVERY_MS;
+      if (quietDevice()) { overlay(); salesEnded(true, "Sync finished."); return; }
+      let problem = "";
+      // The product list still waiting out an earlier failure: that result stands.
+      const waiting = !force && Date.now() < mirrorRetryAt;
+      let records = 0;
+      const page = (t: string, off: number, since?: string | null) => device.mirrorPage(t, off, since).then((x) => {
+        records += x.rows.length;
+        if (records > 1000) salesProgress(`Updating this computer's product list: ${records.toLocaleString("en-PK")} records so far…`);
+        return x;
+      });
+      const due = force || Date.now() - lastMirror > MIRROR_EVERY_MS || (mirror !== null && copyBehind(mirror.meta("refreshed_at"), Date.now()));
       if (mirror && due && (force || Date.now() >= mirrorRetryAt)) {
         try {
-          await mirror.refresh(MIRROR_TABLES, (t, off, since) => device.mirrorPage(t, off, since));
+          await mirror.refresh(MIRROR_TABLES, page);
           lastMirror = Date.now();
           mirrorFailures = 0;
           mirrorRetryAt = 0;
         } catch (e) {
           mirrorRetryAt = Date.now() + Math.min(3_600_000, MIRROR_EVERY_MS * 2 ** Math.min(mirrorFailures++, 4));
           console.error("[mirror] refresh", e instanceof Error ? e.message : e);
+          overlay();
+          salesEnded(false, `The product list on this computer could not be updated: ${errorText(e)}`);
           return;
         }
       }
@@ -668,24 +720,36 @@ function syncAll(force = false): Promise<void> {
       // sales were sent (they then show from the server's own rows).
       if (mirror && (force || Date.now() >= mirrorRetryAt) && (due || r.pushed > 0 || Date.now() - lastHistory > MIRROR_EVERY_MS)) {
         try {
-          await mirror.refreshHistory(HISTORY_TABLES, (t, off, since) => device.mirrorPage(t, off, since));
+          await mirror.refreshHistory(HISTORY_TABLES, page);
           lastHistory = Date.now();
         } catch (e) {
           mirrorRetryAt = Date.now() + Math.min(3_600_000, MIRROR_EVERY_MS * 2 ** Math.min(mirrorFailures++, 4));
           console.error("[mirror] history", e instanceof Error ? e.message : e);
+          problem = `Recent bills on this computer could not be updated: ${errorText(e)}`;
         }
       }
       overlay();
-      pushStatus();
+      if (problem) salesEnded(false, problem);
+      else if (!waiting) {
+        if (worthNoting) logCopy(`sales sync done: ${r.pushed} sent, ${r.changes} changes, ${Math.round((Date.now() - startedAt) / 1000)} s`);
+        salesEnded(true, "Sync finished.");
+      } else { salesNote = null; pushStatus(); }
     })().finally(() => { syncing = null; });
   }
   return syncing;
 }
 
-/** The regular local check: syncs only when something waits to be sent (or the allowance is ending). */
+/** The regular local check: syncs when something waits to be sent (or the allowance is
+ * ending), and every few hours so the offline billing lists stay current whoever is signed in. */
 function syncIfNeeded() {
   if (!device?.provisioned || quitting) return;
-  if (syncNeeded({ hasUnsent: device.hasUnsent, allowanceEndsAt: device.grant()?.expiresAt, lastSyncAt: lastSyncRun, now: Date.now() })) void syncAll(false);
+  const now = Date.now();
+  const waiting = syncNeeded({ hasUnsent: device.hasUnsent, allowanceEndsAt: device.grant()?.expiresAt, lastSyncAt: lastSyncRun, now });
+  const listsDue = !quietDevice() && online !== false
+    && (salesSyncDue({ lastOkAt: salesListsAt(), lastRunAt: lastSyncRun, now })
+      // The product list failed after the rest went well: tried again too.
+      || (mirrorFailures > 0 && now >= mirrorRetryAt && now - lastSyncRun >= SALES_SYNC_RETRY_MS));
+  if (waiting || listsDue) void syncAll(false);
 }
 
 /** Something was saved online from here: the offline stock and prices catch up once the saves pause. */
@@ -696,14 +760,39 @@ function syncAfterSave() {
   afterSave = setTimeout(() => void syncAll(false), AFTER_SAVE_MS);
 }
 
+/** Bumped whenever the open login copy takes in changes. */
+let copyVersion = 0;
+const counted = new Map<string, { stamp: string; products: number; shared: number }>();
+/** How many products a copy on this computer holds, counted again only when the copy changed. */
+function productCounts(m: Mirror, stamp: string) {
+  const known = counted.get(m.path);
+  if (known?.stamp === stamp) return { products: known.products, shared: known.shared };
+  try {
+    const r = m.query(`SELECT COUNT(*) AS n, COALESCE(SUM(tenant_id IS NULL), 0) AS shared FROM products WHERE deleted_at IS NULL`, [])[0];
+    const now = { stamp, products: Number(r?.n ?? 0), shared: Number(r?.shared ?? 0) };
+    counted.set(m.path, now);
+    return { products: now.products, shared: now.shared };
+  } catch { return null; }
+}
+
 function statusNow() {
   const s = device ? device.status() : { provisioned: false as const };
+  const now = Date.now();
   return {
     ...s, online, server: API_BASE, appVersion: app.getVersion(),
     passwordLoginRequired,
     copyRefreshedAt: (replica && copyReady(replica.m) ? replica.m.meta("replica_followed_at") : null) ?? mirror?.meta("refreshed_at") ?? null,
     /** The local copy of the business: complete (screens read it), or being copied. */
-    localCopy: replica ? { ready: copyReady(replica.m), note: replicaNote, error: replicaError, updatedAt: replica.m.meta("replica_followed_at"), catalogueAt: replica.m.meta("replica_shared_at"), admin: replica.admin } : null,
+    localCopy: replica ? {
+      ready: copyReady(replica.m), note: replicaNote, error: replicaError, updatedAt: replica.m.meta("replica_followed_at"), catalogueAt: replica.m.meta("replica_shared_at"), admin: replica.admin,
+      behind: copyReady(replica.m) && copyBehind(replica.m.meta("replica_shared_at"), now),
+      ...(copyReady(replica.m) ? productCounts(replica.m, `${copyVersion}|${replica.m.meta("replica_filled_at")}`) : null),
+    } : null,
+    /** The offline billing lists of this computer's device. */
+    salesCopy: device?.provisioned && !quietDevice() ? {
+      note: salesNote, result: salesResult, behind: copyBehind(salesListsAt(), now),
+      ...(mirror?.meta("refreshed_at") ? productCounts(mirror, String(mirror.meta("refreshed_at"))) : null),
+    } : null,
     /** The Super Admin's billing changes waiting to be sent, and any MAVIN.pk refused. */
     billing: billingBook && signedInOwner() === billingBook.userId ? billingBook.book.status() : null,
     /** A newer version: being downloaded, or ready (installed when the app is closed). */
@@ -1078,7 +1167,12 @@ const handlers: Record<string, Handler> = {
     if (online) void syncAll(false);
     return r;
   },
-  syncNow: async () => { await Promise.all([syncAll(true), refreshReplica(true)]); return statusNow(); },
+  syncNow: async () => {
+    // Both finished, the shared catalogue's own run included, before the answer says how it went.
+    const copy = async () => { await refreshReplica(true); while (replicaBusy) await replicaBusy; };
+    await Promise.all([syncAll(true), copy()]);
+    return statusNow();
+  },
   printText: (a) => printReceipt(str(a, 20000, "receipt")),
   printPage: (a) => printPage(a),
 };

@@ -1355,6 +1355,42 @@ test("each sync brings the products' discounts (own flat discount, else the cate
   assert.equal(sale.totals.payable, 95);
 });
 
+test("without a category discount only the products with their own discount are looked at, and they still arrive", async () => {
+  run(`INSERT INTO product_flat_discounts (id, tenant_id, product_id, discount_pct, created_at, updated_at) VALUES ('fd1', 't1', 'p1', 7.5, ?, ?)`, T, T);
+  run(`INSERT INTO product_flat_discounts (id, tenant_id, product_id, discount_pct, created_at, updated_at) VALUES ('fd2', 't2', 'p2', 40, ?, ?)`, T, T);
+  const d = await provisioned();
+  assert.deepEqual(["panadol", "syrup"].map((t) => d.search(t)[0].discountPct), [7.5, 0]);
+  run(`UPDATE product_flat_discounts SET deleted_at = ? WHERE id = 'fd1'`, T);
+  await d.sync();
+  assert.equal(d.search("panadol")[0].discountPct, 0);
+});
+
+test("a sync after a few changes reads those rows by their key, not all of the business's rows", async () => {
+  const d = await provisioned();
+  const first = await d.mirrorPage("products", 0);
+  run(`UPDATE products SET name = 'Panadol 500mg tablets', updated_at = ? WHERE id = 'p1'`, new Date().toISOString());
+  run(`UPDATE price_list SET sale_price = 101, updated_at = ? WHERE id = 'p1-pr'`, new Date().toISOString());
+  const plain = sql;
+  const plans: { text: string; plan: string }[] = [];
+  sql = { ...plain, execute: async (text: string, args?: unknown[]) => {
+    if (/^\s*SELECT/i.test(text) && !/pragma_index_list/.test(text)) plans.push({ text: text.replace(/\s+/g, " "), plan: db.prepare(`EXPLAIN QUERY PLAN ${text}`).all(...((args ?? []) as never[])).map((r) => String((r as { detail: string }).detail)).join(" | ") });
+    return plain.execute(text, args as never);
+  } } as Sql;
+  await d.sync();
+  for (const t of ["products", "price_list", "product_batches", "customers", "suppliers", "invoices", "invoice_items", "purchase_items"]) await d.mirrorPage(t, 0, first.changeCursor);
+  sql = plain;
+  const byKey = plans.filter((p) => /\bid IN \( ?(\?|SELECT row_id)/.test(p.text) && /FROM (products|price_list|product_batches|customers|suppliers|invoices|invoice_items|purchase_items)\b/.test(p.text));
+  assert.ok(byKey.length >= 9, `expected the sync's changed-row reads, saw ${byKey.length}`);
+  for (const p of byKey) {
+    const table = /FROM (\w+)/.exec(p.text)![1];
+    assert.match(p.plan, new RegExp(`SEARCH (p|${table}) USING INDEX sqlite_autoindex_${table}_1`), `${p.text}
+${p.plan}`);
+  }
+  const discounts = plans.find((p) => /flat_discount_pct, 0\), 0\) AS pct/.test(p.text))!;
+  assert.doesNotMatch(discounts.plan, /idx_products_tenant/, discounts.plan);
+  assert.equal(d.search("panadol")[0].price, 101, "the change itself arrived");
+});
+
 test("copying everything again keeps unsent sales: they show again and are sent once", async () => {
   const d = await provisioned();
   const m = await copyOf(d);

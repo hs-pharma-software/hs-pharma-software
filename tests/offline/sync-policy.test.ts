@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { COPY_FRESH_MS, RENEW_ALLOWANCE_MS, RENEW_RETRY_MS, copyFresh, syncNeeded } from "../../desktop/src/core/syncPolicy.ts";
+import { CATALOGUE_STALE_MS, COPY_FRESH_MS, RENEW_ALLOWANCE_MS, RENEW_RETRY_MS, SALES_SYNC_MS, SALES_SYNC_RETRY_MS, copyBehind, copyFresh, salesSyncDue, syncNeeded } from "../../desktop/src/core/syncPolicy.ts";
 import { SESSION_EXPIRED_EVENT, confirmSessionEnded } from "@/lib/serverMode";
 import { inTurn } from "@/lib/saveQueue";
 import { useAuthStore } from "@/store/authStore";
@@ -20,6 +20,21 @@ test("a computer with nothing waiting asks nothing, until its offline allowance 
   assert.equal(syncNeeded(ending), true);
   assert.equal(syncNeeded({ ...ending, lastSyncAt: NOW - RENEW_RETRY_MS + 60_000 }), false, "at most once an hour");
   assert.equal(syncNeeded({ ...idle, allowanceEndsAt: undefined }), false);
+});
+
+test("the offline billing lists are brought up to date every few hours by themselves", () => {
+  const s = { lastOkAt: at(-SALES_SYNC_MS), lastRunAt: 0, now: NOW };
+  assert.equal(salesSyncDue(s), true);
+  assert.equal(salesSyncDue({ ...s, lastOkAt: at(-SALES_SYNC_MS + 60_000) }), false, "recent: nothing is asked");
+  assert.equal(salesSyncDue({ ...s, lastOkAt: null }), true, "never finished");
+  assert.equal(salesSyncDue({ ...s, lastRunAt: NOW - SALES_SYNC_RETRY_MS + 1000 }), false, "a run that failed is not repeated at once");
+  assert.equal(salesSyncDue({ ...s, lastRunAt: NOW - SALES_SYNC_RETRY_MS }), true);
+});
+
+test("a copy more than its 3 hours old, with some slack, is called behind", () => {
+  assert.equal(copyBehind(at(-CATALOGUE_STALE_MS), NOW), false);
+  assert.equal(copyBehind(at(-CATALOGUE_STALE_MS - 1000), NOW), true);
+  assert.equal(copyBehind(null, NOW), true);
 });
 
 test("the local copy answers screens only while it has caught up recently", () => {
