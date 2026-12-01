@@ -15,6 +15,7 @@ test("only reads are saved: a change is never answered from this computer", () =
   assert.equal(key("/api/queries/", { action: "list", q: "", filter: "all" }), key("/api/queries", { filter: "all", action: "list", q: "" }), "field order and the last slash do not matter");
   assert.notEqual(key("/api/queries/", { action: "list", filter: "unread", q: "" }), key("/api/queries/", { action: "list", filter: "all", q: "" }), "another question, another answer");
   const writes: [string, string[]][] = [
+    ["/api/billing/", ["saveSettings", "create", "bulkCreate", "pay", "reversePayment", "cancel", "reminder"]],
     ["/api/queries/", ["open", "saveDemoLogins", "demoLogins"]],
     ["/api/payments/", ["save", "test", "enable", "recheck", "refund", "completeRefund", "requestAccess", "decide", "subscriptionPay"]],
     ["/api/sub-supers/owner/", ["activate", "createDistributor", "updateDistributor", "setStatus", "setApps", "reject", "return", "startReview", "verifyPayment", "distributorLink", "customerLink"]],

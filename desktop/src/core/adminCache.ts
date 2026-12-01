@@ -11,6 +11,7 @@ import { join } from "node:path";
 /** For each address, the actions that only read. */
 export const ADMIN_READS: Record<string, string[]> = {
   "/api/queries/": ["unread", "list"],
+  "/api/billing/": ["overview", "settings", "tenants", "invoices", "invoice", "bulkPreview", "reports"],
   "/api/payments/": ["overview", "requests", "merchants", "transactions"],
   "/api/sub-supers/owner/": ["listDistributors", "getDistributor", "pending", "getRequest", "report"],
   "/api/offline-licenses/": ["list", "history"],
@@ -29,6 +30,7 @@ export function adminPrefetch(year: number): [string, Record<string, unknown>][]
   const out: [string, Record<string, unknown>][] = [];
   const add = (path: string, ...bodies: Record<string, unknown>[]) => { for (const b of bodies) out.push([path, b]); };
   add("/api/queries/", { action: "unread" }, { action: "list", filter: "all", q: "" });
+  add("/api/billing/", { action: "overview" }, { action: "settings" }, { action: "tenants" }, { action: "invoices", status: "all", q: "" });
   add("/api/payments/", { action: "overview" }, { action: "requests" }, { action: "merchants", tenantId: null }, { action: "transactions", tenantId: null });
   add("/api/sub-supers/owner/", { action: "listDistributors" }, { action: "pending" }, { action: "report", year, appId: null, subSuperId: null, rankBy: "amount" });
   add("/api/offline-licenses/", { action: "list" });

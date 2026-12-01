@@ -17,6 +17,8 @@ export const RESET_KEEP = new Set([
   "users", "branches", "branch_users", "branch_audit", "branch_capacity_requests", "data_changes", "server_audit_log", "delete_history",
   "offline_changes", "offline_devices", "offline_exceptions", "offline_ops", "fbr_credentials", "fbr_scenario_attempts", "fbr_scenario_tests", "fbr_test_sessions",
   "pra_accounts", "pra_audit", "pra_pos", "pra_rule_assignments", "payment_access_requests", "payment_attempts", "payment_audit", "payment_events", "payment_merchants", "payment_refunds",
+  // MAVIN.pk's own invoices to the business stay its records.
+  "platform_invoices", "platform_payments", "platform_reminders",
   "business_link_tokens", "backups", "catalog_ownership_log", "onboarding_requests", "dist_config", "dist_user_perms", "dist_audit", "es_audit", "rest_audit",
   "web_audit", "web_domains", "web_files", "web_media", "web_pages", "web_products", "web_requests", "web_revisions", "web_sites", "web_order_events", "web_order_items", "web_orders",
 ]);

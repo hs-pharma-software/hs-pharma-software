@@ -1907,6 +1907,41 @@ fn schema_sql_v113() -> &'static str {
     "#
 }
 
+fn schema_sql_v116() -> &'static str {
+    r#"
+    -- server-only: MAVIN.pk's own billing of its tenants (Super Admin >
+    -- Billing). Never copied to a business's computer and never reached
+    -- through /api/db (src/server/platformBilling.ts).
+    CREATE TABLE IF NOT EXISTS platform_settings (
+        key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    -- The tenant's details are kept as they were when the invoice was made.
+    CREATE TABLE IF NOT EXISTS platform_invoices (
+        id TEXT PRIMARY KEY, invoice_no INTEGER NOT NULL, number TEXT NOT NULL, tenant_id TEXT NOT NULL,
+        tenant_name TEXT NOT NULL, tenant_owner TEXT, tenant_phone TEXT, tenant_email TEXT, tenant_address TEXT,
+        issue_date TEXT NOT NULL, due_date TEXT NOT NULL, plan_id TEXT, plan_name TEXT, renew_days INTEGER NOT NULL DEFAULT 0,
+        lines TEXT NOT NULL, subtotal REAL NOT NULL, discount REAL NOT NULL DEFAULT 0, tax_pct REAL NOT NULL DEFAULT 0,
+        tax REAL NOT NULL DEFAULT 0, total REAL NOT NULL, paid REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending',
+        notes TEXT, renewed_from TEXT, renewed_to TEXT, paid_at TEXT, cancelled_at TEXT, cancel_reason TEXT,
+        created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_platform_invoices_no ON platform_invoices (invoice_no);
+    CREATE INDEX IF NOT EXISTS idx_platform_invoices_tenant ON platform_invoices (tenant_id, status);
+    CREATE INDEX IF NOT EXISTS idx_platform_invoices_status ON platform_invoices (status, due_date);
+    CREATE TABLE IF NOT EXISTS platform_payments (
+        id TEXT PRIMARY KEY, invoice_id TEXT NOT NULL, tenant_id TEXT NOT NULL, amount REAL NOT NULL, method TEXT NOT NULL,
+        reference TEXT, paid_on TEXT NOT NULL, note TEXT, created_by TEXT, created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_platform_payments_invoice ON platform_payments (invoice_id);
+    CREATE INDEX IF NOT EXISTS idx_platform_payments_day ON platform_payments (paid_on);
+    -- A WhatsApp message the Super Admin opened for a tenant.
+    CREATE TABLE IF NOT EXISTS platform_reminders (
+        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, invoice_id TEXT, kind TEXT NOT NULL, created_by TEXT, created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_platform_reminders_tenant ON platform_reminders (tenant_id, created_at);
+    "#
+}
+
 fn schema_sql_v115() -> &'static str {
     r#"
     -- server-only: indexes for MAVIN.pk's shared database (billed per row read).
@@ -7412,6 +7447,12 @@ fn all_migrations() -> Vec<Migration> {
             version: 115,
             description: "large_catalogue_indexes",
             sql: schema_sql_v115(),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 116,
+            description: "platform_billing",
+            sql: schema_sql_v116(),
             kind: MigrationKind::Up,
         },
     ]

@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { LayoutDashboard, Building2, Layers, Users, Pill, Shapes, Sparkles, Handshake, Inbox, TrendingUp, Mail, CreditCard, Receipt, KeyRound, Landmark, Scale, ClipboardCheck, Copy, Tag } from "lucide-react";
+import { LayoutDashboard, Building2, Layers, Users, Pill, Shapes, Sparkles, Handshake, Inbox, TrendingUp, Mail, CreditCard, Receipt, KeyRound, Landmark, Scale, ClipboardCheck, Copy, Tag, FileText, BarChart3, Settings } from "lucide-react";
 
 export interface AdminNavItem {
   label: string;
@@ -12,6 +12,8 @@ export const ADMIN_NAV: AdminNavItem[] = [
   { label: "Tenants", href: "/admin/tenants", icon: Building2 },
   { label: "Types", href: "/admin/types", icon: Shapes },
   { label: "Subscription Plans", href: "/admin/plans", icon: Layers },
+  { label: "Invoices", href: "/admin/billing", icon: FileText },
+  { label: "Reports", href: "/admin/reports", icon: BarChart3 },
   { label: "Users", href: "/admin/users", icon: Users },
   { label: "Catalog Review", href: "/admin/products", icon: Pill },
   { label: "Duplicate Products", href: "/admin/duplicates", icon: Copy },
@@ -27,4 +29,5 @@ export const ADMIN_NAV: AdminNavItem[] = [
   { label: "Queries", href: "/admin/queries", icon: Inbox },
   { label: "Mail", href: "/admin/mail", icon: Mail },
   { label: "SEO", href: "/admin/seo", icon: TrendingUp },
+  { label: "Settings", href: "/admin/settings", icon: Settings },
 ];

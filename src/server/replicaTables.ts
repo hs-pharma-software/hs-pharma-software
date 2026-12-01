@@ -16,6 +16,7 @@ export const REPLICA_EXCLUDED = new Set([
   "business_link_tokens", "backups", "server_audit_log", "catalog_ownership_log", "onboarding_requests",
   "dist_loc_points", "dist_loc_sessions",
   "catalog_prices", "catalog_price_proposals", "catalog_price_responses", "catalog_change_requests",
+  "platform_settings", "platform_invoices", "platform_payments", "platform_reminders",
   "web_audit", "web_requests", "web_revisions", "web_files", "web_media", "web_domains", "web_sites", "web_pages", "web_products",
 ]);
 
