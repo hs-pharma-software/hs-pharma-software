@@ -10,15 +10,16 @@
  * then copy latest.yml LAST (installed apps update from it), and update these values. */
 export const WINDOWS_RELEASE = {
   appName: "MAVIN for Windows",
-  versionName: "0.4.0",
+  versionName: "0.4.1",
   /** Release date shown on the website. */
-  releaseDate: "2026-11-30",
-  fileName: "MAVIN-Offline-Setup-0.4.0.exe",
-  sizeBytes: 110_559_198,
-  sha256: "1A38D5684AE41E13325F148076D2F7150B526CE3D308DB2E63BC68DF0002E401",
+  releaseDate: "2026-12-01",
+  fileName: "MAVIN-Offline-Setup-0.4.1.exe",
+  sizeBytes: 110_633_733,
+  sha256: "789148CB5DEC42FE45A3FBEEC8EEA4DA961063F495F25EEE26082E2CC362964F",
   needs: "Windows 10 or 11 (64-bit)",
-  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.0.exe",
+  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.1.exe",
   notes: [
+    "For MAVIN.pk's administrator: invoices to businesses, payments, reports and settings, also usable without internet; changes are sent when it returns. Nothing changes in a shop's own billing.",
     "Fixed: medicines newly added to the shared list could be missing on this computer. A copy that is hours behind now catches up first, and without internet the newest products saved on this computer are shown.",
     "Lost device key: the business owner can restore it with a code sent by email. The computer stays the same device, so sales waiting to sync go through.",
     "When MAVIN.pk merges a product you added with the same shared product, your stock, prices and bills move to it; if the pack size differs, they are converted so the number of units stays the same.",
