@@ -9,6 +9,7 @@ declare module "node:sqlite" {
       all(...params: unknown[]): unknown[];
       get(...params: unknown[]): unknown;
       run(...params: unknown[]): { changes: number | bigint };
+      columns(): unknown[];
     };
   }
 }

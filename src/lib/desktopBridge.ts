@@ -29,6 +29,8 @@ export interface DesktopStatus {
   /** Password login is required before restoring the persisted renderer session. */
   passwordLoginRequired?: boolean;
   deviceRemoved?: boolean;
+  /** The Super Admin's billing done without internet (desktop 0.4.1+). */
+  billing?: { waiting: number; problems: { id: string; what: string; error: string }[]; copyAt: string | null } | null;
   /** The device key is lost, or MAVIN.pk refuses it (desktop 0.4.0+). */
   keyMissing?: boolean;
   /** The local copy of the business: complete (screens read it), or being copied (note). */
@@ -65,6 +67,7 @@ interface Bridge {
   requestDeviceReenrol(): Promise<Res<{ requestId: string; email: string }>>;
   confirmDeviceReenrol(a: { requestId: string; code: string }): Promise<Res<DesktopStatus>>;
   requestDeviceKey(): Promise<Res<{ requestId: string; email: string }>>;
+  dismissBillingProblems?(): Promise<Res<DesktopStatus>>;
   confirmDeviceKey(a: { requestId: string; code: string }): Promise<Res<DesktopStatus>>;
   query(a: { sql: string; params: unknown[] }): Promise<Res<Record<string, unknown>[]>>;
   /** Online: the local copy's answer when it can give one (same login and branch, up to date), else { local: false }. */

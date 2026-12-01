@@ -1,5 +1,6 @@
 /** The server's connection to the shared Turso database, the caller check,
  * and running the statements the browser sends (after sqlPolicy allows them). */
+import { HttpError } from "./httpError";
 import { createClient, type Client, type InStatement, type ResultSet } from "@libsql/client/web";
 import { createHash, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { serverConfig } from "./config";
@@ -37,13 +38,7 @@ export async function knownTables(): Promise<Set<string>> {
   return (await schemaInfo()).names;
 }
 
-export class HttpError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
+export { HttpError };
 
 const jsonList = (raw: unknown): string[] => {
   try {

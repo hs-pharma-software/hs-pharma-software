@@ -19,6 +19,11 @@ export async function openWhatsApp(
   if (!p.ok) return phone?.trim() ? p.error : "This tenant has no phone number. Add it under Tenants.";
   const url = `https://wa.me/${p.intl}?text=${encodeURIComponent(message)}`;
   if (!desktopBridge() && localBridge()) return "WhatsApp opens from the website or the MAVIN app.";
+  // WhatsApp needs the internet: the message is kept for pasting later.
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    const copied = await navigator.clipboard.writeText(message).then(() => true, () => false);
+    return copied ? "No internet: the message is copied. Paste it in WhatsApp when you are connected." : "No internet: send this when you are connected.";
+  }
   window.open(url, "_blank", "noopener");
   // Not noted (offline, say) is no reason to stop: the message is open.
   await billing("reminder", note).catch(() => undefined);

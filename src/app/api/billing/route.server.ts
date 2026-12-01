@@ -28,6 +28,9 @@ export async function POST(req: Request): Promise<Response> {
       case "cancel": result = await billing.cancelInvoice(sql, caller, b.id, b.reason); break;
       case "reminder": result = await billing.logReminder(sql, caller, b); break;
       case "reports": result = await billing.reports(sql, caller, b); break;
+      // MAVIN for Windows: what was done without internet, and its copy.
+      case "sync": result = await billing.applyOps(sql, caller, b.ops); break;
+      case "snapshot": result = await billing.snapshot(sql, caller); break;
       default: throw new HttpError(400, "Unknown action.");
     }
     return Response.json({ result }, { headers: { "Cache-Control": "no-store" } });

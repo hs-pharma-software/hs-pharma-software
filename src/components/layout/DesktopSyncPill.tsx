@@ -18,8 +18,9 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
   const [reenrolRequest, setReenrolRequest] = useState<{ requestId: string; email: string } | null>(null);
   const [reenrolCode, setReenrolCode] = useState("");
   const user = useAuthStore((s) => s.currentUser);
-  const pending = status.pending ?? 0;
-  const problems = (status.conflicts ?? 0) + (status.held ?? 0) + (status.rejected ?? 0);
+  const billing = status.billing ?? null;
+  const pending = (status.pending ?? 0) + (billing?.waiting ?? 0);
+  const problems = (status.conflicts ?? 0) + (status.held ?? 0) + (status.rejected ?? 0) + (billing?.problems.length ?? 0);
   const off = status.online === false;
   // A device that cannot sync until the owner confirms it by email: its key is lost, or it was removed.
   const recover = !status.provisioned ? null : status.keyMissing ? "key" : status.deviceRemoved ? "removed" : null;
@@ -51,8 +52,15 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
         <>
           <div className="fixed inset-0 z-10" aria-hidden onClick={() => setOpen(false)} />
           <div className="absolute right-0 top-10 z-20 w-72 space-y-1.5 rounded-xl border border-neutral-200 bg-white p-3 text-xs shadow-xl ring-1 ring-black/5">
-            <p className="font-medium text-neutral-800">{off ? "Offline" : "Online"} · {pending ? `${pending} sale${pending === 1 ? "" : "s"} saved on this device, waiting to sync` : "nothing waiting to sync"}</p>
-            {problems > 0 && <p className="text-rose-700">{problems} need attention (see Settings &gt; Offline Desktop online).</p>}
+            <p className="font-medium text-neutral-800">{off ? "Offline" : "Online"} · {pending ? `${pending} ${billing ? "change" : "sale"}${pending === 1 ? "" : "s"} saved on this device, waiting to sync` : "nothing waiting to sync"}</p>
+            {problems - (billing?.problems.length ?? 0) > 0 && <p className="text-rose-700">{problems - (billing?.problems.length ?? 0)} need attention (see Settings &gt; Offline Desktop online).</p>}
+            {billing && billing.problems.length > 0 && (
+              <section className="space-y-1 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-rose-800">
+                <p className="font-medium">MAVIN.pk did not accept these billing changes. Check them on the Invoices screen.</p>
+                <ul className="max-h-32 space-y-1 overflow-y-auto">{billing.problems.map((p) => <li key={p.id}><b>{p.what}:</b> {p.error}</li>)}</ul>
+                <button type="button" onClick={() => void desktopCall((b) => b.dismissBillingProblems!()).catch(() => undefined)} className="rounded-md border border-rose-300 bg-white px-2.5 py-1 font-medium">I have read this</button>
+              </section>
+            )}
             {recover ? (
               <section className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
                 <p className="font-medium text-amber-900">{recover === "key" ? "This computer's device key is lost or no longer accepted." : "This device was removed by MAVIN.pk."}</p>
@@ -141,7 +149,7 @@ export function DesktopSyncPill({ status }: { status: DesktopStatus }) {
                   {status.localCopy.note ?? (status.localCopy.ready ? `This computer's copy was last updated: ${when(status.localCopy.updatedAt)}` : "Preparing this computer's copy…")}
                 </p>
                 {status.localCopy.ready && !status.localCopy.admin && <p className="text-neutral-500">Shared catalogue as of {when(status.localCopy.catalogueAt)}: updated every 3 hours, or with Sync now.</p>}
-                {status.localCopy.admin && off && <p className="text-amber-700">Without internet, the other Super Admin screens show what was last saved on this computer. Changes need internet.</p>}
+                {status.localCopy.admin && off && <p className="text-amber-700">Without internet, Overview, Invoices, Reports and Settings work and send their changes later. Other Super Admin screens show what was last saved; their changes need internet.</p>}
                 {status.localCopy.error && <p className="text-rose-700">The last update failed: {status.localCopy.error}. It is tried again by itself.</p>}
                 {/* Without an offline sales device, this is the only sync button. */}
                 {!status.provisioned && (

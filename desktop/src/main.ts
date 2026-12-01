@@ -22,6 +22,7 @@ import { answerableLocally, catalogueOnly, copiedTables, copyReady, fillCopy, fo
 import { dataLocation } from "./core/dataLocation";
 import { AFTER_SAVE_MS, CATCH_UP_WAIT_MS, REFRESH_AFTER_AWAY_MS, SALES_COPY_TABLES, answerFromCopy, catalogueDue, copyFresh, dueWhileInUse, pageMayCall, salesCopyNewer, syncInterval, syncNeeded } from "./core/syncPolicy";
 import { AdminCache, adminPrefetch, adminReadKey } from "./core/adminCache";
+import { AdminBilling, isBillingWrite } from "./core/adminBilling";
 import { callAllowed, PROTOCOL_VERSION, type CallModule } from "../../src/offline/protocol";
 
 const API_BASE = (process.env.MAVIN_API_BASE || "https://app.mavin.pk").replace(/\/+$/, "");
@@ -97,7 +98,7 @@ function setOnline(v: boolean) {
   online = v;
   pushStatus();
   // Back online: send what was saved here, then refresh the copy (never reloads the page).
-  if (v && was === false) { void syncAll(true); void refreshReplica(); }
+  if (v && was === false) { void syncAll(true); void refreshReplica(); syncBilling(signedInOwner()); }
 }
 
 /** A kept-alive connection the server had already closed: the request never
@@ -236,6 +237,9 @@ async function pageRequest(a: unknown) {
   if (path.startsWith("/api/db")) pageBranch = headers["X-Branch"] ?? "";
   Object.assign(headers, pageHeaders(headers));
   const body = method === "GET" ? undefined : typeof o.body === "string" ? o.body : undefined;
+  // The Super Admin's billing: MAVIN.pk, or this computer's own copy without internet.
+  const billingOwner = method === "POST" && /^\/api\/billing\/?$/.test(path) ? signedInOwner() : null;
+  if (billingOwner) return billingRequest(billingOwner, body);
   // A save (anything but a read): screens read MAVIN.pk until the copy has it, which is fetched at once.
   const saving = method !== "GET" && !path.startsWith("/api/replica") && !path.startsWith("/api/auth/me") && !safeToRepeat(method, path, body);
   if (!saving) {
@@ -254,6 +258,37 @@ async function pageRequest(a: unknown) {
   savesOnTheWay.add(settled);
   void settled.then(() => savesOnTheWay.delete(settled));
   return sent;
+}
+
+let billingBook: { userId: string; book: AdminBilling } | null = null;
+/** The signed-in owner's billing copy, with the changes waiting to be sent. */
+function adminBilling(userId: string): AdminBilling {
+  if (billingBook?.userId !== userId) {
+    billingBook?.book.close();
+    billingBook = {
+      userId,
+      book: new AdminBilling(join(appData, "billing", `${safeName(userId)}.db`), userId, async (message) => {
+        // Only with that owner's own sign-in.
+        if (signedInOwner() !== userId) return { status: 0, body: "" };
+        return sendPage("/api/billing/", "POST", pageHeaders({ "Content-Type": "application/json" }), JSON.stringify(message), false);
+      }),
+    };
+  }
+  return billingBook.book;
+}
+/** Sends the owner's waiting billing changes and keeps the copy current. */
+function syncBilling(userId: string | null, now = false) {
+  if (!userId || quitting) return;
+  void adminBilling(userId).sync(now).catch((e) => logCopy(`billing copy: ${errorText(e)}`)).finally(pushStatus);
+}
+async function billingRequest(userId: string, body: string | undefined) {
+  const res = await adminBilling(userId).handle(body);
+  let action: unknown;
+  try { action = (JSON.parse(body ?? "") as { action?: unknown }).action; } catch { /* refused above */ }
+  // A renewal changes the tenant too: the catalogue copy follows.
+  if (res.status === 200 && isBillingWrite(action) && online !== false) { markSaved(); setTimeout(() => void refreshReplica(), 200); }
+  pushStatus();
+  return res;
 }
 
 /** Saves from the page that MAVIN.pk has not answered yet: until it has, the copy cannot hold them. */
@@ -484,6 +519,7 @@ function refreshReplica(force = false): Promise<void> {
         });
         if (changed > 1000) logCopy(`copy updated (${r.admin ? "Super Admin" : "business"}): ${changed} changes in ${Math.round((Date.now() - startedAt) / 1000)} s`);
         if (r.admin && (asked || catalogueDue(prefetchedAt ? new Date(prefetchedAt).toISOString() : null, Date.now()))) { prefetchedAt = Date.now(); void prefetchAdmin(r.userId); }
+        if (r.admin && signedInOwner() === r.userId) syncBilling(r.userId, asked);
         overlay();
         replicaNote = null;
         replicaError = null;
@@ -668,6 +704,8 @@ function statusNow() {
     copyRefreshedAt: (replica && copyReady(replica.m) ? replica.m.meta("replica_followed_at") : null) ?? mirror?.meta("refreshed_at") ?? null,
     /** The local copy of the business: complete (screens read it), or being copied. */
     localCopy: replica ? { ready: copyReady(replica.m), note: replicaNote, error: replicaError, updatedAt: replica.m.meta("replica_followed_at"), catalogueAt: replica.m.meta("replica_shared_at"), admin: replica.admin } : null,
+    /** The Super Admin's billing changes waiting to be sent, and any MAVIN.pk refused. */
+    billing: billingBook && signedInOwner() === billingBook.userId ? billingBook.book.status() : null,
     /** A newer version: being downloaded, or ready (installed when the app is closed). */
     update,
   };
@@ -973,6 +1011,12 @@ const handlers: Record<string, Handler> = {
     await syncAll(true);
     return statusNow();
   },
+  /** The Super Admin has read why billing changes were refused. */
+  dismissBillingProblems: () => {
+    billingBook?.book.dismissProblems();
+    pushStatus();
+    return statusNow();
+  },
   /** The device key is lost: the signed-in owner asks for a code by email... */
   requestDeviceKey: async () => {
     const identity = device.identity;
@@ -1192,6 +1236,7 @@ if (primary) {
     for (const t of timers) clearInterval(t);
     if (afterSave) clearTimeout(afterSave);
     try { mirror?.close(); } catch { /* closed */ }
+    billingBook?.book.close();
     try { replica?.m.close(); } catch { /* closed */ }
     try { device?.close(); } catch { /* the saved data is already on disk (WAL) */ }
   };
