@@ -144,8 +144,15 @@ test("select all below 100%: close spellings join, but never another strength, f
   assert.deepEqual(listed(p).find((g) => g[0] === "s1"), ["s1", "s2"]);
   for (const id of ["s3", "s4", "s5", "s6", "p4"]) assert.ok(!listed(p).some((g) => g.includes(id)), id);
   assert.ok(p.skipped.numbers > 0 && p.skipped.form > 0 && p.skipped.variant > 0);
-  // Anything under 80% is not offered for merging many at once.
-  assert.deepEqual(listed(await plan({ minScore: 0.1 })), listed(p));
+  // The pairs left out can be looked at, with the reason, and are as many as the counts say.
+  assert.equal(p.leftOutTotal, Object.values(p.skipped).reduce((n, v) => n + v, 0));
+  assert.ok(p.leftOut.length > 0 && p.leftOut.length <= p.leftOutTotal);
+  assert.ok(p.leftOut.some((x) => x.reason === "form" && x.a.name && x.b.name), "a left-out pair names both products and the reason");
+  assert.ok(p.leftOut.every((x, i, all) => i === 0 || all[i - 1].score >= x.score), "best match first");
+  // Lower matches are offered down to 60%; anything under that is not.
+  const low = await plan({ minScore: 0.6 });
+  assert.ok(low.leftOutTotal + low.listedProducts >= p.leftOutTotal + p.listedProducts, "a lower match finds at least as many pairs");
+  assert.deepEqual(listed(await plan({ minScore: 0.1 })), listed(low));
 });
 
 test("select all: a different company or barcode is left out unless that rule is switched off", async () => {

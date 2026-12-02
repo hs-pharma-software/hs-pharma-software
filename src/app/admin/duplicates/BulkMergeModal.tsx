@@ -10,7 +10,7 @@ import type { BulkGroup, BulkPlan, BulkResult, BulkRules, SkipReason } from "@/s
 import { BATCH, PAGE, check, count, details, msg, useBatches, Running, Finished, type Call } from "./bulkParts";
 
 /** The name-match levels offered for merging many at once. */
-export const BULK_LEVELS = [1, 0.95, 0.9, 0.85, 0.8];
+export const BULK_LEVELS = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6];
 
 const RULES: { key: keyof BulkRules; label: string }[] = [{ key: "company", label: "Company" }, { key: "barcode", label: "Barcode" }, { key: "packing", label: "Packing" }];
 const SKIPPED: Record<SkipReason, string> = {
@@ -74,7 +74,7 @@ export function BulkMergeModal({ call, group, catalogue, q, level, own = false, 
       const r = await call<BulkPlan>("plan", { group, minScore, q, rules, own });
       if (n === asked.current) setPlan(r);
     } catch (e) {
-      if (n === asked.current) { setError(msg(e)); setPlan({ groups: [], totalProducts: 0, listedProducts: 0, skipped: NOTHING }); }
+      if (n === asked.current) { setError(msg(e)); setPlan({ groups: [], totalProducts: 0, listedProducts: 0, skipped: NOTHING, leftOut: [], leftOutTotal: 0 }); }
     }
   }, [call, group, minScore, q, rules, own]); // eslint-disable-line react-hooks/exhaustive-deps -- clear and setError only set state
   useEffect(() => { const t = setTimeout(() => void load(), 0); return () => clearTimeout(t); }, [load]);
@@ -129,6 +129,20 @@ export function BulkMergeModal({ call, group, catalogue, q, level, own = false, 
             ) : (
               <>
                 {reasons.length > 0 && <p className="text-xs text-neutral-500">Pairs left out: {reasons.join(", ")}.</p>}
+                {plan.leftOut.length > 0 && (
+                  <details className="rounded-xl bg-neutral-50 px-3 py-2 text-xs text-neutral-700 ring-1 ring-neutral-200">
+                    <summary className="cursor-pointer font-medium text-neutral-800">See the pairs left out ({plan.leftOut.length < plan.leftOutTotal ? `best ${plan.leftOut.length.toLocaleString()} of ${plan.leftOutTotal.toLocaleString()}` : plan.leftOutTotal.toLocaleString()})</summary>
+                    <ul className="mt-2 max-h-[30vh] divide-y divide-neutral-200 overflow-y-auto">
+                      {plan.leftOut.map((p) => (
+                        <li key={`${p.a.id}|${p.b.id}`} className="py-1.5">
+                          <p className="flex flex-wrap items-baseline gap-x-2"><b>{p.a.name}</b><span className="text-neutral-500">{details(p.a)}</span></p>
+                          <p className="flex flex-wrap items-baseline gap-x-2"><b>{p.b.name}</b><span className="text-neutral-500">{details(p.b)}</span></p>
+                          <p className="text-neutral-500">{Math.floor(p.score * 100)}% match, left out: {SKIPPED[p.reason]}{p.reason === "company" || p.reason === "barcode" || p.reason === "packing" ? " (untick it above to include these)" : ""}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
                 {plan.groups.length === 0 ? <p className="rounded-xl bg-neutral-50 p-4 text-neutral-500">Nothing to merge at this name match.</p> : (
                   <div className="rounded-xl ring-1 ring-neutral-200">
                     <label className="flex min-h-11 items-center gap-2.5 border-b border-neutral-200 bg-neutral-50 px-3 py-2 font-medium">

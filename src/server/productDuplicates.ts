@@ -357,18 +357,22 @@ export async function mergeProducts(sql: Sql, caller: Caller, b: Record<string, 
 // ── Select all and merge ────────────────────────────────────────────────────
 
 /** The lowest name match offered for merging many at once. */
-export const BULK_MIN_SCORE = 0.8;
+export const BULK_MIN_SCORE = 0.6;
 /** Products merged per "merge-many" call. */
 const BULK_BATCH = 100;
 /** Products listed per "plan" call; the rest come after these are merged. */
 const PLAN_LIMIT = 2000;
+/** Left-out pairs shown in the list (the best matches first). */
+const LEFT_OUT_LIMIT = 300;
 
 /** The Super Admin's choice: leave out products where both have the value and it differs. */
 export interface BulkRules { company: boolean; barcode: boolean; packing: boolean }
 export type SkipReason = "numbers" | "form" | "variant" | "strength" | "ingredient" | "company" | "barcode" | "packing";
 export interface BulkItem { product: DupProduct; score: number; /** Its stock in packs, when its pack size differs from the kept product's. */ stock?: number }
 export interface BulkGroup { keep: DupProduct; merge: BulkItem[] }
-export interface BulkPlan { groups: BulkGroup[]; totalProducts: number; listedProducts: number; skipped: Record<SkipReason, number> }
+/** A pair that matched by name but is not offered for merging, and why (shown so the Super Admin can see what was left out). */
+export interface LeftOut { a: DupProduct; b: DupProduct; score: number; reason: SkipReason }
+export interface BulkPlan { groups: BulkGroup[]; totalProducts: number; listedProducts: number; skipped: Record<SkipReason, number>; leftOut: LeftOut[]; leftOutTotal: number }
 export interface BulkResult { ok: true; merged: number; moved: number; skipped: { id: string; name: string; reason: string }[] }
 
 const rulesOf = (v: unknown): BulkRules => {
@@ -448,6 +452,7 @@ export async function planBulkMerge(sql: Sql, o: { group: SharedCatalogGroup; mi
   // "own": only businesses' own products into the shared one they match.
   const found = o.own ? scanned.found.filter((p) => (p.x.tenant_id == null) !== (p.y.tenant_id == null)) : scanned.found;
   const skipped: Record<SkipReason, number> = { numbers: 0, form: 0, variant: 0, strength: 0, ingredient: 0, company: 0, barcode: 0, packing: 0 };
+  const left: { x: Row; y: Row; score: number; reason: SkipReason }[] = [];
   // Each shared product with those that may merge into it.
   const near = new Map<string, { keep: Row; matches: { row: Row; score: number }[] }>();
   const link = (keep: Row, row: Row, score: number) => {
@@ -457,7 +462,7 @@ export async function planBulkMerge(sql: Sql, o: { group: SharedCatalogGroup; mi
   };
   for (const { x, y, score } of found) {
     const reason = nameBlock(info(x), x.name, info(y), y.name, minScore) ?? drugBlock(x, y, info(x).nums !== "") ?? traitConflict(traits(x), traits(y), rules);
-    if (reason) { skipped[reason]++; continue; }
+    if (reason) { skipped[reason]++; left.push({ x, y, score, reason }); continue; }
     link(x, y, score);
     link(y, x, score);
   }
@@ -470,7 +475,7 @@ export async function planBulkMerge(sql: Sql, o: { group: SharedCatalogGroup; mi
     for (const m of matches.sort((a, b) => b.score - a.score || betterFirst(a.row, b.row))) {
       if (taken.has(m.row.id) || kept.has(m.row.id) || merge.some((x) => dismissed.has(pairKey(x.row.id, m.row.id)))) continue;
       const t = traits(m.row), conflict = traitConflict(have, t, rules);
-      if (conflict) { skipped[conflict]++; continue; }
+      if (conflict) { skipped[conflict]++; left.push({ x: keep, y: m.row, score: m.score, reason: conflict }); continue; }
       have = joinTraits(have, t);
       taken.add(m.row.id);
       merge.push(m);
@@ -494,7 +499,10 @@ export async function planBulkMerge(sql: Sql, o: { group: SharedCatalogGroup; mi
       [JSON.stringify(converting.map((m) => m.product.id))])).rows.map((r) => [String(r.id), num(r.q)]));
     for (const m of converting) m.stock = stock.get(m.product.id) ?? 0;
   }
-  return { groups: listed, totalProducts: taken.size, listedProducts: n, skipped };
+  // The best matches among those left out, to look at (the counts above cover all of them).
+  left.sort((p, q) => q.score - p.score);
+  const leftOut = left.slice(0, LEFT_OUT_LIMIT).map((p) => ({ a: toDup(p.x, tenantName), b: toDup(p.y, tenantName), score: Math.floor(p.score * 1000) / 1000, reason: p.reason }));
+  return { groups: listed, totalProducts: taken.size, listedProducts: n, skipped, leftOut, leftOutTotal: left.length };
 }
 
 const REASONS: Record<SkipReason, string> = { numbers: "different numbers", form: "different form", variant: "different name", strength: "different strength", ingredient: "different ingredients", company: "different company", barcode: "different barcode", packing: "different packing" };
