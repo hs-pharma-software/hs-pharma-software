@@ -15,6 +15,7 @@ import { visibleNavFor } from "../config/navFilter";
 import { sharedCatalogGroupsFor, sharedCatalogWhereClause } from "../lib/catalogAccess";
 import { businessType } from "../config/businessTypes";
 import { CARRIED_PRODUCTS } from "../lib/carriedProducts";
+import { nextDay } from "../lib/dayBounds";
 import { HttpError } from "./db";
 import { branchContext } from "./branches";
 import { callerCan, costHidden, type Caller } from "./sqlPolicy";
@@ -243,7 +244,8 @@ export async function appDashboard(run: Runner, caller: Caller, today: string): 
   const catalog = sharedCatalogWhereClause(T, sharedCatalogGroupsFor(caller.businessType));
   const until = new Date(`${today}T00:00:00Z`);
   until.setUTCDate(until.getUTCDate() + 180);
-  const day = `substr(date, 1, 10) = ?`;
+  const day = `date >= ? AND date < ?`;
+  const dayArgs = [today, nextDay(today)];
   const shared = sharedCatalogGroupsFor(caller.businessType).length > 0;
   const countKey = `${T}:${caller.businessType ?? ""}`;
   const counted = catalogueCounts.get(countKey);
@@ -252,19 +254,19 @@ export async function appDashboard(run: Runner, caller: Caller, today: string): 
   const res = await run([
     { sql: `SELECT COALESCE(SUM(CASE WHEN COALESCE(is_return, 0) = 0 THEN COALESCE(total, 0) ELSE -COALESCE(total, 0) END), 0) AS sales,
                    COALESCE(SUM(CASE WHEN COALESCE(is_return, 0) = 0 THEN 1 ELSE 0 END), 0) AS n
-            FROM invoices WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_memorized, 0) = 0 AND COALESCE(is_quotation, 0) = 0 AND ${day}`, args: [T, today] },
-    { sql: `SELECT COALESCE(SUM(amount), 0) AS n FROM expenses WHERE deleted_at IS NULL AND tenant_id = ? AND ${day}`, args: [T, today] },
+            FROM invoices WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_memorized, 0) = 0 AND COALESCE(is_quotation, 0) = 0 AND ${day}`, args: [T, ...dayArgs] },
+    { sql: `SELECT COALESCE(SUM(amount), 0) AS n FROM expenses WHERE deleted_at IS NULL AND tenant_id = ? AND ${day}`, args: [T, ...dayArgs] },
     { sql: `SELECT COALESCE(SUM(CASE WHEN transaction_type = 'in' THEN amount ELSE 0 END), 0) AS cash_in,
                    COALESCE(SUM(CASE WHEN transaction_type = 'out' THEN amount ELSE 0 END), 0) AS cash_out
-            FROM cash_register_entries WHERE deleted_at IS NULL AND tenant_id = ? AND ${day}`, args: [T, today] },
+            FROM cash_register_entries WHERE deleted_at IS NULL AND tenant_id = ? AND ${day}`, args: [T, ...dayArgs] },
     { sql: `SELECT COALESCE(SUM(paid), 0) AS n FROM invoices WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 0
-            AND COALESCE(is_memorized, 0) = 0 AND COALESCE(is_quotation, 0) = 0 AND ${day}`, args: [T, today] },
+            AND COALESCE(is_memorized, 0) = 0 AND COALESCE(is_quotation, 0) = 0 AND ${day}`, args: [T, ...dayArgs] },
     { sql: `SELECT COALESCE(SUM(paid), 0) AS n FROM invoices WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 1
-            AND COALESCE(is_quotation, 0) = 0 AND ${day}`, args: [T, today] },
-    { sql: `SELECT COALESCE(SUM(paid_amount), 0) AS n FROM purchases WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 0 AND ${day}`, args: [T, today] },
-    { sql: `SELECT COALESCE(SUM(paid_amount), 0) AS n FROM purchases WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 1 AND ${day}`, args: [T, today] },
-    { sql: `SELECT COALESCE(SUM(paid_amount), 0) AS n FROM ledger_adjustments WHERE deleted_at IS NULL AND tenant_id = ? AND party_type = 'customer' AND ${day}`, args: [T, today] },
-    { sql: `SELECT COALESCE(SUM(paid_amount), 0) AS n FROM ledger_adjustments WHERE deleted_at IS NULL AND tenant_id = ? AND party_type IN ('supplier', 'staff') AND ${day}`, args: [T, today] },
+            AND COALESCE(is_quotation, 0) = 0 AND ${day}`, args: [T, ...dayArgs] },
+    { sql: `SELECT COALESCE(SUM(paid_amount), 0) AS n FROM purchases WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 0 AND ${day}`, args: [T, ...dayArgs] },
+    { sql: `SELECT COALESCE(SUM(paid_amount), 0) AS n FROM purchases WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 1 AND ${day}`, args: [T, ...dayArgs] },
+    { sql: `SELECT COALESCE(SUM(paid_amount), 0) AS n FROM ledger_adjustments WHERE deleted_at IS NULL AND tenant_id = ? AND party_type = 'customer' AND ${day}`, args: [T, ...dayArgs] },
+    { sql: `SELECT COALESCE(SUM(paid_amount), 0) AS n FROM ledger_adjustments WHERE deleted_at IS NULL AND tenant_id = ? AND party_type IN ('supplier', 'staff') AND ${day}`, args: [T, ...dayArgs] },
     { sql: `SELECT * FROM (
               SELECT p.id, p.name, p.max_stock_qty,
                      COALESCE((SELECT SUM(qty) FROM product_batches WHERE product_id = p.id AND tenant_id = ? AND deleted_at IS NULL), 0) AS avail_qty

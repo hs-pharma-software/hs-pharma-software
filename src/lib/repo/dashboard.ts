@@ -2,6 +2,7 @@
 import { useAuthStore } from "../../store/authStore";
 import { sharedCatalogGroupsFor, sharedCatalogWhereClause } from "../catalogAccess";
 import { localDate } from "../localDate";
+import { nextDay } from "../dayBounds";
 import { notServiceSql, splitYearTax, type YearTaxReturn, type YearTaxSale } from "../pra/services";
 import { CARRIED_PRODUCTS } from "../carriedProducts";
 import { cachedForHours } from "../cachedForHours";
@@ -250,7 +251,8 @@ export interface TodaySummary {
  * staff, today's expenses and cash-register payments. */
 export async function getTodaySummary(today: string = localDate()): Promise<TodaySummary> {
   const t = currentTenantId();
-  const day = `substr(date, 1, 10) = ?`;
+  const day = `date >= ? AND date < ?`;
+  const dayArgs = [today, nextDay(today)];
   const one = async (sql: string, params: unknown[]) => Number((await dbSelect<{ n: number | null }>(sql, params))[0]?.n ?? 0) || 0;
   const [salesRows, expenses, register, salePaid, refunds, purchasePaid, purchaseRefunds, received, paidOut] = await Promise.all([
     dbSelect<{ sales: number | null; n: number | null }>(
@@ -258,23 +260,23 @@ export async function getTodaySummary(today: string = localDate()): Promise<Toda
               COALESCE(SUM(CASE WHEN COALESCE(is_return, 0) = 0 THEN 1 ELSE 0 END), 0) AS n
        FROM invoices
        WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_memorized, 0) = 0 AND COALESCE(is_quotation, 0) = 0 AND ${day}`,
-      [t, today]
+      [t, ...dayArgs]
     ),
-    one(`SELECT COALESCE(SUM(amount), 0) AS n FROM expenses WHERE deleted_at IS NULL AND tenant_id = ? AND ${day}`, [t, today]),
+    one(`SELECT COALESCE(SUM(amount), 0) AS n FROM expenses WHERE deleted_at IS NULL AND tenant_id = ? AND ${day}`, [t, ...dayArgs]),
     dbSelect<{ cash_in: number | null; cash_out: number | null }>(
       `SELECT COALESCE(SUM(CASE WHEN transaction_type = 'in' THEN amount ELSE 0 END), 0) AS cash_in,
               COALESCE(SUM(CASE WHEN transaction_type = 'out' THEN amount ELSE 0 END), 0) AS cash_out
        FROM cash_register_entries WHERE deleted_at IS NULL AND tenant_id = ? AND ${day}`,
-      [t, today]
+      [t, ...dayArgs]
     ),
     one(`SELECT COALESCE(SUM(paid), 0) AS n FROM invoices WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 0
-         AND COALESCE(is_memorized, 0) = 0 AND COALESCE(is_quotation, 0) = 0 AND ${day}`, [t, today]),
+         AND COALESCE(is_memorized, 0) = 0 AND COALESCE(is_quotation, 0) = 0 AND ${day}`, [t, ...dayArgs]),
     one(`SELECT COALESCE(SUM(paid), 0) AS n FROM invoices WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 1
-         AND COALESCE(is_quotation, 0) = 0 AND ${day}`, [t, today]),
-    one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM purchases WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 0 AND ${day}`, [t, today]),
-    one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM purchases WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 1 AND ${day}`, [t, today]),
-    one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM ledger_adjustments WHERE deleted_at IS NULL AND tenant_id = ? AND party_type = 'customer' AND ${day}`, [t, today]),
-    one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM ledger_adjustments WHERE deleted_at IS NULL AND tenant_id = ? AND party_type IN ('supplier', 'staff') AND ${day}`, [t, today]),
+         AND COALESCE(is_quotation, 0) = 0 AND ${day}`, [t, ...dayArgs]),
+    one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM purchases WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 0 AND ${day}`, [t, ...dayArgs]),
+    one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM purchases WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 1 AND ${day}`, [t, ...dayArgs]),
+    one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM ledger_adjustments WHERE deleted_at IS NULL AND tenant_id = ? AND party_type = 'customer' AND ${day}`, [t, ...dayArgs]),
+    one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM ledger_adjustments WHERE deleted_at IS NULL AND tenant_id = ? AND party_type IN ('supplier', 'staff') AND ${day}`, [t, ...dayArgs]),
   ]);
   const cashIn = Number(register[0]?.cash_in ?? 0) + salePaid + purchaseRefunds + received;
   const cashOut = Number(register[0]?.cash_out ?? 0) + refunds + purchasePaid + paidOut + expenses;

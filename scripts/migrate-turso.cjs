@@ -410,6 +410,7 @@ const MIGRATIONS = [
   { version: 114, label: 'Shared catalogue: usual prices and weekly price increases', statements: rustSchemaStatementsWithTriggers(114) },
   { version: 115, label: 'Large catalogue: indexes that stop whole-table reads', statements: rustSchemaStatements(115) },
   { version: 116, label: 'Super Admin: billing of tenants (settings, invoices, payments, reminders)', statements: rustSchemaStatements(116) },
+  { version: 117, label: 'Business-first indexes: the day and lists of one business without reading other businesses', statements: rustSchemaStatements(117) },
 
   { version: 22, label: 'products.fbr_qty_factor + reclassify 4 non-medicines', statements: [
     `ALTER TABLE products ADD COLUMN fbr_qty_factor REAL DEFAULT 1`,

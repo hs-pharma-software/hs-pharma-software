@@ -1907,6 +1907,40 @@ fn schema_sql_v113() -> &'static str {
     "#
 }
 
+fn schema_sql_v117() -> &'static str {
+    r#"
+    -- server-only: indexes that start with the business, so the shared database (billed per row
+    -- read) finds a day's invoices, or a business's small lists, without reading other
+    -- businesses' rows. The Windows app's local copy holds one business and needs none of this.
+    -- Invoices were found through is_quotation (0 for nearly every invoice of every business)
+    -- or date alone: both read all businesses' invoices first. They are replaced.
+    CREATE INDEX IF NOT EXISTS idx_invoices_tenant_date ON invoices (tenant_id, date);
+    CREATE INDEX IF NOT EXISTS idx_invoices_tenant_created ON invoices (tenant_id, created_at);
+    DROP INDEX IF EXISTS idx_invoices_quotation;
+    DROP INDEX IF EXISTS idx_invoices_date;
+    CREATE INDEX IF NOT EXISTS idx_purchases_tenant_date ON purchases (tenant_id, date);
+    CREATE INDEX IF NOT EXISTS idx_expenses_tenant_date ON expenses (tenant_id, date);
+    CREATE INDEX IF NOT EXISTS idx_revenues_tenant_date ON revenues (tenant_id, date);
+    CREATE INDEX IF NOT EXISTS idx_cash_register_entries_tenant_date ON cash_register_entries (tenant_id, date);
+    CREATE INDEX IF NOT EXISTS idx_ledger_adjustments_tenant_date ON ledger_adjustments (tenant_id, date);
+    CREATE INDEX IF NOT EXISTS idx_attendance_tenant_date ON attendance (tenant_id, date);
+    CREATE INDEX IF NOT EXISTS idx_delete_history_tenant_date ON delete_history (tenant_id, date);
+    CREATE INDEX IF NOT EXISTS idx_backups_tenant_date ON backups (tenant_id, date);
+    -- Lists of one business that had no index on the business at all.
+    CREATE INDEX IF NOT EXISTS idx_salesmen_tenant ON salesmen (tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_banks_tenant ON banks (tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_expense_categories_tenant ON expense_categories (tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_revenue_categories_tenant ON revenue_categories (tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_tasks_tenant ON tasks (tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_product_suppliers_tenant ON product_suppliers (tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_banquet_dishes_tenant ON banquet_dishes (tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_banquet_packages_tenant ON banquet_packages (tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_hospital_indent_books_tenant ON hospital_indent_books (tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_staff_tenant ON staff (tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_branch_users_tenant ON branch_users (tenant_id);
+    "#
+}
+
 fn schema_sql_v116() -> &'static str {
     r#"
     -- server-only: MAVIN.pk's own billing of its tenants (Super Admin >
@@ -7453,6 +7487,12 @@ fn all_migrations() -> Vec<Migration> {
             version: 116,
             description: "platform_billing",
             sql: schema_sql_v116(),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 117,
+            description: "business_first_indexes",
+            sql: schema_sql_v117(),
             kind: MigrationKind::Up,
         },
     ]

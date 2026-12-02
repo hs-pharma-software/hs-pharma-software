@@ -1,5 +1,6 @@
 import { dbSelect } from "../db";
 import { localDate } from "../localDate";
+import { nextDay } from "../dayBounds";
 import { requireCurrentTenantId } from "./base";
 
 /** Figures for the dashboard charts (wheels, flows, trends). Each reads only
@@ -33,9 +34,9 @@ export async function getSalesTrend(days = 7): Promise<DayValue[]> {
             SUM(CASE WHEN COALESCE(is_return, 0) = 0 THEN COALESCE(total, 0) ELSE -COALESCE(total, 0) END) AS n
      FROM invoices
      WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_memorized, 0) = 0 AND COALESCE(is_quotation, 0) = 0
-       AND substr(date, 1, 10) >= ? AND substr(date, 1, 10) <= ?
+       AND date >= ? AND date < ?
      GROUP BY substr(date, 1, 10)`,
-    [t, dates[0], dates[dates.length - 1]],
+    [t, dates[0], nextDay(dates[dates.length - 1])],
   );
   return fillDays(dates, rows);
 }
@@ -47,8 +48,8 @@ export async function getTodaySalesSplit(today: string = localDate()): Promise<{
     `SELECT COALESCE(SUM(total), 0) AS total, COALESCE(SUM(MIN(COALESCE(paid, 0), COALESCE(total, 0))), 0) AS paid
      FROM invoices
      WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 0 AND COALESCE(is_memorized, 0) = 0
-       AND COALESCE(is_quotation, 0) = 0 AND substr(date, 1, 10) = ?`,
-    [t, today],
+       AND COALESCE(is_quotation, 0) = 0 AND date >= ? AND date < ?`,
+    [t, today, nextDay(today)],
   );
   const total = Number(rows[0]?.total) || 0;
   const collected = Number(rows[0]?.paid) || 0;

@@ -5,10 +5,16 @@ import { serverDb, HttpError, type ClientStatement } from "./db";
 import * as ss from "./subSupers";
 import type { Actor, Sql } from "./subSupers";
 
+/** One wrapper for the database client: what is learned through it (the key index of a table,
+ * src/server/keyIndex.ts) is kept between requests instead of asked again for every one. */
+const wrappers = new WeakMap<object, Sql>();
+
 export function sqlForServer(): Sql {
   const db = serverDb();
+  const kept = wrappers.get(db);
+  if (kept) return kept;
   const plain = (v: unknown) => (typeof v === "bigint" ? Number(v) : v);
-  return {
+  const sql: Sql = {
     async execute(sql, args = []) {
       const r = await db.execute({ sql, args: args as never[] });
       return { rows: r.rows.map((row) => Object.fromEntries(r.columns.map((c, i) => [c, plain(row[i])]))), rowsAffected: r.rowsAffected };
@@ -36,6 +42,8 @@ export function sqlForServer(): Sql {
       }
     },
   };
+  wrappers.set(db, sql);
+  return sql;
 }
 
 type Body = Record<string, unknown> & { action?: unknown };

@@ -5,6 +5,7 @@
  * differs from the one before it for the same product. */
 import { dbSelect } from "../db";
 import { localDate } from "../localDate";
+import { nextDay } from "../dayBounds";
 import { requireCurrentTenantId } from "./base";
 import { getBusinessProfitLoss } from "./reports";
 
@@ -20,9 +21,9 @@ async function dayFigures(date: string): Promise<DayFigures> {
   const [pl, n] = await Promise.all([
     getBusinessProfitLoss(date, date),
     dbSelect<{ n: number }>(
-      `SELECT COUNT(*) AS n FROM invoices WHERE tenant_id = ? AND deleted_at IS NULL AND substr(date, 1, 10) = ?
+      `SELECT COUNT(*) AS n FROM invoices WHERE tenant_id = ? AND deleted_at IS NULL AND date >= ? AND date < ?
          AND COALESCE(is_return, 0) = 0 AND COALESCE(is_memorized, 0) = 0 AND COALESCE(is_quotation, 0) = 0`,
-      [T, date]
+      [T, date, nextDay(date)]
     ),
   ]);
   const metric = (id: string) => Number(pl.find((m) => m.id === id)?.amount ?? 0);
@@ -33,8 +34,9 @@ async function dayFigures(date: string): Promise<DayFigures> {
 export async function pharmacyDaySummary(today = localDate()): Promise<{ today: DayFigures; lastDay: DayFigures | null }> {
   const T = requireCurrentTenantId();
   const last = await dbSelect<{ d: string | null }>(
-    `SELECT MAX(substr(date, 1, 10)) AS d FROM invoices WHERE tenant_id = ? AND deleted_at IS NULL AND substr(date, 1, 10) < ?
-       AND COALESCE(is_return, 0) = 0 AND COALESCE(is_memorized, 0) = 0 AND COALESCE(is_quotation, 0) = 0`,
+    `SELECT substr(date, 1, 10) AS d FROM invoices WHERE tenant_id = ? AND deleted_at IS NULL AND date < ?
+       AND COALESCE(is_return, 0) = 0 AND COALESCE(is_memorized, 0) = 0 AND COALESCE(is_quotation, 0) = 0
+     ORDER BY date DESC LIMIT 1`,
     [T, today]
   );
   const lastDate = last[0]?.d ?? null;
