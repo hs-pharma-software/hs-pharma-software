@@ -10,15 +10,18 @@
  * then copy latest.yml LAST (installed apps update from it), and update these values. */
 export const WINDOWS_RELEASE = {
   appName: "MAVIN for Windows",
-  versionName: "0.4.2",
+  versionName: "0.4.3",
   /** Release date shown on the website. */
-  releaseDate: "2026-12-01",
-  fileName: "MAVIN-Offline-Setup-0.4.2.exe",
-  sizeBytes: 110_635_085,
-  sha256: "8C82C492D1FFEC4D2D95C5EFCDBCC8112DC2E9050E0DF1B9150DD19DDCE044E7",
+  releaseDate: "2026-12-02",
+  fileName: "MAVIN-Offline-Setup-0.4.3.exe",
+  sizeBytes: 110_637_357,
+  sha256: "4C05206D070EFA84B67EA1ADA4D6469B89CD2E0C47288D2E944ED14F93D54F0F",
   needs: "Windows 10 or 11 (64-bit)",
-  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.2.exe",
+  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.3.exe",
   notes: [
+    "More than one login on a computer: switch from your profile (top right) between, for example, a pharmacy and MAVIN.pk's administrator. Each account has its own 4-digit PIN, set in its own Settings (App PIN), and its own data.",
+    "Every account saved on this computer keeps its own copy of its data, also while another account is in use: the copy updates by itself, so switching is quick and needs no new download. An account is kept up to date in the background once it has signed in here.",
+    "Signing in with the password still works for any account; \"Use password instead\" on the switch screen opens the sign-in form.",
     "The product list for offline selling updates by itself every 3 hours, whoever is signed in on the computer.",
     "The status button shows how many products are on this computer and warns when a copy is old. Sync now says whether it finished, or why it failed.",
     "If someone else signs in while a copy is updating, each login's data stays in its own copy.",
