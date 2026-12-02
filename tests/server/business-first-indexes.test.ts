@@ -59,7 +59,7 @@ test("the migration is server-only and starts every index with the business", ()
 test("a day's invoices and an invoice list are found through the business, not by reading every business", () => {
   const d = database();
   d.exec(v117);
-  const plan = (sql: string, ...args: unknown[]) => d.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(args as never[])).map((r) => String(r.detail));
+  const plan = (sql: string, ...args: unknown[]) => d.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(args as never[])).map((r) => String((r as { detail: unknown }).detail));
   const day = plan(`SELECT SUM(total) FROM invoices WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_quotation, 0) = 0 AND date >= ? AND date < ?`, "t", "2026-12-02", nextDay("2026-12-02"));
   assert.ok(day.some((x) => /idx_invoices_tenant_date \(tenant_id=\? AND date>\? AND date<\?\)/.test(x)), day.join(" | "));
   assert.ok(!day.some((x) => /SCAN invoices|idx_invoices_quotation/.test(x)), day.join(" | "));
