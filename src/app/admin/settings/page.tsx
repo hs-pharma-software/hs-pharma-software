@@ -12,6 +12,7 @@ import { InvoicePrint } from "@/components/admin/billing/InvoicePrint";
 import { Loading, card } from "@/components/admin/billing/shared";
 import { billing, errorText } from "@/lib/billingClient";
 import { notify } from "@/lib/notify";
+import { DesktopPinCard } from "@/components/desktop/DesktopPinCard";
 import { INVOICE_TEMPLATES, MESSAGE_KINDS, PLACEHOLDERS, computeTotals, messageFor, parseSettings, type BillingSettings, type PlatformInvoice } from "@/lib/platformBilling";
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date());
@@ -75,7 +76,8 @@ export default function AdminSettingsPage() {
   const h = "text-sm font-semibold text-neutral-900";
 
   return (
-    <form onSubmit={save} className="space-y-4 pb-16">
+    <>
+    <form onSubmit={save} className="space-y-4 pb-4">
       <PageHeader title="Settings" actions={<Button type="submit" variant="primary" loading={busy} disabled={!dirty}><Save size={14} />Save settings</Button>} />
       <FormError message={error} />
 
@@ -155,5 +157,7 @@ export default function AdminSettingsPage() {
         </div>
       )}
     </form>
+    <div className="pb-16"><DesktopPinCard /></div>
+    </>
   );
 }

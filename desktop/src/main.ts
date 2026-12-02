@@ -12,7 +12,7 @@
  * no navigation away from the app, a fixed list of validated calls. */
 import { app, BrowserWindow, dialog, ipcMain, net, powerMonitor, protocol, safeStorage, shell } from "electron";
 import { autoUpdater } from "electron-updater";
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, normalize } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -23,6 +23,7 @@ import { dataLocation } from "./core/dataLocation";
 import { AFTER_SAVE_MS, CATCH_UP_WAIT_MS, REFRESH_AFTER_AWAY_MS, SALES_COPY_TABLES, answerFromCopy, SALES_SYNC_RETRY_MS, catalogueDue, copyBehind, copyFresh, dueWhileInUse, salesSyncDue, pageMayCall, salesCopyNewer, syncInterval, syncNeeded } from "./core/syncPolicy";
 import { AdminCache, adminPrefetch, adminReadKey } from "./core/adminCache";
 import { AdminBilling, isBillingWrite } from "./core/adminBilling";
+import { checkPin, clearPin, cookieHeader, hasPin, jarKey, migrateLegacyPin, readJar, savedAccounts, sessionKey, setPin, takeSetCookies, writeJar, type Secrets } from "./core/accounts";
 import { callAllowed, PROTOCOL_VERSION, type CallModule } from "../../src/offline/protocol";
 
 const API_BASE = (process.env.MAVIN_API_BASE || "https://app.mavin.pk").replace(/\/+$/, "");
@@ -32,16 +33,11 @@ const SYNC_CHECK_EVERY_MS = 60_000;
 /** The connection is watched this often: Windows' own network state, and, only while offline, MAVIN.pk. */
 const PROBE_EVERY_MS = 15_000;
 const MIRROR_EVERY_MS = 15 * 60_000;
-const PIN_HASH_KEY = "app-pin-hash";
-const PIN_USER_KEY = "app-pin-user";
 /** Incremental after the initial copy; full refresh once daily. */
 const MIRROR_TABLES = ["tenants", "branches", "settings", "users", "categories", "sub_categories", "uoms", "products", "price_list", "product_batches", "customers", "salesmen", "suppliers"];
 /** Recent history of this branch (the server's window), only what changed. Documents before their items. */
 const HISTORY_TABLES = ["invoices", "invoice_items", "purchases", "purchase_items", "expenses", "cash_register_entries", "ledger_adjustments"];
 const APP_ORIGIN = "mavin://app";
-const PIN_MAX_ATTEMPTS = 5;
-const PIN_LOCKOUT_MS = 5 * 60_000;
-const PIN_ATTEMPTS_KEY = "app-pin-attempts";
 /** The login last signed in on this computer: signed in again when the app opens (no password). */
 const LAST_USER_KEY = "last-user";
 
@@ -75,7 +71,10 @@ const webRoot = app.isPackaged ? join(process.resourcesPath, "web") : join(__dir
 const publicKeyFile = !app.isPackaged && process.env.MAVIN_PUBLIC_KEY_FILE ? process.env.MAVIN_PUBLIC_KEY_FILE : join(resources, "offline-public.pem");
 
 /** Secrets encrypted by Windows for this user account (safeStorage = DPAPI). */
-const secrets: SecretStore & { del(name: string): void } = {
+const secrets: SecretStore & Secrets = {
+  list(prefix) {
+    try { return readdirSync(join(appData, "secrets")).filter((f) => f.startsWith(prefix) && f.endsWith(".bin")).map((f) => f.slice(0, -4)); } catch { return []; }
+  },
   get(name) {
     const f = join(appData, "secrets", `${name}.bin`);
     if (!existsSync(f) || !safeStorage.isEncryptionAvailable()) return null;
@@ -137,96 +136,54 @@ const transport: Transport = {
 
 // ── The page's own server calls (the web app's /api/...), with the session cookie kept here ──
 
+/** The session cookies of the login in use. Each login's own cookies are also kept on disk (core/accounts.ts),
+ * so its copy can be kept up to date while another login is the one in use. */
 const cookies = new Map<string, string>();
+/** Whose cookies `cookies` are (null while another login is signing in). */
+let activeUserId: string | null = null;
 /** The sign-in kept from the last run. Only once the app is ready: before that Windows
  * encryption does not work and the saved sign-in reads as none (every screen then
  * opened empty after a restart, "Your session has ended"). */
 function loadCookies() {
   try {
-    for (const [k, v] of Object.entries(JSON.parse(secrets.get("web-cookies") || "{}") as Record<string, string>)) cookies.set(k, v);
+    migrateLegacyPin(secrets);
+    const last = secrets.get(LAST_USER_KEY);
+    let jar = last ? readJar(secrets, last) : new Map<string, string>();
+    // Earlier versions kept one set of cookies, for the login last signed in.
+    if (!jar.size) { try { jar = new Map(Object.entries(JSON.parse(secrets.get("web-cookies") || "{}") as Record<string, string>)); } catch { /* unreadable */ } }
+    for (const [k, v] of jar) cookies.set(k, v);
+    activeUserId = last ?? null;
+    if (last && jar.size) writeJar(secrets, last, cookies);
   } catch { /* unreadable: the next sign-in saves it again */ }
 }
 
-function pinHash(pin: string): string {
-  const salt = randomBytes(16);
-  const hash = scryptSync(pin, salt, 32, { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
-  return `scrypt$${salt.toString("base64")}$${hash.toString("base64")}`;
+const lastUser = () => secrets.get(LAST_USER_KEY);
+/** The login that opens next has a PIN (or none is open and some login has one): the PIN screen comes first. */
+function lockNeeded(): boolean {
+  const last = lastUser();
+  return last ? hasPin(secrets, last) : savedAccounts(secrets).some((a) => a.hasPin);
 }
 
-function pinAttempts(): { failures: number; lockedUntil: number } {
-  try {
-    const state = JSON.parse(secrets.get(PIN_ATTEMPTS_KEY) ?? "null") as { failures?: unknown; lockedUntil?: unknown } | null;
-    return {
-      failures: Number.isInteger(state?.failures) && Number(state?.failures) >= 0 ? Number(state?.failures) : 0,
-      lockedUntil: Number.isFinite(state?.lockedUntil) && Number(state?.lockedUntil) > 0 ? Number(state?.lockedUntil) : 0,
-    };
-  } catch {
-    return { failures: 0, lockedUntil: 0 };
-  }
-}
-
-function assertPinAttemptAllowed() {
-  const { lockedUntil } = pinAttempts();
-  if (lockedUntil > Date.now()) {
-    const minutes = Math.ceil((lockedUntil - Date.now()) / 60_000);
-    throw new Error(`Too many incorrect PIN attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`);
-  }
-  if (lockedUntil) secrets.del(PIN_ATTEMPTS_KEY);
-}
-
-function rejectPinAttempt(): never {
-  const failures = pinAttempts().failures + 1;
-  const lockedUntil = failures >= PIN_MAX_ATTEMPTS ? Date.now() + PIN_LOCKOUT_MS : 0;
-  secrets.set(PIN_ATTEMPTS_KEY, JSON.stringify({ failures, lockedUntil }));
-  if (lockedUntil) throw new Error("Too many incorrect PIN attempts. Try again in 5 minutes.");
-  throw new Error("Incorrect PIN.");
-}
-
-function hasSavedPin(): boolean {
-  return !!(secrets.get(PIN_HASH_KEY) && secrets.get(PIN_USER_KEY));
-}
-
-function setSavedPin(userId: string, pin: string) {
-  if (!/^\d{4}$/.test(pin)) throw new Error("Enter a 4-digit PIN.");
-  pinUnlocked = true;
-  secrets.set(PIN_USER_KEY, userId);
-  secrets.set(PIN_HASH_KEY, pinHash(pin));
-  secrets.del(PIN_ATTEMPTS_KEY);
-}
-
-function verifySavedPin(pin: string): string | null {
-  const userId = secrets.get(PIN_USER_KEY);
-  const stored = secrets.get(PIN_HASH_KEY);
-  if (!userId || !stored) return null;
-  const [, salt, hash] = stored.split("$");
-  if (!salt || !hash) return null;
-  const want = Buffer.from(hash, "base64");
-  const got = scryptSync(pin, Buffer.from(salt, "base64"), 32, { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
-  if (!timingSafeEqual(want, got)) return null;
-  return userId;
-}
-
-function clearSavedPin() {
-  secrets.del(PIN_USER_KEY);
-  secrets.del(PIN_HASH_KEY);
-  secrets.del(PIN_ATTEMPTS_KEY);
-}
-
-function keepCookies(res: Response) {
+function keepCookies(res: Response, jar: Map<string, string> = cookies, owner: string | null = activeUserId) {
   const list = (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
-  if (!list.length) return;
-  for (const c of list) {
-    const [pair, ...attrs] = c.split(";");
-    const i = pair.indexOf("=");
-    const name = pair.slice(0, i).trim();
-    const value = pair.slice(i + 1).trim();
-    const gone = !value || attrs.some((a) => /^\s*max-age\s*=\s*0\s*$/i.test(a) || (/^\s*expires=/i.test(a) && Date.parse(a.split("=")[1]) < Date.now()));
-    if (gone) cookies.delete(name); else cookies.set(name, value);
-  }
-  try { secrets.set("web-cookies", JSON.stringify(Object.fromEntries(cookies))); } catch { /* storage unavailable: kept for this run */ }
+  if (!list.length || !takeSetCookies(jar, list)) return;
+  if (owner) { try { writeJar(secrets, owner, jar); } catch { /* storage unavailable: kept for this run */ } }
 }
 
 async function pageRequest(a: unknown) {
+  const path = typeof (a as { path?: unknown })?.path === "string" ? (a as { path: string }).path : "";
+  // Switching with a password: the login in use stays saved; only the new one signs in.
+  if (passwordLoginRequired && path.startsWith("/api/auth/logout")) return { status: 200, body: "{}" };
+  if (!path.startsWith("/api/auth/login")) return pageRequestInner(a);
+  // A sign-in sets the new login's cookies: they are not written under the one in use.
+  const before = activeUserId;
+  activeUserId = null;
+  const res = await pageRequestInner(a);
+  if (res.status !== 200) activeUserId = before;
+  return res;
+}
+
+async function pageRequestInner(a: unknown) {
   const o = a as { path?: unknown; method?: unknown; body?: unknown; headers?: unknown };
   const path = typeof o?.path === "string" ? o.path : "";
   if (!pageMayCall(path)) throw new Error("Not allowed.");
@@ -413,10 +370,10 @@ function markSaved() {
 }
 const savedNotYetCopied = (m: Mirror) => (lastWriteAt > 0 && lastWriteAt >= caughtUpFrom) || m.meta("saved_not_copied") === "1";
 
-async function asLogin<T>(path: string, body: unknown, extraHeaders: Record<string, string> = {}, branch: string = pageBranch): Promise<T> {
+async function asLogin<T>(path: string, body: unknown, extraHeaders: Record<string, string> = {}, branch: string = pageBranch, who: { jar: Map<string, string>; owner: string | null } = { jar: cookies, owner: activeUserId }): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json", ...extraHeaders };
   if (branch) headers["X-Branch"] = branch;
-  if (cookies.size) headers.Cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+  if (who.jar.size) headers.Cookie = cookieHeader(who.jar);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 60_000);
   // A kept-alive connection the server had closed: asking again is harmless for the copy's questions.
@@ -424,7 +381,7 @@ async function asLogin<T>(path: string, body: unknown, extraHeaders: Record<stri
   const send = () => fetch(`${API_BASE}${path}`, { method: body === undefined ? "GET" : "POST", headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctrl.signal });
   try {
     const res = await send().catch((e) => { if (repeatable && droppedConnection(e)) return send(); throw e; });
-    keepCookies(res);
+    keepCookies(res, who.jar, who.owner);
     const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
     if (!res.ok || data === null) throw new Error(data?.error ?? `MAVIN.pk answered ${res.status}`);
     return data;
@@ -466,7 +423,7 @@ const adminCopyFile = (userId: string) => join(dataRoot, "data", "_platform", "u
 
 /** The platform owner last signed in here and still is (their PIN entered, if one is set), or null. */
 function signedInOwner(): string | null {
-  if (passwordLoginRequired || (hasSavedPin() && !pinUnlocked)) return null;
+  if (passwordLoginRequired || (lockNeeded() && !pinUnlocked)) return null;
   const userId = secrets.get(LAST_USER_KEY);
   const saved = userId ? secrets.get(sessionKey(userId)) : null;
   if (!userId || !saved) return null;
@@ -504,7 +461,7 @@ function refreshReplica(force = false): Promise<void> {
   if (replicaBusy) { replicaAgain = true; return replicaBusy; }
   {
     replicaBusy = (async () => {
-      if (quitting || online === false || Date.now() < replicaRetryAt) return;
+      if (quitting || online === false || accountLock || Date.now() < replicaRetryAt) return;
       const startedAt = Date.now();
       lastCopyRun = startedAt;
       const asked = wantCatalogue;
@@ -563,6 +520,96 @@ function refreshReplica(force = false): Promise<void> {
     });
   }
   return replicaBusy;
+}
+
+/** A login is being switched: nothing is written to any copy meanwhile. */
+let accountLock = false;
+let othersCancel = false;
+let othersBusy: Promise<void> | null = null;
+const othersRetry = new Map<string, { failures: number; until: number }>();
+const OTHERS_EVERY_MS = 30 * 60_000;
+
+/** Another login's copy, brought up to date with its own session (not the one in use). A first copy is made the same way. */
+async function refreshOther(userId: string) {
+  const jar = readJar(secrets, userId);
+  // Signed out of: nothing to ask with.
+  if (!jar.size) return;
+  const who = { jar, owner: userId };
+  const me = await asLogin<{ userId: string; role: string; tenantId: string | null; platformRole: string | null }>("/api/auth/me/", undefined, {}, "", who);
+  if (me.userId !== userId) return;
+  const admin = me.role === "super_admin" && !me.platformRole;
+  if (!admin && (!me.tenantId || me.role === "super_admin" || me.platformRole)) return;
+  const schemaFile = join(resources, "schema.sql");
+  if (!existsSync(schemaFile)) return;
+  const m = new Mirror(admin ? adminCopyFile(userId) : copyFile(me.tenantId!, "", userId), readFileSync(schemaFile, "utf8"));
+  try {
+    const call = <T,>(body: Record<string, unknown>) => asLogin<{ result: T; userId?: string }>("/api/replica/", body, {}, "", who).then((x) => {
+      // The login became the one in use (or another signed in): its own refresh takes over.
+      if (othersCancel || accountLock || quitting || activeUserId === userId || replica?.userId === userId || (x.userId && x.userId !== userId)) throw new Error("Another login was opened.");
+      return x.result;
+    });
+    await fillCopy(m, call);
+    const changed = await followCopy(m, call, { shared: admin || catalogueDue(m.meta("replica_shared_at"), Date.now()) });
+    if (changed > 1000) logCopy(`copy updated (${admin ? "Super Admin" : "business"}, not in use): ${changed} changes`);
+  } finally {
+    try { m.close(); } catch { /* closed */ }
+  }
+}
+
+/** Every other login saved here, one after the other: the copies of both are on this computer and current when the login is switched. */
+function refreshOthers(): Promise<void> | void {
+  if (othersBusy || quitting || online === false || accountLock) return;
+  othersBusy = (async () => {
+    for (const a of savedAccounts(secrets)) {
+      if (quitting || othersCancel || accountLock) break;
+      // The login in use has its own refresh; one still being copied is not slowed down (asked again a minute later).
+      if (a.id === activeUserId || a.id === replica?.userId) continue;
+      if (replicaBusy) { setTimeout(() => void refreshOthers(), 60_000); break; }
+      if (Date.now() < (othersRetry.get(a.id)?.until ?? 0)) continue;
+      try {
+        await refreshOther(a.id);
+        othersRetry.delete(a.id);
+      } catch (e) {
+        if (/^Another login was opened/.test(errorText(e))) continue;
+        const failures = (othersRetry.get(a.id)?.failures ?? 0) + 1;
+        othersRetry.set(a.id, { failures, until: Date.now() + Math.min(6 * 3_600_000, OTHERS_EVERY_MS * 2 ** Math.min(failures, 4)) });
+        logCopy(`copy of ${a.username || a.id} (not in use): ${errorText(e)}`);
+      }
+    }
+  })().finally(() => { othersBusy = null; });
+  return othersBusy;
+}
+
+/** The login in use changes: its copy opens, the previous one's closes, and each login's data stays in its own copy. */
+async function activateAccount(userId: string) {
+  accountLock = true;
+  othersCancel = true;
+  try {
+    const old = replica;
+    replica = null;
+    caughtUpFrom = 0;
+    if (replicaBusy) await replicaBusy.catch(() => undefined);
+    if (othersBusy) await othersBusy.catch(() => undefined);
+    try { old?.m.close(); } catch { /* closed */ }
+    if (device?.user && device.user.id !== userId) device.signOut();
+    cookies.clear();
+    for (const [k, v] of readJar(secrets, userId)) cookies.set(k, v);
+    console.log(`[switch] ${userId}: ${cookies.size} saved cookie(s)${cookies.size ? "" : " - none, the password is needed"}`);
+    activeUserId = userId;
+    pageBranch = "";
+    prefetchedAt = 0;
+    replicaNote = null;
+    replicaError = null;
+    secrets.set(LAST_USER_KEY, userId);
+    resumeDeviceUser();
+  } finally {
+    othersCancel = false;
+    accountLock = false;
+  }
+  void refreshReplica(true);
+  // The login that was in use is now one of the others.
+  setTimeout(() => void refreshOthers(), 30_000);
+  pushStatus();
 }
 
 const adminCache = (userId: string) => new AdminCache(join(appData, "admin-cache", safeName(userId)), {
@@ -804,6 +851,16 @@ function pushStatus() { if (win && !win.isDestroyed()) win.webContents.send("mav
 // ── PIN lock screen ───────────────────────────────────────────────────────
 
 let lockWin: BrowserWindow | null = null;
+/** The PIN screen was opened from the app to switch login (the app's window is hidden meanwhile). */
+let switching = false;
+
+/** Switching was given up: the login in use is back. */
+function endSwitch() {
+  if (!switching) return;
+  switching = false;
+  pinUnlocked = true;
+  if (win && !win.isDestroyed()) { win.show(); win.focus(); }
+}
 
 function createPinWindow() {
   if (lockWin && !lockWin.isDestroyed()) {
@@ -813,7 +870,7 @@ function createPinWindow() {
   }
   lockWin = new BrowserWindow({
     width: 440,
-    height: 560,
+    height: 600,
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -825,26 +882,34 @@ function createPinWindow() {
     webPreferences: { preload: join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false },
   });
   lockWin.removeMenu();
-  lockWin.on("closed", () => { lockWin = null; });
+  lockWin.on("closed", () => { lockWin = null; endSwitch(); });
   lockWin.once("ready-to-show", () => { lockWin?.show(); lockWin?.focus(); });
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; font-family: Arial, sans-serif; background: radial-gradient(circle at top, #1f2937, #0f172a 55%, #020817); color: #e5e7eb; }
     body { display: flex; align-items: center; justify-content: center; }
-    .panel { width: 360px; padding: 28px 24px 22px; border-radius: 18px; background: rgba(15,23,42,0.82); border: 1px solid rgba(148,163,184,0.25); box-shadow: 0 18px 42px rgba(15,23,42,0.55); }
-    h1 { margin: 0 0 18px; font-size: 18px; letter-spacing: 0.02em; text-align: center; }
-    .subtitle { margin: 0 0 18px; color: #cbd5e1; text-align: center; font-size: 13px; }
+    .panel { width: 380px; padding: 28px 24px 22px; border-radius: 18px; background: rgba(15,23,42,0.82); border: 1px solid rgba(148,163,184,0.25); box-shadow: 0 18px 42px rgba(15,23,42,0.55); }
+    h1 { margin: 0 0 14px; font-size: 18px; letter-spacing: 0.02em; text-align: center; }
+    .subtitle { margin: 0 0 6px; color: #cbd5e1; text-align: center; font-size: 13px; }
+    .who { margin: 0 0 4px; text-align: center; font-size: 15px; font-weight: 700; color: #f8fafc; min-height: 20px; }
+    .accounts { display: none; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 12px 0 4px; }
     .pin-wrap { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 18px 0 16px; }
     input { width: 100%; height: 54px; border-radius: 12px; border: 1px solid rgba(148,163,184,0.4); background: rgba(15,23,42,0.7); color: white; text-align: center; font-size: 26px; font-weight: 700; outline: none; }
     input:focus { border-color: #60a5fa; box-shadow: 0 0 0 2px rgba(96,165,250,0.3); }
     .error { min-height: 20px; margin: 0 0 14px; color: #fca5a5; font-size: 12px; text-align: center; }
     button { width: 100%; border: none; border-radius: 10px; background: linear-gradient(135deg, #2563eb, #38bdf8); color: white; font-weight: 700; padding: 12px 14px; cursor: pointer; }
     button.secondary { margin-top: 10px; background: rgba(148,163,184,0.12); border: 1px solid rgba(148,163,184,0.25); }
-  </style></head><body><div class="panel"><h1>MAVIN Offline</h1><p class="subtitle">Enter your 4-digit PIN to unlock</p><form id="pin-form"><div class="pin-wrap"><input type="password" inputmode="numeric" maxlength="1" aria-label="Digit 1"><input type="password" inputmode="numeric" maxlength="1" aria-label="Digit 2"><input type="password" inputmode="numeric" maxlength="1" aria-label="Digit 3"><input type="password" inputmode="numeric" maxlength="1" aria-label="Digit 4"></div><div id="error" class="error"></div><button type="submit">Unlock</button><button type="button" class="secondary" id="password-mode">Use password instead</button></form></div><script>
-    const inputs = [...document.querySelectorAll('input')];
+    button.acct { width: auto; padding: 8px 14px; font-size: 13px; background: rgba(148,163,184,0.12); border: 1px solid rgba(148,163,184,0.3); }
+    button.acct.on { background: linear-gradient(135deg, #2563eb, #38bdf8); border-color: transparent; }
+    #cancel { display: none; }
+  </style></head><body><div class="panel"><h1>MAVIN Offline</h1><p class="subtitle">Choose your account and enter its 4-digit PIN</p><div id="accounts" class="accounts"></div><p id="who" class="who"></p><form id="pin-form"><div class="pin-wrap"><input type="password" inputmode="numeric" maxlength="1" aria-label="Digit 1"><input type="password" inputmode="numeric" maxlength="1" aria-label="Digit 2"><input type="password" inputmode="numeric" maxlength="1" aria-label="Digit 3"><input type="password" inputmode="numeric" maxlength="1" aria-label="Digit 4"></div><div id="error" class="error"></div><button type="submit">Unlock</button><button type="button" class="secondary" id="password-mode">Use password instead</button><button type="button" class="secondary" id="cancel">Cancel</button></form></div><script>
+    const inputs = [...document.querySelectorAll('.pin-wrap input')];
     const error = document.getElementById('error');
     const form = document.getElementById('pin-form');
+    const list = document.getElementById('accounts');
+    const who = document.getElementById('who');
+    let selected = null;
     const collect = () => inputs.map((i) => i.value).join('');
     const focusNext = (target) => { const idx = inputs.indexOf(target); if (idx < inputs.length - 1) inputs[idx + 1].focus(); }
     inputs.forEach((input, idx) => {
@@ -859,27 +924,56 @@ function createPinWindow() {
         last.focus();
       });
     });
+    function choose(a) {
+      selected = a.id;
+      who.textContent = a.name + ' (' + a.role + (a.business ? ', ' + a.business : '') + ')';
+      for (const b of list.children) b.classList.toggle('on', b.dataset.id === a.id);
+      inputs.forEach((i) => { i.value = ''; });
+      error.textContent = '';
+      inputs[0].focus();
+    }
+    window.mavinDesktop.lockAccounts().then((r) => {
+      const v = r && r.ok ? r.value : { accounts: [], selected: null, switching: false };
+      v.accounts.forEach((a) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'acct'; b.dataset.id = a.id; b.textContent = a.name;
+        b.addEventListener('click', () => choose(a));
+        list.appendChild(b);
+      });
+      list.style.display = v.accounts.length > 1 ? 'flex' : 'none';
+      if (v.switching) document.getElementById('cancel').style.display = 'block';
+      const first = v.accounts.find((a) => a.id === v.selected) || v.accounts[0];
+      if (first) choose(first); else who.textContent = 'No account has a PIN on this computer.';
+    });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const pin = collect();
+      if (!selected) { error.textContent = 'Choose an account.'; return; }
       if (!/^[0-9]{4}$/.test(pin)) { error.textContent = 'Enter all 4 digits.'; return; }
       try {
-        const result = await window.mavinDesktop.unlockPin(pin);
+        const result = await window.mavinDesktop.unlockAccount({ userId: selected, pin: pin });
         if (!result || !result.ok) throw new Error(result?.error || 'Incorrect PIN.');
-      } catch (err) { error.textContent = err && err.message ? String(err.message) : 'Incorrect PIN.'; }
+      } catch (err) { error.textContent = err && err.message ? String(err.message) : 'Incorrect PIN.'; inputs.forEach((i) => { i.value = ''; }); inputs[0].focus(); }
     });
     document.getElementById('password-mode').addEventListener('click', async () => {
       try { await window.mavinDesktop.usePasswordInstead(); } catch { /* no-op */ }
     });
-    inputs[0].focus();
+    document.getElementById('cancel').addEventListener('click', async () => {
+      try { await window.mavinDesktop.cancelSwitch(); } catch { /* no-op */ }
+    });
   </script></body></html>`;
   lockWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+}
+
+/** The page forgets which login it shows (every login stays saved here); it then asks this app for the session of the login in use. */
+async function forgetPageLogin(w: BrowserWindow) {
+  await w.webContents.executeJavaScript(`try { localStorage.removeItem("pharmacy-auth-session"); localStorage.removeItem("hs-desktop-session"); sessionStorage.clear(); } catch {}`).catch(() => undefined);
 }
 
 function showWindow() {
   if (quitting) return;
   // Locked: opening the app again shows the PIN screen, never the business behind it.
-  if (hasSavedPin() && !pinUnlocked && !passwordLoginRequired) { createPinWindow(); return; }
+  if (lockNeeded() && !pinUnlocked && !passwordLoginRequired) { createPinWindow(); return; }
   if (!win || win.isDestroyed()) { createWindow(); return; }
   if (win.isMinimized()) win.restore();
   win.show();
@@ -978,8 +1072,6 @@ function originalInvoice(id: string): OriginalInvoice | null {
   };
 }
 
-/** Sessions of logins that signed in online here (so they can sign in offline). */
-const sessionKey = (userId: string) => `session-${userId.replace(/[^\w-]/g, "_")}`;
 
 type Handler = (arg: unknown) => unknown;
 const handlers: Record<string, Handler> = {
@@ -994,10 +1086,14 @@ const handlers: Record<string, Handler> = {
     if (!userId) throw new Error("No session.");
     secrets.set(sessionKey(userId), JSON.stringify({ username: username.trim().toLowerCase(), session: o.session }));
     secrets.set(LAST_USER_KEY, userId);
+    // The cookies of this sign-in belong to this login: kept under its name, so its copy can follow while another is in use.
+    activeUserId = userId;
+    try { writeJar(secrets, userId, cookies); } catch { /* kept for this run */ }
+    setTimeout(() => void refreshOthers(), 20_000);
     passwordLoginRequired = false;
     // The password was just accepted: that unlocks, as the PIN does.
     pinUnlocked = true;
-    if (typeof o?.pin === "string" && /^\d{4}$/.test(o.pin.trim())) setSavedPin(userId, o.pin.trim());
+    if (typeof o?.pin === "string" && /^\d{4}$/.test(o.pin.trim())) setPin(secrets, userId, o.pin.trim());
     // This login's copy is brought up to date at once, the shared catalogue included.
     prefetchedAt = 0;
     void refreshReplica(true);
@@ -1007,35 +1103,68 @@ const handlers: Record<string, Handler> = {
     }
     return { provisioned: device.provisioned };
   },
-  hasSavedPin: () => hasSavedPin(),
+  /** Whether the login in use has its own PIN. */
+  hasSavedPin: () => hasPin(secrets, activeUserId ?? lastUser()),
   setPin: (a) => {
     const o = a as { userId?: unknown; pin?: unknown } | string | null | undefined;
     const pin = typeof o === "string" ? o : String((o as { pin?: unknown } | null)?.pin ?? "").trim();
-    const userId = typeof o === "string" ? (device?.user?.id ?? secrets.get(PIN_USER_KEY) ?? "") : String((o as { userId?: unknown } | null)?.userId ?? device?.user?.id ?? secrets.get(PIN_USER_KEY) ?? "");
-    if (!userId) throw new Error("No signed-in user to save the PIN for.");
-    setSavedPin(userId, pin);
+    const userId = activeUserId ?? lastUser() ?? device?.user?.id ?? "";
+    const asked = typeof o === "object" && o && typeof o.userId === "string" ? o.userId : userId;
+    if (asked !== userId) throw new Error("A PIN is set only for the login in use.");
+    setPin(secrets, userId, pin);
+    pinUnlocked = true;
     return { ok: true };
   },
-  unlockPin: async (a) => {
-    const pin = String(a ?? "").trim();
-    assertPinAttemptAllowed();
-    if (!/^\d{4}$/.test(pin)) rejectPinAttempt();
-    const userId = verifySavedPin(pin);
-    if (!userId) rejectPinAttempt();
-    secrets.del(PIN_ATTEMPTS_KEY);
+  clearPin: () => {
+    const userId = activeUserId ?? lastUser();
+    if (userId) clearPin(secrets, userId);
+    return { ok: true };
+  },
+  /** The PIN screen: the logins that have a PIN on this computer. */
+  lockAccounts: () => ({
+    accounts: savedAccounts(secrets).filter((a) => a.hasPin).map((a) => ({ id: a.id, name: a.name, role: a.role, business: a.business })),
+    selected: lastUser(),
+    switching,
+  }),
+  /** The PIN screen: a login's own PIN opens that login (also in place of the one in use). */
+  unlockAccount: async (a) => {
+    const o = a as { userId?: unknown; pin?: unknown };
+    const userId = str(o?.userId, 80, "account");
+    if (!savedAccounts(secrets).some((x) => x.id === userId)) throw new Error("This account is not saved on this computer.");
+    checkPin(secrets, userId, String(o?.pin ?? "").trim());
+    const wasSwitching = switching;
+    switching = false;
+    const changed = userId !== activeUserId;
+    if (changed) await activateAccount(userId);
+    else { secrets.set(LAST_USER_KEY, userId); resumeDeviceUser(); }
     pinUnlocked = true;
     passwordLoginRequired = false;
-    // The PIN's login opens signed in (also offline). The main window first: closing the only window quits the app.
-    secrets.set(LAST_USER_KEY, userId);
-    resumeDeviceUser();
+    // The main window first: closing the only window quits the app.
     if (!win || win.isDestroyed()) createWindow();
+    else if (changed || wasSwitching) { await forgetPageLogin(win); if (!win.isDestroyed()) { void win.loadURL(`${APP_ORIGIN}/dashboard/`); win.show(); win.focus(); } }
     showWindow();
     if (lockWin && !lockWin.isDestroyed()) lockWin.close();
     return { ok: true, userId };
   },
+  /** From the app: the window is hidden and the PIN screen offers every login saved here. */
+  switchAccount: () => {
+    switching = true;
+    pinUnlocked = false;
+    win?.hide();
+    createPinWindow();
+    return true;
+  },
+  cancelSwitch: () => {
+    endSwitch();
+    if (lockWin && !lockWin.isDestroyed()) lockWin.close();
+    return { ok: true };
+  },
   usePasswordInstead: () => {
+    const wasSwitching = switching;
+    switching = false;
     passwordLoginRequired = true;
     if (!win || win.isDestroyed()) createWindow();
+    else if (wasSwitching) { const w = win; void forgetPageLogin(w).finally(() => { if (!w.isDestroyed()) void w.loadURL(`${APP_ORIGIN}/dashboard/`); }); }
     showWindow();
     if (lockWin && !lockWin.isDestroyed()) lockWin.close();
     return { ok: true };
@@ -1043,7 +1172,7 @@ const handlers: Record<string, Handler> = {
   /** The page has no signed-in user: the session of the login last signed in here (no
    * password asked), unless a PIN is set and not entered yet, or a password was asked for. */
   resumeSession: (a) => {
-    if (passwordLoginRequired || (hasSavedPin() && !pinUnlocked)) return null;
+    if (passwordLoginRequired || (lockNeeded() && !pinUnlocked)) return null;
     // `a`: the user the page is already signed in as (a login from before 0.3.8 was not remembered here).
     const userId = secrets.get(LAST_USER_KEY) || (typeof a === "string" ? a : "");
     const saved = userId ? secrets.get(sessionKey(userId)) : null;
@@ -1052,16 +1181,19 @@ const handlers: Record<string, Handler> = {
     resumeDeviceUser();
     try { return (JSON.parse(saved) as { session: unknown }).session ?? null; } catch { return null; }
   },
-  /** Signed out on purpose: the next opening asks for the password again. */
+  /** Signed out on purpose: the next opening asks for the password again, and this login's saved cookies go. */
   signOut: () => {
+    // Switching with a password: the login in use stays saved.
+    if (passwordLoginRequired) return { ok: true };
     secrets.del(LAST_USER_KEY);
+    if (activeUserId) secrets.del(jarKey(activeUserId));
+    cookies.clear();
+    activeUserId = null;
     device?.signOut();
     return { ok: true };
   },
-  clearPin: () => {
-    clearSavedPin();
-    return { ok: true };
-  },
+  /** Every login saved on this computer, and which one is in use. */
+  accounts: () => savedAccounts(secrets).map((a) => ({ ...a, active: a.id === activeUserId })),
   /** Sign in without internet: the device checks the password against its saved check, within its offline allowance. */
   offlineSignIn: async (a) => {
     const o = a as Record<string, unknown>;
@@ -1069,8 +1201,9 @@ const handlers: Record<string, Handler> = {
     const user = await device.signIn(str(o?.username, 80, "username"), str(o?.password, 200, "password"));
     const saved = secrets.get(sessionKey(user.id));
     if (!saved) throw new Error("Sign in once while online on this computer, then you can sign in offline.");
-    secrets.set(LAST_USER_KEY, user.id);
     passwordLoginRequired = false;
+    if (user.id !== activeUserId) await activateAccount(user.id);
+    secrets.set(LAST_USER_KEY, user.id);
     return (JSON.parse(saved) as { session: unknown }).session;
   },
   provision: async (a) => {
@@ -1178,7 +1311,7 @@ const handlers: Record<string, Handler> = {
 };
 
 /** The PIN window (a data: page, not the app) may make only these calls. */
-const LOCK_CALLS = new Set(["unlockPin", "usePasswordInstead"]);
+const LOCK_CALLS = new Set(["lockAccounts", "unlockAccount", "cancelSwitch", "usePasswordInstead"]);
 
 for (const [name, fn] of Object.entries(handlers)) {
   ipcMain.handle(`mavin:${name}`, async (e, arg) => {
@@ -1294,7 +1427,7 @@ if (primary) {
     loadCookies();
     device = new OfflineDevice({ dataRoot, publicKeyPem: readFileSync(publicKeyFile, "utf8"), appVersion: app.getVersion(), transport, secrets });
     openMirror();
-    if (hasSavedPin()) {
+    if (lockNeeded()) {
       createPinWindow();
     } else {
       resumeDeviceUser();
@@ -1306,7 +1439,9 @@ if (primary) {
       else if (online !== true) void probe();
     };
     readSyncInterval();
-    timers = [setInterval(syncIfNeeded, SYNC_CHECK_EVERY_MS), setInterval(watchConnection, PROBE_EVERY_MS), setInterval(pushStatus, PROBE_EVERY_MS), setInterval(refreshWhileInUse, 15_000)];
+    timers = [setInterval(syncIfNeeded, SYNC_CHECK_EVERY_MS), setInterval(watchConnection, PROBE_EVERY_MS), setInterval(pushStatus, PROBE_EVERY_MS), setInterval(refreshWhileInUse, 15_000), setInterval(() => void refreshOthers(), OTHERS_EVERY_MS)];
+    // The other saved logins' copies, a little after the one in use has started.
+    setTimeout(() => void refreshOthers(), 90_000);
     // Once at the start: what is waiting is sent and what changed meanwhile is fetched.
     void probe().then(() => syncAll(false));
     startUpdates();

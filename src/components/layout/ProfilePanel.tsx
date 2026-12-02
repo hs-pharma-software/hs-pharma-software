@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ClipboardCheck, LogOut, Pencil } from "lucide-react";
+import { ArrowLeftRight, ClipboardCheck, KeyRound, LogOut, Pencil } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { tenantsRepo } from "@/lib/repo/tenants";
 import { businessType } from "@/config/businessTypes";
 import { updateOwnDisplayName } from "@/lib/auth";
 import { isTauri } from "@/lib/platform";
+import { desktopBridge, desktopCall, isDesktopApp } from "@/lib/desktopBridge";
 import { SERVER_DB } from "@/lib/serverMode";
 import { RecoveryContact } from "@/components/auth/RecoveryContact";
 import type { Tenant } from "@/lib/types2";
@@ -131,6 +132,18 @@ export function ProfilePanel({ onClose, onLogout }: { onClose: () => void; onLog
           className="mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left font-medium text-neutral-700 hover:bg-neutral-50">
           <ClipboardCheck size={14} /> My appraisals
         </Link>
+      )}
+      {isDesktopApp() && desktopBridge()?.switchAccount && (
+        <>
+          <button type="button" onClick={() => { void desktopCall((b) => b.switchAccount!()).catch(() => undefined); }}
+            className="mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left font-medium text-neutral-700 hover:bg-neutral-50">
+            <ArrowLeftRight size={14} /> Switch account
+          </button>
+          <Link href={user?.role === "super_admin" && !user.platformRole ? "/admin/settings/" : "/settings/offline-desktop/"} onClick={onClose}
+            className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left font-medium text-neutral-700 hover:bg-neutral-50">
+            <KeyRound size={14} /> App PIN
+          </Link>
+        </>
       )}
       <button type="button" onClick={onLogout}
         className="mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left font-medium text-rose-600 hover:bg-rose-50">

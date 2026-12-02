@@ -85,6 +85,12 @@ interface Bridge {
   resumeSession?(userId?: string): Promise<Res<unknown>>;
   /** Signed out on purpose: the next opening asks for the password (desktop 0.3.8+). */
   signOut?(): Promise<Res<{ ok: boolean }>>;
+  /** Whether the login in use has its own PIN (desktop 0.4.3+: one PIN per login). */
+  hasSavedPin?(): Promise<Res<boolean>>;
+  setPin?(a: { userId: string; pin: string }): Promise<Res<{ ok: boolean }>>;
+  clearPin?(): Promise<Res<{ ok: boolean }>>;
+  /** Opens the screen to switch to another login saved on this computer (desktop 0.4.3+). */
+  switchAccount?(): Promise<Res<boolean>>;
   onStatus(cb: (s: DesktopStatus) => void): () => void;
 }
 
