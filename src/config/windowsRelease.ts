@@ -10,15 +10,18 @@
  * then copy latest.yml LAST (installed apps update from it), and update these values. */
 export const WINDOWS_RELEASE = {
   appName: "MAVIN for Windows",
-  versionName: "0.4.3",
+  versionName: "0.4.4",
   /** Release date shown on the website. */
-  releaseDate: "2026-12-02",
-  fileName: "MAVIN-Offline-Setup-0.4.3.exe",
-  sizeBytes: 110_637_357,
-  sha256: "4C05206D070EFA84B67EA1ADA4D6469B89CD2E0C47288D2E944ED14F93D54F0F",
+  releaseDate: "2026-12-03",
+  fileName: "MAVIN-Offline-Setup-0.4.4.exe",
+  sizeBytes: 110_662_101,
+  sha256: "4FD8E8F230C796FD7F06B50E5A1F5FDE9F0392ADC483A4386458041D7A81E974",
   needs: "Windows 10 or 11 (64-bit)",
-  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.3.exe",
+  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.4.exe",
   notes: [
+    "Pre-installed suppliers: when MAVIN.pk gives a pharmacy, medical store or hospital pharmacy a district, the licensed distributors of that district appear in its supplier list, also on this computer, by themselves.",
+    "A supplier you add here goes to MAVIN.pk when the connection is there, and is offered to other pharmacies of your district after approval. Your balances and purchases are never shared.",
+    "The supplier list shows each distributor's town and licence number and can be searched by them.",
     "More than one login on a computer: switch from your profile (top right) between, for example, a pharmacy and MAVIN.pk's administrator. Each account has its own 4-digit PIN, set in its own Settings (App PIN), and its own data.",
     "Every account saved on this computer keeps its own copy of its data, also while another account is in use: the copy updates by itself, so switching is quick and needs no new download. An account is kept up to date in the background once it has signed in here.",
     "Signing in with the password still works for any account; \"Use password instead\" on the switch screen opens the sign-in form.",
