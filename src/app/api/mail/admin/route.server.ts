@@ -23,9 +23,10 @@ export async function POST(req: Request): Promise<Response> {
       case "removeMailbox": result = await mail.removeMailbox(sql, id); break;
       case "list": result = await mail.listMessages(sql, String(b.mailboxId ?? ""), { folder: b.folder, q: b.q, offset: b.offset }); break;
       case "get": result = await mail.getMessage(sql, id); break;
+      case "delete": result = await mail.deleteMessages(sql, b.ids ?? (id ? [id] : []), b.mailboxId); break;
       case "flags": result = await mail.setFlags(sql, id, { read: b.read, archived: b.archived }); break;
       case "sync": result = await mail.syncInbox(sql); break;
-      case "send": result = await mail.sendMail(sql, `admin:${caller.userId}`, { mailboxId: b.mailboxId, to: b.to, cc: b.cc, subject: b.subject, body: b.body, replyTo: b.replyTo }); break;
+      case "send": result = await mail.sendMail(sql, `admin:${caller.userId}`, { mailboxId: b.mailboxId, to: b.to, cc: b.cc, subject: b.subject, body: b.body, replyTo: b.replyTo, attachments: b.attachments }); break;
       default: throw new HttpError(400, "Unknown action.");
     }
     return Response.json({ result: result ?? null });

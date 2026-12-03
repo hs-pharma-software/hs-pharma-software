@@ -183,6 +183,15 @@ export async function getMessage(sql: Sql, id: string) {
   };
 }
 
+/** Removes messages for good (spam). Only the ids given, and only inside the one mailbox when given. */
+export async function deleteMessages(sql: Sql, ids: unknown, mailboxId?: unknown): Promise<{ deleted: number }> {
+  const list = (Array.isArray(ids) ? ids : []).filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, 200);
+  if (!list.length) throw new HttpError(400, "Choose the messages to delete.");
+  const box = typeof mailboxId === "string" && mailboxId ? mailboxId : null;
+  const r = await sql.execute(`DELETE FROM mail_messages WHERE id IN (${list.map(() => "?").join(",")})${box ? " AND mailbox_id = ?" : ""}`, box ? [...list, box] : list);
+  return { deleted: Number(r.rowsAffected) || 0 };
+}
+
 export async function setFlags(sql: Sql, id: string, f: { read?: unknown; archived?: unknown }) {
   const sets: string[] = [];
   const args: unknown[] = [];
@@ -204,7 +213,28 @@ const addresses = (v: unknown, label: string, required: boolean) => {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** Sends from a mailbox (plain text, shown as simple HTML too). `replyTo` is the message being answered. */
-export async function sendMail(sql: Sql, actor: string, p: { mailboxId?: unknown; to?: unknown; cc?: unknown; subject?: unknown; body?: unknown; replyTo?: unknown }, d: MailDeps = {}) {
+export const MAX_ATTACH_BYTES = 3_000_000;
+export interface Attachment { filename: string; content: string; size: number }
+/** Files sent with a message: base64 content, at most 3 MB in all (the host limits a request to 4.5 MB). */
+export function cleanAttachments(v: unknown): Attachment[] {
+  if (v == null || v === "") return [];
+  if (!Array.isArray(v)) throw new HttpError(400, "Attachments are not valid.");
+  if (v.length > 5) throw new HttpError(400, "At most 5 files can be attached.");
+  let total = 0;
+  return v.map((x) => {
+    const o = (x ?? {}) as Record<string, unknown>;
+    const filename = String(o.filename ?? "").replace(/[\\/\r\n\u0000]/g, "_").trim().slice(0, 120);
+    const content = String(o.content ?? "");
+    if (!filename || !/^[A-Za-z0-9+/]+={0,2}$/.test(content)) throw new HttpError(400, "An attached file could not be read.");
+    if (/\.(exe|bat|cmd|com|scr|msi|js|vbs|ps1|jar)$/i.test(filename)) throw new HttpError(400, `${filename}: this kind of file cannot be sent by mail.`);
+    const size = Math.floor((content.length * 3) / 4) - (content.endsWith("==") ? 2 : content.endsWith("=") ? 1 : 0);
+    total += size;
+    if (total > MAX_ATTACH_BYTES) throw new HttpError(400, "The files are too big: 3 MB in all.");
+    return { filename, content, size };
+  });
+}
+
+export async function sendMail(sql: Sql, actor: string, p: { mailboxId?: unknown; to?: unknown; cc?: unknown; subject?: unknown; body?: unknown; replyTo?: unknown; attachments?: unknown }, d: MailDeps = {}) {
   const box = (await sql.execute(`SELECT id, address, display_name FROM mail_mailboxes WHERE id = ? AND deleted_at IS NULL`, [String(p.mailboxId ?? "")])).rows[0];
   if (!box) throw new HttpError(404, "Choose a mailbox to send from.");
   const to = addresses(p.to, "recipient", true);
@@ -213,6 +243,7 @@ export async function sendMail(sql: Sql, actor: string, p: { mailboxId?: unknown
   const body = String(p.body ?? "").replace(/\r\n/g, "\n").slice(0, 100_000);
   if (!subject) throw new HttpError(400, "Write a subject.");
   if (!body.trim()) throw new HttpError(400, "Write a message.");
+  const files = cleanAttachments(p.attachments);
   let headers: Record<string, string> | undefined;
   let inReplyTo: string | null = null;
   if (typeof p.replyTo === "string" && p.replyTo) {
@@ -221,11 +252,11 @@ export async function sendMail(sql: Sql, actor: string, p: { mailboxId?: unknown
   }
   const from = `${String(box.display_name || "MAVIN.pk").replace(/[<>"]/g, "")} <${box.address}>`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;white-space:pre-wrap">${esc(body)}</div>`;
-  const sent = await resend<{ id?: string }>(d, "POST", "/emails", { from, to, ...(cc.length ? { cc } : {}), subject, text: body, html, reply_to: String(box.address), ...(headers ? { headers } : {}) });
+  const sent = await resend<{ id?: string }>(d, "POST", "/emails", { from, to, ...(cc.length ? { cc } : {}), subject, text: body, html, reply_to: String(box.address), ...(headers ? { headers } : {}), ...(files.length ? { attachments: files.map((f) => ({ filename: f.filename, content: f.content })) } : {}) });
   await sql.execute(
     `INSERT INTO mail_messages (id, mailbox_id, direction, provider_id, in_reply_to, from_addr, to_addrs, cc_addrs, subject, text_body, html_body, attachments, read_at, sent_by, created_at)
-     VALUES (?, ?, 'out', ?, ?, ?, ?, ?, ?, ?, NULL, '[]', ?, ?, ?)`,
-    [randomUUID(), box.id, sent.id ?? null, inReplyTo, from, JSON.stringify(to), JSON.stringify(cc), subject, body, iso(d.now), actor, iso(d.now)],
+     VALUES (?, ?, 'out', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+    [randomUUID(), box.id, sent.id ?? null, inReplyTo, from, JSON.stringify(to), JSON.stringify(cc), subject, body, JSON.stringify(files.map((f) => ({ filename: f.filename, type: "", size: f.size }))), iso(d.now), actor, iso(d.now)],
   );
   return { id: sent.id ?? null };
 }

@@ -124,6 +124,23 @@ export default function QueriesPage() {
 }
 
 function QueryDetail({ q, onClose }: { q: SiteQuery; onClose: () => void }) {
+  const [email, setEmail] = useState(q.email ?? "");
+  const [withLogin, setWithLogin] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => { setEmail(q.email ?? ""); setSent(null); }, [q.id, q.email]);
+  async function sendWindows() {
+    setSending(true);
+    setSent(null);
+    try {
+      const r = await queriesCall<{ sentTo: string; demoLogin: boolean }>("sendWindows", { id: q.id, email, withLogin });
+      setSent({ ok: true, text: `Sent to ${r.sentTo}${r.demoLogin ? " with a demo login" : withLogin ? " (no demo login is set for this business type)" : ""}.` });
+    } catch (e) {
+      setSent({ ok: false, text: errText(e) });
+    } finally {
+      setSending(false);
+    }
+  }
   const fields: [string, string | null][] = [
     ["Type", q.kind === "demo" ? "Book a Demo request" : "Contact Us message"],
     ["Full name", q.name],
@@ -149,6 +166,19 @@ function QueryDetail({ q, onClose }: { q: SiteQuery; onClose: () => void }) {
       <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-neutral-500">Message</h3>
       {/* Plain text: React escapes it; line breaks kept. */}
       <p className="mt-1 whitespace-pre-wrap break-words rounded-lg bg-neutral-50 p-3 text-sm text-neutral-800">{q.message || "(no message)"}</p>
+      <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 p-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Send MAVIN Offline (Windows)</h3>
+        <p className="mt-1 text-xs text-neutral-500">Emails the download link of the latest Windows application to this customer.</p>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <label htmlFor="q-send-email" className="sr-only">Send to email</label>
+          <Input id="q-send-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Customer email" className="min-w-0 flex-1" />
+          <Button variant="primary" loading={sending} disabled={sending || !email.trim()} onClick={() => void sendWindows()}>{sending ? "Sending…" : "Send application"}</Button>
+        </div>
+        <label className="mt-2 flex items-center gap-2 text-xs text-neutral-600">
+          <input type="checkbox" checked={withLogin} onChange={(e) => setWithLogin(e.target.checked)} /> Include the demo login for this business type
+        </label>
+        {sent && <p role="status" className={`mt-2 text-xs ${sent.ok ? "text-emerald-700" : "text-rose-700"}`}>{sent.text}</p>}
+      </div>
       <p className="mt-3 text-[11px] text-neutral-400">Read {q.read_at ? when(q.read_at) : "now"}.</p>
     </div>
   );

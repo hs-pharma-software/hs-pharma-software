@@ -94,3 +94,19 @@ export async function sendWindowsRequest(sql: Pick<Sql, "execute">, send: SendMa
   const login = demoLoginFor(await readLogins(sql), lead.businessType);
   await send(windowsRequestMail(lead.email, { name: lead.name, login }));
 }
+
+const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[a-z]{2,}$/i;
+
+/** Super Admin > Queries: sends the Windows download link (and the demo login, when asked) to a customer
+ * of one query. The address defaults to the one in the query and can be changed. */
+export async function sendWindowsToQuery(sql: Sql, caller: { role: string; platformRole?: string | null }, send: SendMail | null, p: { id?: unknown; email?: unknown; withLogin?: unknown }): Promise<{ sentTo: string; demoLogin: boolean }> {
+  requireQueryReader(caller);
+  if (!send) throw new HttpError(503, "Mail is not connected: set RESEND_API_KEY on the server.");
+  const q = (await sql.execute(`SELECT name, email, business_type FROM site_queries WHERE id = ?`, [String(p.id ?? "")])).rows[0];
+  if (!q) throw new HttpError(404, "Query not found.");
+  const email = (typeof p.email === "string" && p.email.trim() ? p.email : String(q.email ?? "")).trim();
+  if (!EMAIL.test(email)) throw new HttpError(400, "Enter a valid email address to send to.");
+  const login = p.withLogin === false ? null : demoLoginFor(await readLogins(sql), String(q.business_type ?? ""));
+  await send(windowsRequestMail(email, { name: String(q.name ?? "Customer"), login }));
+  return { sentTo: email, demoLogin: Boolean(login) };
+}

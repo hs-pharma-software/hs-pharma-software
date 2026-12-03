@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Archive, Inbox, Mail, PenSquare, RefreshCw, Reply, Send } from "lucide-react";
+import { Archive, Inbox, Mail, Paperclip, PenSquare, RefreshCw, Reply, Send, Trash2, X } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -18,6 +18,15 @@ interface Msg { id: string; mailboxId: string; direction: string; from: string; 
 const call = async <T,>(action: string, body: Record<string, unknown> = {}) => (await serverJson<{ result: T }>("/api/mail/admin/", { action, ...body })).result;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const when = (s: string) => new Date(s).toLocaleString("en-PK", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+interface AttachedFile { filename: string; content: string; size: number }
+const MAX_ATTACH = 3_000_000;
+const kb = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const readFile = (f: File) => new Promise<AttachedFile>((ok, no) => {
+  const r = new FileReader();
+  r.onerror = () => no(new Error(`${f.name} could not be read.`));
+  r.onload = () => ok({ filename: f.name, content: String(r.result).replace(/^data:[^,]*,/, ""), size: f.size });
+  r.readAsDataURL(f);
+});
 const input = "w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]";
 
 export default function MailPage() {
@@ -27,10 +36,11 @@ export default function MailPage() {
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [open, setOpen] = useState<Msg | null>(null);
-  const [compose, setCompose] = useState<{ to: string; cc: string; subject: string; body: string; replyTo?: string } | null>(null);
+  const [compose, setCompose] = useState<{ to: string; cc: string; subject: string; body: string; replyTo?: string; files: AttachedFile[] } | null>(null);
   const [adding, setAdding] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sel, setSel] = useState<Set<string>>(new Set());
 
   const loadBoxes = useCallback(() => {
     call<NonNullable<typeof boxes>>("mailboxes").then((b) => { setBoxes(b); setBoxId((cur) => cur || b.mailboxes[0]?.id || ""); }).catch((e) => setMsg({ ok: false, text: errText(e) }));
@@ -46,6 +56,28 @@ export default function MailPage() {
   async function openMsg(id: string) {
     try { setOpen(await call<Msg>("get", { id })); loadBoxes(); setRows((r) => r?.map((x) => (x.id === id ? { ...x, read: true } : x)) ?? null); } catch (e) { setMsg({ ok: false, text: errText(e) }); }
   }
+  async function remove(ids: string[]) {
+    if (!ids.length || !confirm(`Delete ${ids.length === 1 ? "this message" : `${ids.length} messages`} for good? This cannot be undone.`)) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await call<{ deleted: number }>("delete", { ids, mailboxId: boxId });
+      setMsg({ ok: true, text: `${r.deleted} message${r.deleted === 1 ? "" : "s"} deleted.` });
+      setSel(new Set());
+      if (open && ids.includes(open.id)) setOpen(null);
+      loadRows(); loadBoxes();
+    } catch (e) { setMsg({ ok: false, text: errText(e) }); } finally { setBusy(false); }
+  }
+  async function attach(files: FileList | null) {
+    if (!files || !compose) return;
+    try {
+      const added = await Promise.all([...files].map(readFile));
+      const all = [...compose.files, ...added];
+      if (all.length > 5) throw new Error("At most 5 files can be attached.");
+      if (all.reduce((n, f) => n + f.size, 0) > MAX_ATTACH) throw new Error("The files are too big: 3 MB in all.");
+      setCompose({ ...compose, files: all });
+      setMsg(null);
+    } catch (e) { setMsg({ ok: false, text: errText(e) }); }
+  }
   async function sync() {
     setBusy(true); setMsg(null);
     try { const r = await call<{ checked: number; stored: number }>("sync"); setMsg({ ok: true, text: r.stored ? `${r.stored} new message${r.stored === 1 ? "" : "s"}.` : "No new mail." }); loadBoxes(); loadRows(); } catch (e) { setMsg({ ok: false, text: errText(e) }); } finally { setBusy(false); }
@@ -57,7 +89,7 @@ export default function MailPage() {
     <div className="space-y-4">
       <PageHeader title="Mail" actions={<>
         <Button loading={busy} onClick={() => void sync()} disabled={busy}><RefreshCw size={14} /> {busy ? "Checking…" : "Check for new mail"}</Button>
-        <Button variant="primary" disabled={!box} onClick={() => setCompose({ to: "", cc: "", subject: "", body: "" })}><PenSquare size={14} /> New message</Button>
+        <Button variant="primary" disabled={!box} onClick={() => setCompose({ to: "", cc: "", subject: "", body: "", files: [] })}><PenSquare size={14} /> New message</Button>
       </>} />
       {boxes && (!boxes.sending || !boxes.webhook) && (
         <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
@@ -69,7 +101,7 @@ export default function MailPage() {
 
       <div role="tablist" aria-label="Mailboxes" className="flex flex-wrap items-center gap-1 rounded-xl border border-neutral-200 bg-neutral-50 p-1 text-sm">
         {boxes?.mailboxes.map((b) => (
-          <button key={b.id} type="button" role="tab" aria-selected={b.id === boxId} onClick={() => { setBoxId(b.id); setOpen(null); }}
+          <button key={b.id} type="button" role="tab" aria-selected={b.id === boxId} onClick={() => { setBoxId(b.id); setOpen(null); setSel(new Set()); }}
             className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium ${b.id === boxId ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-800"}`}>
             <Mail size={14} /> {b.address}
             {b.unread > 0 && <span className="rounded-full bg-[var(--accent)] px-1.5 text-[11px] text-white">{b.unread}</span>}
@@ -83,19 +115,26 @@ export default function MailPage() {
           <div className="mb-2 flex flex-wrap gap-2">
             <span className="flex gap-1 rounded-lg border border-neutral-200 bg-neutral-50 p-0.5 text-xs">
               {([["inbox", "Inbox"], ["sent", "Sent"], ["archived", "Archived"]] as const).map(([k, l]) => (
-                <button key={k} type="button" aria-pressed={folder === k} onClick={() => { setFolder(k); setOpen(null); }} className={`rounded-md px-2.5 py-1 font-medium ${folder === k ? "bg-white shadow-sm" : "text-neutral-500"}`}>{l}</button>
+                <button key={k} type="button" aria-pressed={folder === k} onClick={() => { setFolder(k); setOpen(null); setSel(new Set()); }} className={`rounded-md px-2.5 py-1 font-medium ${folder === k ? "bg-white shadow-sm" : "text-neutral-500"}`}>{l}</button>
               ))}
             </span>
             <label htmlFor="mail-q" className="sr-only">Search mail</label>
             <input id="mail-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className={`${input} min-w-0 flex-1`} />
           </div>
+          {rows && rows.length > 0 && (
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-neutral-600">
+              <label className="flex items-center gap-1.5"><input type="checkbox" checked={sel.size > 0 && sel.size === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /> Select all</label>
+              {sel.size > 0 && <Button disabled={busy} onClick={() => void remove([...sel])}><Trash2 size={14} /> Delete {sel.size}</Button>}
+            </div>
+          )}
           {!rows ? <p className="py-6 text-center text-sm text-neutral-400">Loading…</p> : !rows.length ? (
             <p className="py-8 text-center text-sm text-neutral-400"><Inbox className="mx-auto mb-2" size={20} />{folder === "inbox" ? "No mail yet." : folder === "sent" ? "Nothing sent yet." : "Nothing archived."}</p>
           ) : (
             <ul className="divide-y divide-neutral-100">
               {rows.map((r) => (
-                <li key={r.id}>
-                  <button type="button" onClick={() => void openMsg(r.id)} className={`w-full px-2 py-2 text-left hover:bg-neutral-50 ${open?.id === r.id ? "bg-neutral-100" : ""}`}>
+                <li key={r.id} className="flex items-start">
+                  <input type="checkbox" aria-label={`Select ${r.subject || "message"}`} className="ml-1 mt-3 shrink-0" checked={sel.has(r.id)} onChange={(e) => setSel((s) => { const n = new Set(s); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} />
+                  <button type="button" onClick={() => void openMsg(r.id)} className={`min-w-0 flex-1 px-2 py-2 text-left hover:bg-neutral-50 ${open?.id === r.id ? "bg-neutral-100" : ""}`}>
                     <div className="flex items-baseline justify-between gap-2">
                       <span className={`truncate text-sm ${r.read ? "text-neutral-700" : "font-semibold text-neutral-900"}`}>{r.direction === "out" ? `To: ${r.to.join(", ")}` : r.from}</span>
                       <span className="shrink-0 text-[11px] text-neutral-400">{when(r.createdAt)}</span>
@@ -119,8 +158,9 @@ export default function MailPage() {
                   <p className="text-xs text-neutral-500">To: {open.to.join(", ")}{open.cc.length ? ` · Cc: ${open.cc.join(", ")}` : ""} · {when(open.createdAt)}</p>
                 </div>
                 <div className="flex gap-2">
-                  {open.direction === "in" && <Button onClick={() => setCompose({ to: open.from.replace(/^.*<([^>]+)>.*$/, "$1"), cc: "", subject: /^re:/i.test(open.subject) ? open.subject : `Re: ${open.subject}`, body: `\n\n---\nOn ${when(open.createdAt)}, ${open.from} wrote:\n${(open.text ?? "").split("\n").map((l) => `> ${l}`).join("\n").slice(0, 5000)}`, replyTo: open.id })}><Reply size={14} /> Reply</Button>}
+                  {open.direction === "in" && <Button onClick={() => setCompose({ to: open.from.replace(/^.*<([^>]+)>.*$/, "$1"), cc: "", subject: /^re:/i.test(open.subject) ? open.subject : `Re: ${open.subject}`, body: `\n\n---\nOn ${when(open.createdAt)}, ${open.from} wrote:\n${(open.text ?? "").split("\n").map((l) => `> ${l}`).join("\n").slice(0, 5000)}`, replyTo: open.id, files: [] })}><Reply size={14} /> Reply</Button>}
                   <Button onClick={async () => { await call("flags", { id: open.id, archived: !open.archived }); setOpen(null); loadRows(); loadBoxes(); }}><Archive size={14} /> {open.archived ? "Move to inbox" : "Archive"}</Button>
+                  <Button disabled={busy} onClick={() => void remove([open.id])}><Trash2 size={14} /> Delete</Button>
                 </div>
               </div>
               {open.attachments.length > 0 && (
@@ -139,12 +179,29 @@ export default function MailPage() {
         <Modal title={`New message from ${box.address}`} onClose={() => setCompose(null)} width="max-w-2xl">
           <form className="space-y-3" onSubmit={async (e) => {
             e.preventDefault(); setBusy(true); setMsg(null);
-            try { await call("send", { mailboxId: box.id, ...compose }); setCompose(null); setMsg({ ok: true, text: "Sent." }); if (folder === "sent") loadRows(); } catch (err) { setMsg({ ok: false, text: errText(err) }); } finally { setBusy(false); }
+            try { await call("send", { mailboxId: box.id, ...compose, files: undefined, attachments: compose.files }); setCompose(null); setMsg({ ok: true, text: "Sent." }); if (folder === "sent") loadRows(); } catch (err) { setMsg({ ok: false, text: errText(err) }); } finally { setBusy(false); }
           }}>
             <label className="block text-xs font-medium text-neutral-600">To<input value={compose.to} onChange={(e) => setCompose({ ...compose, to: e.target.value })} required className={`${input} mt-1`} placeholder="name@example.com" /></label>
             <label className="block text-xs font-medium text-neutral-600">Cc (optional)<input value={compose.cc} onChange={(e) => setCompose({ ...compose, cc: e.target.value })} className={`${input} mt-1`} /></label>
             <label className="block text-xs font-medium text-neutral-600">Subject<input value={compose.subject} onChange={(e) => setCompose({ ...compose, subject: e.target.value })} required maxLength={300} className={`${input} mt-1`} /></label>
             <label className="block text-xs font-medium text-neutral-600">Message<textarea value={compose.body} onChange={(e) => setCompose({ ...compose, body: e.target.value })} required rows={12} className={`${input} mt-1 font-sans`} /></label>
+            <div>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50">
+                <Paperclip size={14} /> Attach files
+                <input type="file" multiple className="sr-only" onChange={(e) => { void attach(e.target.files); e.target.value = ""; }} />
+              </label>
+              <span className="ml-2 text-[11px] text-neutral-400">Up to 5 files, 3 MB in all.</span>
+              {compose.files.length > 0 && (
+                <ul className="mt-2 space-y-1">
+                  {compose.files.map((f, i) => (
+                    <li key={`${f.filename}-${i}`} className="flex items-center justify-between rounded-md bg-neutral-50 px-2 py-1 text-xs text-neutral-700">
+                      <span className="truncate">{f.filename} <span className="text-neutral-400">({kb(f.size)})</span></span>
+                      <button type="button" aria-label={`Remove ${f.filename}`} onClick={() => setCompose({ ...compose, files: compose.files.filter((_, j) => j !== i) })} className="ml-2 text-neutral-400 hover:text-rose-600"><X size={14} /></button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
             {msg && !msg.ok && <p className="text-sm text-rose-700">{msg.text}</p>}
             <div className="flex justify-end gap-2"><Button type="button" onClick={() => setCompose(null)}>Cancel</Button><Button loading={busy} type="submit" variant="primary" disabled={busy}><Send size={14} /> {busy ? "Sending…" : "Send"}</Button></div>
           </form>
