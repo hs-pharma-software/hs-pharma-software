@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { LayoutDashboard, Building2, Layers, Users, Pill, Shapes, Sparkles, Handshake, Inbox, TrendingUp, Mail, CreditCard, Receipt, KeyRound, Landmark, Scale, ClipboardCheck, Copy, Tag, FileText, BarChart3, Settings } from "lucide-react";
+import { LayoutDashboard, Building2, Layers, Users, Pill, Shapes, Sparkles, Handshake, Inbox, TrendingUp, Mail, CreditCard, Receipt, KeyRound, Landmark, Scale, ClipboardCheck, Copy, Truck, Tag, FileText, BarChart3, Settings } from "lucide-react";
 
 export interface AdminNavItem {
   label: string;
@@ -17,6 +17,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
   { label: "Users", href: "/admin/users", icon: Users },
   { label: "Catalog Review", href: "/admin/products", icon: Pill },
   { label: "Duplicate Products", href: "/admin/duplicates", icon: Copy },
+  { label: "Supplier Directory", href: "/admin/suppliers", icon: Truck },
   { label: "Price & Packing Reviews", href: "/admin/price-reviews", icon: Tag },
   { label: "Billori", href: "/admin/billori", icon: Sparkles },
   { label: "Sub Supers", href: "/admin/sub-supers", icon: Handshake },

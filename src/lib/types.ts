@@ -135,6 +135,10 @@ export interface Supplier extends TenantRow {
   bank_name?: string | null;
   bank_title?: string | null;
   iban?: string | null;
+  /** Pre-installed from the supplier directory (v118): the entry it came from, and the licensed distributor's town and licence number. */
+  directory_id?: string | null;
+  town?: string | null;
+  licence_no?: string | null;
   name: string;
   company_name: string | null;
   email: string | null;

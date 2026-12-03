@@ -1907,6 +1907,53 @@ fn schema_sql_v113() -> &'static str {
     "#
 }
 
+fn schema_sql_v119() -> &'static str {
+    r#"
+    -- server-only: the supplier directory of MAVIN.pk (Super Admin > Supplier Directory).
+    -- Licensed distributors by district, and the districts a pharmacy was given. Never copied
+    -- to a business's computer: a business gets its own supplier rows (suppliers.directory_id).
+    CREATE TABLE IF NOT EXISTS supplier_directory (
+        id TEXT PRIMARY KEY, district TEXT NOT NULL, town TEXT, name TEXT NOT NULL, name_key TEXT NOT NULL,
+        licence_no TEXT, licence_key TEXT NOT NULL DEFAULT '', address TEXT, phone TEXT,
+        source TEXT NOT NULL DEFAULT 'licence', source_tenant_id TEXT, approved INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_directory_key ON supplier_directory (district, name_key, licence_key);
+    CREATE INDEX IF NOT EXISTS idx_supplier_directory_district ON supplier_directory (district, approved);
+    CREATE INDEX IF NOT EXISTS idx_supplier_directory_review ON supplier_directory (approved, source);
+    CREATE TABLE IF NOT EXISTS tenant_supplier_districts (
+        tenant_id TEXT NOT NULL, district TEXT NOT NULL, assigned_at TEXT NOT NULL, assigned_by TEXT,
+        PRIMARY KEY (tenant_id, district)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tenant_supplier_districts_district ON tenant_supplier_districts (district);
+    -- A supplier a business adds itself goes to the directory of its district, waiting for the Super Admin.
+    CREATE TRIGGER IF NOT EXISTS trg_supplier_to_directory AFTER INSERT ON suppliers
+    WHEN NEW.directory_id IS NULL AND NEW.tenant_id IS NOT NULL AND NEW.deleted_at IS NULL
+      AND EXISTS (SELECT 1 FROM tenant_supplier_districts WHERE tenant_id = NEW.tenant_id)
+    BEGIN
+        INSERT OR IGNORE INTO supplier_directory (id, district, town, name, name_key, licence_no, licence_key, address, phone, source, source_tenant_id, approved, created_at, updated_at)
+        SELECT lower(hex(randomblob(16))), (SELECT MIN(district) FROM tenant_supplier_districts WHERE tenant_id = NEW.tenant_id),
+               NEW.town, trim(NEW.name),
+               lower(trim(CASE WHEN lower(trim(NEW.name)) LIKE 'm/s %' THEN substr(trim(NEW.name), 5) ELSE NEW.name END)),
+               NEW.licence_no, COALESCE(NEW.licence_no, ''), NEW.address, NEW.phone, 'tenant', NEW.tenant_id, 0, NEW.created_at, NEW.updated_at
+        WHERE trim(NEW.name) <> '' AND NOT EXISTS (
+            SELECT 1 FROM supplier_directory d WHERE d.district = (SELECT MIN(district) FROM tenant_supplier_districts WHERE tenant_id = NEW.tenant_id)
+              AND d.name_key = lower(trim(CASE WHEN lower(trim(NEW.name)) LIKE 'm/s %' THEN substr(trim(NEW.name), 5) ELSE NEW.name END)) AND d.deleted_at IS NULL);
+    END;
+    "#
+}
+
+fn schema_sql_v118() -> &'static str {
+    r#"
+    -- Pre-installed suppliers: a pharmacy that was given a district gets that district's licensed
+    -- distributors as its own supplier rows. directory_id says which directory entry a row came from.
+    ALTER TABLE suppliers ADD COLUMN directory_id TEXT;
+    ALTER TABLE suppliers ADD COLUMN town TEXT;
+    ALTER TABLE suppliers ADD COLUMN licence_no TEXT;
+    CREATE INDEX IF NOT EXISTS idx_suppliers_directory ON suppliers (tenant_id, directory_id);
+    "#
+}
+
 fn schema_sql_v117() -> &'static str {
     r#"
     -- server-only: indexes that start with the business, so the shared database (billed per row
@@ -7493,6 +7540,18 @@ fn all_migrations() -> Vec<Migration> {
             version: 117,
             description: "business_first_indexes",
             sql: schema_sql_v117(),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 118,
+            description: "supplier_directory_links",
+            sql: schema_sql_v118(),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 119,
+            description: "supplier_directory",
+            sql: schema_sql_v119(),
             kind: MigrationKind::Up,
         },
     ]

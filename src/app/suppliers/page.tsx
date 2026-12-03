@@ -11,10 +11,12 @@ import { isTauri, useIsTauri } from "@/lib/platform";
 import type { Supplier } from "@/lib/types";
 import { useAuthStore } from "@/store/authStore";
 import { listVendors, type VendorRow } from "@/lib/repo/vendors";
+import { useFindFromSearch } from "@/lib/haseena/findOnPage";
 
 export default function SuppliersPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [search, setSearch] = useState("");
+  useFindFromSearch(setSearch);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Supplier | null>(null);
   const hospital = useAuthStore((st) => st.currentTenant?.businessType) === "hospital";
@@ -37,7 +39,9 @@ export default function SuppliersPage() {
       s.name.toLowerCase().includes(term) ||
       (s.phone ?? "").toLowerCase().includes(term) ||
       (s.company_name ?? "").toLowerCase().includes(term) ||
-      (s.vendor_no ?? "").toLowerCase().includes(term)
+      (s.vendor_no ?? "").toLowerCase().includes(term) ||
+      (s.town ?? "").toLowerCase().includes(term) ||
+      (s.licence_no ?? "").toLowerCase().includes(term)
     );
   });
 
