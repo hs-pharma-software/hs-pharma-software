@@ -10,15 +10,17 @@
  * then copy latest.yml LAST (installed apps update from it), and update these values. */
 export const WINDOWS_RELEASE = {
   appName: "MAVIN for Windows",
-  versionName: "0.4.4",
+  versionName: "0.4.5",
   /** Release date shown on the website. */
-  releaseDate: "2026-12-03",
-  fileName: "MAVIN-Offline-Setup-0.4.4.exe",
-  sizeBytes: 110_662_101,
-  sha256: "4FD8E8F230C796FD7F06B50E5A1F5FDE9F0392ADC483A4386458041D7A81E974",
+  releaseDate: "2026-12-04",
+  fileName: "MAVIN-Offline-Setup-0.4.5.exe",
+  sizeBytes: 110_662_625,
+  sha256: "CC6E0E9787C708129995D22A94185464E48611604C3E363093D72DB8A9C10CFD",
   needs: "Windows 10 or 11 (64-bit)",
-  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.4.exe",
+  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.5.exe",
   notes: [
+    "Receipts fit the 80 mm paper: the figures on the right of a bill are no longer cut, online and offline.",
+    "The button that saves a new invoice reads Save and Print: the receipt prints on the Windows default printer by itself.",
     "Pre-installed suppliers: when MAVIN.pk gives a pharmacy, medical store or hospital pharmacy a district, the licensed distributors of that district appear in its supplier list, also on this computer, by themselves.",
     "A supplier you add here goes to MAVIN.pk when the connection is there, and is offered to other pharmacies of your district after approval. Your balances and purchases are never shared.",
     "The supplier list shows each distributor's town and licence number and can be searched by them.",
