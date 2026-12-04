@@ -1500,7 +1500,7 @@ export function InvoiceFormModal({
             </Button>
           )}
           <Button loading={saving} type="submit" variant="primary" disabled={saving} title={offline ? "Save on this computer (Ctrl+S); sent when the internet returns" : "Ctrl+S"} className="max-sm:flex-1">
-            {saving ? "Saving..." : isEdit ? "Save Changes" : "Save"}
+            {saving ? "Saving..." : isEdit ? "Save Changes" : desktop && !isPra ? "Save and Print" : "Save"}
           </Button>
         </div>
       </form>
