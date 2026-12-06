@@ -1345,7 +1345,7 @@ async function printReceipt(text: string) {
   if (!app.isPackaged && process.env.MAVIN_NO_PRINT === "1") { console.log(`[print]\n${text}`); return true; }
   const p = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
   const esc = text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
-  await p.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><style>@page{margin:0}body{margin:0;padding:2mm 0 4mm 1mm;font:11px/1.35 Consolas,monospace;white-space:pre}</style><body>${esc}</body>`)}`);
+  await p.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><style>@page{margin:4mm}body{margin:0;font:11px/1.35 Consolas,monospace;white-space:pre}</style><body>${esc}</body>`)}`);
   try {
     return await silentPrint(p, { printBackground: false });
   } finally {

@@ -134,7 +134,7 @@ export interface PrintTemplate {
 export const PAPERS: { id: PaperSize; label: string; css: string; widthMm: number; marginMm: number }[] = [
   { id: "a4", label: "A4 Size", css: "A4", widthMm: 210, marginMm: 12 },
   { id: "a5", label: "A5 Size", css: "A5", widthMm: 148, marginMm: 8 },
-  { id: "thermal", label: "Thermal (80 mm)", css: "80mm auto", widthMm: 80, marginMm: 6 },
+  { id: "thermal", label: "Thermal (80 mm)", css: "80mm auto", widthMm: 80, marginMm: 3 },
 ];
 
 export const BLOCK_LABELS: Record<BlockId, string> = {

@@ -150,7 +150,8 @@ export function InvoicePrintLayout({
   reserveBottomMm?: number;
 }) {
   const paper = PAPERS.find((p) => p.id === template.paper)!;
-  const contentMm = paper.widthMm - paper.marginMm * 2;
+  // A thermal roll prints about 3 mm less than its 80 mm, so its content is 68 mm; the page rules stay at 3 mm.
+  const contentMm = template.paper === "thermal" ? 68 : paper.widthMm - paper.marginMm * 2;
   const base = BASE_PX[template.paper];
   const thermal = template.paper === "thermal";
   const skin = SKINS[thermal ? "plain" : template.theme?.style ?? "plain"] ?? SKINS.banner;
