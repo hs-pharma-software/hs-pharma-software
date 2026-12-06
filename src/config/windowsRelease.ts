@@ -10,15 +10,16 @@
  * then copy latest.yml LAST (installed apps update from it), and update these values. */
 export const WINDOWS_RELEASE = {
   appName: "MAVIN for Windows",
-  versionName: "0.4.6",
+  versionName: "0.4.7",
   /** Release date shown on the website. */
   releaseDate: "2026-12-06",
-  fileName: "MAVIN-Offline-Setup-0.4.6.exe",
-  sizeBytes: 110_666_687,
-  sha256: "DBCB9166FC9FC9F983E6493B89523726868CD1F103F0AFFE5B7E5A247ED85F32",
+  fileName: "MAVIN-Offline-Setup-0.4.7.exe",
+  sizeBytes: 110_665_379,
+  sha256: "89050E0AA57523ABEBB2B36F0024E4422A15F6F6D4175AE5EFF28C6C654058B1",
   needs: "Windows 10 or 11 (64-bit)",
-  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.6.exe",
+  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.7.exe",
   notes: [
+    "Fixed: pressing Save twice on an invoice or a purchase saved the lines twice. A second press is now ignored while the first is saving.",
     "Receipts: the printing rules of 0.4.4 are back, with the receipt itself kept narrow so the figures on the right are not cut.",
     "Receipts fit the 80 mm paper: the figures on the right of a bill are no longer cut, online and offline.",
     "The button that saves a new invoice reads Save and Print: the receipt prints on the Windows default printer by itself.",
