@@ -529,8 +529,20 @@ export function PurchaseFormModal({
   // Error marks on the phone rows (after a save attempt).
   const rowProblems = submitAttempted ? linesProblems(lines) : [];
 
+  /** Save pressed twice must save once (the second would receive the same stock again). */
+  const submitting = useRef(false);
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
+    try {
+      await submitForm();
+    } finally {
+      submitting.current = false;
+    }
+  }
+
+  async function submitForm() {
     if (!supplierId) { setError("Choose the supplier."); return; }
     if (lines.length === 0) { setError("Add at least one product line."); pickerRef.current?.focus(); return; }
     // Negative numbers; mobile shop: one IMEI per handset received, none repeated.

@@ -785,8 +785,21 @@ export function InvoiceFormModal({
     };
   }
 
+  /** Save pressed twice (a double click, or Ctrl+S and the button) must save once: the second press
+   * would write the same lines again. Set at once, before anything is awaited. */
+  const submitting = useRef(false);
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
+    try {
+      await submitForm();
+    } finally {
+      submitting.current = false;
+    }
+  }
+
+  async function submitForm() {
     if (lines.length === 0) {
       setError("Add at least one product line.");
       pickerRef.current?.focus();
@@ -950,6 +963,16 @@ export function InvoiceFormModal({
   }
 
   async function handleDraft() {
+    if (submitting.current) return;
+    submitting.current = true;
+    try {
+      await draftForm();
+    } finally {
+      submitting.current = false;
+    }
+  }
+
+  async function draftForm() {
     if (isPra) {
       setError("A PRA Invoice can't be kept as a draft: save it when it is ready to go to PRA.");
       return;
