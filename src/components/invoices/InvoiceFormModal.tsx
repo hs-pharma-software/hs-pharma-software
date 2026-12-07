@@ -199,7 +199,7 @@ export function InvoiceFormModal({
     const id = (invoice as { measurement_id?: string | null } | null)?.measurement_id;
     if (id) void measurementsRepo.get(id).then(setMeasurement).catch(() => setMeasurement(null));
   }, [invoice]);
-  const [originalItems, setOriginalItems] = useState<InvoiceItemWithProduct[]>([]);
+  const [, setOriginalItems] = useState<InvoiceItemWithProduct[]>([]);
   const [loadingExisting, setLoadingExisting] = useState(isEdit || Boolean(cloneFrom));
 
   const [discountRs, setDiscountRs] = useState(String(base?.discount_rs ?? 0));
@@ -865,8 +865,11 @@ export function InvoiceFormModal({
           // Put back what the original items had deducted, delete them, then
           // deduct fresh for whatever the form now says - this way editing
           // can't drift from a plain delete+recreate's stock bookkeeping.
-          if (!isDraft) await restoreInvoiceStock(originalItems);
-          for (const item of originalItems) await invoiceItemsRepo.remove(item.id);
+          // What the invoice holds right now, not what the form loaded when it opened: a save
+          // made since (another tab, a slow earlier save) would otherwise stay and repeat every item.
+          const current = await listItemsForInvoice(invoice.id);
+          if (!isDraft) await restoreInvoiceStock(current);
+          for (const item of current) await invoiceItemsRepo.remove(item.id);
           await invoicesRepo.update(invoice.id, invoiceHeader());
           invoiceId = invoice.id;
         } else {
