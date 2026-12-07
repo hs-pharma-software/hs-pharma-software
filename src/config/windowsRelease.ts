@@ -10,15 +10,16 @@
  * then copy latest.yml LAST (installed apps update from it), and update these values. */
 export const WINDOWS_RELEASE = {
   appName: "MAVIN for Windows",
-  versionName: "0.4.8",
+  versionName: "0.4.9",
   /** Release date shown on the website. */
   releaseDate: "2026-12-07",
-  fileName: "MAVIN-Offline-Setup-0.4.8.exe",
-  sizeBytes: 110_664_043,
-  sha256: "C655ED45905C25545FA83F815F297737DB8A4A7DE437A08D3F1EFCD18E57D027",
+  fileName: "MAVIN-Offline-Setup-0.4.9.exe",
+  sizeBytes: 110_665_263,
+  sha256: "429DE7CB6C659AC7318D9AE34156D856D92BB188C138C30532CCC512CA0B36DC",
   needs: "Windows 10 or 11 (64-bit)",
-  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.8.exe",
+  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.9.exe",
   notes: [
+    "Fixed: a purchase that failed on one of its lines (for example a product whose unit is not one of the business's units) left the lines before it saved, with their stock, and pressing Save again repeated them. Such a purchase is now taken back out completely, and products whose units are missing are shown with Set units before saving.",
     "Fixed: editing an invoice now replaces every item it holds when you press Save, not only the ones that were on screen when you opened it, so items no longer repeat two or three times after a slow or repeated save.",
     "Fixed: pressing Save twice on an invoice or a purchase saved the lines twice. A second press is now ignored while the first is saving.",
     "Receipts: the printing rules of 0.4.4 are back, with the receipt itself kept narrow so the figures on the right are not cut.",
