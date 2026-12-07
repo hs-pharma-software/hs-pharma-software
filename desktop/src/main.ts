@@ -20,7 +20,7 @@ import { OfflineDevice, TransportError, type OriginalInvoice, type SaleInput, ty
 import { Mirror, readOnlySql } from "./core/mirror";
 import { answerableLocally, catalogueOnly, copiedTables, copyReady, fillCopy, followCopy, restartCopy } from "./core/replicaSync";
 import { dataLocation } from "./core/dataLocation";
-import { AFTER_SAVE_MS, CATCH_UP_WAIT_MS, REFRESH_AFTER_AWAY_MS, SALES_COPY_TABLES, answerFromCopy, SALES_SYNC_RETRY_MS, catalogueDue, copyBehind, copyFresh, dueWhileInUse, salesSyncDue, pageMayCall, salesCopyNewer, syncInterval, syncNeeded } from "./core/syncPolicy";
+import { AFTER_SAVE_MS, CATCH_UP_WAIT_MS, REFRESH_AFTER_AWAY_MS, SALES_COPY_TABLES, answerFromCopy, SALES_SYNC_RETRY_MS, catalogueDue, copyBehind, copyFresh, dueWhileInUse, salesSyncDue, pageMayCall, salesCopyNewer, syncInterval, syncNeeded, writesCatalogue } from "./core/syncPolicy";
 import { AdminCache, adminPrefetch, adminReadKey } from "./core/adminCache";
 import { AdminBilling, isBillingWrite } from "./core/adminBilling";
 import { checkPin, clearPin, cookieHeader, hasPin, jarKey, migrateLegacyPin, readJar, savedAccounts, sessionKey, setPin, takeSetCookies, writeJar, type Secrets } from "./core/accounts";
@@ -259,7 +259,7 @@ async function sendPage(path: string, method: "GET" | "POST", headers: Record<st
       const res = await fetch(`${API_BASE}${path}`, { method, headers, body, signal: ctrl.signal });
       keepCookies(res);
       setOnline(true);
-      if (saving) { markSaved(); setTimeout(() => void refreshReplica(), 200); syncAfterSave(); }
+      if (saving) { markSaved(); setTimeout(() => void refreshReplica(writesCatalogue(path, body)), 200); syncAfterSave(); }
       return { status: res.status, body: await res.text() };
     } catch (e) {
       // A kept-alive connection the server had closed: sent again once, only if repeating is harmless.

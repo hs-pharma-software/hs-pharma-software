@@ -62,6 +62,19 @@ export function salesSyncDue(s: { lastOkAt: string | null | undefined; lastRunAt
   return (!Number.isFinite(ok) || s.now - ok >= SALES_SYNC_MS) && s.now - s.lastRunAt >= SALES_SYNC_RETRY_MS;
 }
 
+/** Whether a save writes the shared catalogue's products, units or categories (a medicine's units or pack size).
+ * Such an edit must be in this computer's copy at once: waiting for the next 3-hourly catalogue refresh made the
+ * product form show the old units again, and saving it again wrote the old units back over the new ones. */
+export function writesCatalogue(path: string, body: string | undefined): boolean {
+  if (!path.startsWith("/api/db") || !body) return false;
+  try {
+    const b = JSON.parse(body) as { statements?: { sql?: unknown }[] };
+    return Array.isArray(b.statements) && b.statements.some((s) => typeof s?.sql === "string" && /^\s*(?:UPDATE|INSERT(?:\s+OR\s+\w+)?\s+INTO)\s+["`]?(?:products|uoms|categories|sub_categories)\b/i.test(s.sql));
+  } catch {
+    return false;
+  }
+}
+
 /** Whether a copy last brought up to date at `at` is behind: more than the 3 hours it is given, and some slack. */
 export function copyBehind(at: string | null | undefined, now: number): boolean {
   const t = at ? Date.parse(at) : NaN;

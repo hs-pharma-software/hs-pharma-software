@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CATALOGUE_STALE_MS, COPY_FRESH_MS, RENEW_ALLOWANCE_MS, RENEW_RETRY_MS, SALES_SYNC_MS, SALES_SYNC_RETRY_MS, copyBehind, copyFresh, salesSyncDue, syncNeeded } from "../../desktop/src/core/syncPolicy.ts";
+import { CATALOGUE_STALE_MS, COPY_FRESH_MS, RENEW_ALLOWANCE_MS, RENEW_RETRY_MS, SALES_SYNC_MS, SALES_SYNC_RETRY_MS, copyBehind, copyFresh, salesSyncDue, syncNeeded, writesCatalogue } from "../../desktop/src/core/syncPolicy.ts";
 import { SESSION_EXPIRED_EVENT, confirmSessionEnded } from "@/lib/serverMode";
 import { inTurn } from "@/lib/saveQueue";
 import { useAuthStore } from "@/store/authStore";
@@ -99,4 +99,16 @@ test("a form saving in the background is out of the way, and comes back when it 
   tabs().saveStarted(first);
   tabs().close(first);
   assert.deepEqual(tabs().saving, []);
+});
+
+test("an edit of a shared product, unit or category brings the shared catalogue into the copy at once", () => {
+  const save = (...sql: string[]) => JSON.stringify({ statements: sql.map((x) => ({ sql: x, params: [] })) });
+  assert.equal(writesCatalogue("/api/db/", save("UPDATE products SET base_unit_id = ? WHERE id = ?")), true);
+  assert.equal(writesCatalogue("/api/db/", save("INSERT INTO uoms (id, name) VALUES (?, ?)")), true);
+  assert.equal(writesCatalogue("/api/db/", save("INSERT OR IGNORE INTO sub_categories (id) VALUES (?)")), true);
+  assert.equal(writesCatalogue("/api/db/", save("UPDATE invoices SET paid = 1", "UPDATE products SET name = ?")), true);
+  assert.equal(writesCatalogue("/api/db/", save("UPDATE product_batches SET qty = 1")), false, "stock is the business's own: it is followed as before");
+  assert.equal(writesCatalogue("/api/db/", save("SELECT * FROM products")), false);
+  assert.equal(writesCatalogue("/api/other/", save("UPDATE products SET name = ?")), false);
+  assert.equal(writesCatalogue("/api/db/", "not json"), false);
 });
