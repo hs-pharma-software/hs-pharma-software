@@ -22,7 +22,8 @@ import {
   planPurchaseReversal,
   applyPurchaseReversal,
 } from "@/lib/repo/purchases";
-import { receiveStock } from "@/lib/repo/stock";
+import { deductStock, receiveStock } from "@/lib/repo/stock";
+import { assertOwnedRefs } from "@/lib/repo/base";
 import type { OrderForPurchase } from "@/lib/repo/orders";
 import { purchaseLineMath } from "@/lib/purchaseMath";
 import { isMissingSchemaError } from "@/lib/dbErrors";
@@ -561,7 +562,14 @@ export function PurchaseFormModal({
     }
     // Every product needs its units (read again: they may have been set meanwhile).
     const current = await Promise.all(lines.map((l) => productsRepo.get(l.product.id).then((p) => p ?? l.product, () => l.product)));
-    const missing = current.filter((p, i) => !unitsSet(p) && current.findIndex((x) => x.id === p.id) === i);
+    // A unit that is filled in but is not one of this business's units (or the shared ones) fails the
+    // save half way through, after the stock is already in: it counts as not set.
+    const unitExists = (p: Product) => assertOwnedRefs([["uoms", p.base_unit_id, "Unit"], ["uoms", p.secondary_unit_id, "Unit"]]).then(() => true, () => false);
+    const missing: Product[] = [];
+    for (const p of current) {
+      if (missing.some((x) => x.id === p.id) || current.findIndex((x) => x.id === p.id) !== current.indexOf(p)) continue;
+      if (!unitsSet(p) || !(await unitExists(p))) missing.push(p);
+    }
     setUnitless(missing);
     if (missing.length) {
       setError(null);
@@ -623,6 +631,10 @@ export function PurchaseFormModal({
 
         // Retail prices this purchase changed (or set for the first time), to ask about afterwards.
         const repriced: { productId: string; price: number; previousPrice: number }[] = [];
+        // What this save has written so far: if a line fails, a new purchase is taken back out completely.
+        const received: { batchId: string; qty: number }[] = [];
+        const savedItemIds: string[] = [];
+        try {
         for (const l of lines) {
           // Everything the cashier typed (possibly in the secondary unit, e.g.
           // Tab) gets normalized back to base units (Pack) here - that's what
@@ -648,6 +660,7 @@ export function PurchaseFormModal({
             expiryDate: l.expiryDate || null,
             location: null,
           });
+          received.push({ batchId: batch.id, qty: finalQty + finalBonus });
           if (l.product.track_imei) await receiveImeis({ productId: l.product.id, imeis: parseImeis(l.imeis ?? ""), purchaseId, price: netRate });
           const item = {
             purchase_id: purchaseId,
@@ -668,13 +681,13 @@ export function PurchaseFormModal({
           };
           if (finalBonus > 0) {
             try {
-              await purchaseItemsRepo.create({ ...item, bonus_qty: finalBonus });
+              savedItemIds.push((await purchaseItemsRepo.create({ ...item, bonus_qty: finalBonus })).id);
             } catch (e) {
               if (isMissingSchemaError(e)) throw new Error("Bonus on purchases needs the latest database update (v61). Ask the administrator to run it, or save without bonus.");
               throw e;
             }
           } else {
-            await purchaseItemsRepo.create(item);
+            savedItemIds.push((await purchaseItemsRepo.create(item)).id);
           }
           // Only write a new price-list entry when the retail price was
           // actually changed on this purchase - avoids spamming price_list
@@ -694,6 +707,16 @@ export function PurchaseFormModal({
           // Assign To Supplier no longer requires manually re-adding every
           // product a supplier has already sold you.
           await assignProductToSupplier(l.product.id, supplierId);
+        }
+        } catch (lineError) {
+          // Not half a purchase: its stock, lines and header go, so pressing Save again does not repeat them.
+          if (!isEdit) {
+            for (const r of received) await deductStock(r.batchId, r.qty).catch(() => undefined);
+            for (const id of savedItemIds) await purchaseItemsRepo.remove(id).catch(() => undefined);
+            await removePurchaseImeis(purchaseId).catch(() => undefined);
+            await purchasesRepo.remove(purchaseId).catch(() => undefined);
+          }
+          throw lineError;
         }
         // Saved for real: the in-progress draft is no longer needed.
         if (!isEdit) await deleteDraft(draftIdRef.current).catch(() => undefined);
@@ -1110,7 +1133,7 @@ export function PurchaseFormModal({
             <ul className="mt-2 flex flex-col divide-y divide-amber-200/70">
               {unitless.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
-                  <span className="min-w-0"><b>{p.name}</b> <span className="text-xs text-amber-800">({missingUnitLabel(p)})</span></span>
+                  <span className="min-w-0"><b>{p.name}</b> <span className="text-xs text-amber-800">({missingUnitLabel(p) ?? "its unit is not one of this business's units"})</span></span>
                   <Button type="button" onClick={() => setFixing(p)}>Set units</Button>
                 </li>
               ))}
