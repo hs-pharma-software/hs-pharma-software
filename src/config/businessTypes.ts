@@ -263,7 +263,8 @@ export const BUSINESS_TYPES: BusinessTypeDef[] = [
     validations: ["IPD issue needs patient + prescription", "Controlled drug needs prescriber and authoriser", "Cannot issue expired batch"],
     mvp: ["OPD dispensing", "Stock with batches", "Ward transfers", "Expiry alerts"],
     advanced: ["Patient-account posting", "Formulary", "Unit-dose dispensing"],
-    defaultModules: m("order", "purchase", "stock", "suppliers", "staff", "tasks"),
+    // Everything a retail pharmacy starts with (Rx Inbox comes from the type itself).
+    defaultModules: m("quotation", "order", "purchase", "stock", "suppliers", "staff", "other_revenue", "tasks", "salesman"),
     planned: ["Locations & ward transfers", "Patient-linked IPD issue", "Controlled-drug authorisation"],
   },
   {
