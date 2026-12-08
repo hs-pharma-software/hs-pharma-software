@@ -10,15 +10,17 @@
  * then copy latest.yml LAST (installed apps update from it), and update these values. */
 export const WINDOWS_RELEASE = {
   appName: "MAVIN for Windows",
-  versionName: "0.4.12",
+  versionName: "0.4.13",
   /** Release date shown on the website. */
   releaseDate: "2026-12-08",
-  fileName: "MAVIN-Offline-Setup-0.4.12.exe",
-  sizeBytes: 110_668_560,
-  sha256: "A7F1167B1C840BF69EB3C1D1480395BE6464D59C51AE93F28EE43498FCA611A6",
+  fileName: "MAVIN-Offline-Setup-0.4.13.exe",
+  sizeBytes: 110_667_767,
+  sha256: "E3D2F92B7D40208A736A680A4AF25B36D0233E2AC540E6713B529255213DE935",
   needs: "Windows 10 or 11 (64-bit)",
-  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.12.exe",
+  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.13.exe",
   notes: [
+    "Faster: saving an invoice or purchase asks the server far fewer times, so long bills save much sooner.",
+    "Fixed: while one bill is still saving, products can be searched and added to the next one.",
     "Fixed: editing an invoice whose items have no batch number added a new small stock row each time; the stock now goes back into the product's existing row.",
     "Print Templates has a Test receipt printer button: it prints four short slips with a ruler, to find the cause of blank paper at the top of receipts.",
     "Fixed: when you changed the units or pack size of a shared medicine, this computer kept showing the old ones for up to 3 hours, and saving the form again put the old units back. The change now reaches this computer at once.",
