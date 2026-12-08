@@ -87,6 +87,14 @@ export const copyFresh = (caughtUpFrom: number, now: number) => now - caughtUpFr
 /** A copy whose catalogue is older than this does not answer even catalogue screens. */
 export const CATALOGUE_STALE_MS = CATALOGUE_SYNC_MS + 30 * 60_000;
 
+/** A save counts as running this long after its last write: its steps follow one another. */
+export const SAVE_RUNNING_MS = 10_000;
+/** A look-up for the bill being typed, while another one is being saved: the copy answers at once, although it
+ * may not hold that save yet. Waiting for MAVIN.pk stopped the next bill's products from being entered. */
+export function entryFromCopy(s: { entry: boolean; savesOnTheWay: number; lastWriteAt: number; caughtUpFrom: number; now: number }): boolean {
+  return s.entry && (s.savesOnTheWay > 0 || (s.lastWriteAt > 0 && s.now - s.lastWriteAt < SAVE_RUNNING_MS)) && copyFresh(s.caughtUpFrom, s.now);
+}
+
 /** Whether a complete copy answers a read now. Never while something saved on
  * this computer is not in it yet. The catalogue is answered while the copy
  * waits for its next refresh, but not once it is hours behind (a computer

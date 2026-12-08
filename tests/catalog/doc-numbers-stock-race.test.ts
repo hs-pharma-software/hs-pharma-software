@@ -6,7 +6,8 @@ import { fullSchemaDb } from "./fullDb.ts";
 import { setTestDb } from "../shims/db.ts";
 import { useAuthStore, type SessionTenant } from "@/store/authStore";
 import { productsRepo, productBatchesRepo } from "@/lib/repo/products";
-import { deductStock, restoreStock, receiveStock } from "@/lib/repo/stock";
+import { deductStock, restoreStock, receiveStock, batchesToReceiveInto, listBatchesFor } from "@/lib/repo/stock";
+import { assertOwnedRefs } from "@/lib/repo/base";
 import { invoicesRepo, nextInvoiceNo, restoreInvoiceStock } from "@/lib/repo/invoices";
 import { purchasesRepo, nextPurchaseNo } from "@/lib/repo/purchases";
 
@@ -96,4 +97,32 @@ test("editing a bill whose lines have no batch number puts the stock back into t
   const q = await productsRepo.create({ name: "Cannula", packing: 1 } as never);
   await restoreInvoiceStock([{ product_id: q.id, batch_no: "", qty: 3, bonus_qty: 1, purchase_price: 2 }] as never);
   assert.equal((await productBatchesRepo.list()).filter((r) => r.product_id === q.id)[0]?.qty, 4);
+});
+
+test("a bill's stock is asked for in one go, and a purchase adds into the rows it already asked for", async () => {
+  const p = await productsRepo.create({ name: "Brufen", packing: 1 } as never);
+  const q = await productsRepo.create({ name: "Flagyl", packing: 1 } as never);
+  await productBatchesRepo.create({ product_id: p.id, batch_no: "B1", expiry_date: null, qty: 4, location: null, purchase_price: 5 });
+  const stock = await listBatchesFor([p.id, q.id, p.id]);
+  assert.deepEqual([stock.get(p.id)?.map((b) => b.qty), stock.get(q.id)], [[4], []]);
+
+  const known = await batchesToReceiveInto([p.id, q.id]);
+  const receive = (productId: string, batchNo: string | null, qty: number) => receiveStock({ productId, batchNo, qty, purchasePrice: 7, expiryDate: "2028-01-01", location: null }, known);
+  assert.equal((await receive(p.id, "B1", 6)).qty, 10);
+  // The same new batch number on two lines of one purchase is one row.
+  const first = await receive(q.id, "N1", 2);
+  const second = await receive(q.id, "N1", 3);
+  assert.equal(second.id, first.id);
+  assert.equal(second.qty, 5);
+  const after = await listBatchesFor([p.id, q.id]);
+  assert.deepEqual(after.get(p.id)?.map((b) => [b.qty, b.purchase_price, b.expiry_date]), [[10, 7, "2028-01-01"]]);
+  assert.deepEqual(after.get(q.id)?.map((b) => b.qty), [5]);
+});
+
+test("a bill's products are checked together, and one that is not the business's is still refused", async () => {
+  const p = await productsRepo.create({ name: "Risek", packing: 1 } as never);
+  await assertOwnedRefs([["products", p.id, "Product"]]);
+  await assert.rejects(assertOwnedRefs([["products", p.id, "Product"], ["products", "nobody", "Product"]]), /Product not found in this business/);
+  useAuthStore.setState({ currentTenant: { ...tenant, id: "ph-b" } });
+  await assert.rejects(assertOwnedRefs([["products", p.id, "Product"]]), /Product not found/);
 });

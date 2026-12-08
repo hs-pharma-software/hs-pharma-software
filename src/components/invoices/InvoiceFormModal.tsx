@@ -29,7 +29,8 @@ import {
   countInvoicesThisMonth,
   type InvoiceItemWithProduct,
 } from "@/lib/repo/invoices";
-import { deductStock, listAvailableBatches, type ProductBatchOption } from "@/lib/repo/stock";
+import { deductStock, listAvailableBatches, listBatchesFor, type ProductBatchOption } from "@/lib/repo/stock";
+import { assertOwnedRefs } from "@/lib/repo/base";
 import { allocateBatches, batchLabel, totalStock, STOCK_EPS } from "@/lib/batchAllocation";
 import { getLatestPrice, productsRepo } from "@/lib/repo/products";
 import { getPreInvoice } from "@/lib/repo/preInvoices";
@@ -574,12 +575,12 @@ export function InvoiceFormModal({
     // A service holds no stock: its price and tax come from the service.
     if (isPraService(p)) {
       if (existingIdx >= 0) return updateLine(existingIdx, { qty: lines[existingIdx].qty + 1 });
-      const price = await getLatestPrice(p.id);
+      const price = await getLatestPrice(p.id, { entry: true });
       const batch: ProductBatchOption = { id: `service:${p.id}`, batch_no: null, expiry_date: null, qty: 0, purchase_price: 0 };
       setLines((prev) => [...prev, { product: p, batch, batches: [], extraAvail: 0, qty: 1, bonusQty: 0, salePrice: price?.salePrice ?? 0, taxPct: p.gst_rate_pct ?? 0, discountPct: 0, extraPct: 0, unit: "base" }]);
       return;
     }
-    const batches = await listAvailableBatches(p.id);
+    const batches = await listAvailableBatches(p.id, { entry: true });
     const batch = batches[0];
     if (!batch) {
       setError(`${p.name} has no available stock.`);
@@ -595,7 +596,7 @@ export function InvoiceFormModal({
       updateLine(existingIdx, { qty: existing.qty + 1 });
       return;
     }
-    const [price, discountPct] = await Promise.all([getLatestPrice(p.id), getEffectiveDiscountPct(p)]);
+    const [price, discountPct] = await Promise.all([getLatestPrice(p.id, { entry: true }), getEffectiveDiscountPct(p)]);
     setLines((prev) => [
       ...prev,
       {
@@ -655,7 +656,9 @@ export function InvoiceFormModal({
    * batches it would use, and any shortfall on the last one. */
   async function buildLineItems(invoiceId: string, skipStockDeduct = false) {
     const used = new Map<string, number>();
-    const fresh = new Map<string, ProductBatchOption[]>();
+    // All lines' products and units, then all their stock, in one question each: not several for every line.
+    await assertOwnedRefs(lines.flatMap((l): [string, string | null | undefined, string][] => [["products", l.product.id, "Product"], ["uoms", l.product.base_unit_id, "Unit"]]));
+    const fresh = await listBatchesFor(lines.filter((l) => !isPraService(l.product)).map((l) => l.product.id));
     for (const l of lines) {
       if (isPraService(l.product)) {
         const m = saleLineMath(l.salePrice, l.qty, l.discountPct, extraOf(l), l.taxPct);
@@ -666,7 +669,6 @@ export function InvoiceFormModal({
         });
         continue;
       }
-      if (!fresh.has(l.product.id)) fresh.set(l.product.id, await listAvailableBatches(l.product.id));
       const batches = fresh.get(l.product.id)!;
       const isSecondary = l.unit === "secondary";
       const packing = l.product.packing || 1;
@@ -750,8 +752,9 @@ export function InvoiceFormModal({
       cur.qty += toBaseUnitQty(l.qty, isSecondary, packing) + toBaseUnitQty(l.bonusQty, isSecondary, packing);
       need.set(l.product.id, cur);
     }
+    const now = await listBatchesFor([...need.keys()]);
     for (const [id, n] of need) {
-      const avail = totalStock(await listAvailableBatches(id));
+      const avail = totalStock(now.get(id) ?? []);
       if (n.qty > avail + STOCK_EPS) return `Only ${Math.round(avail * 1000) / 1000} of ${n.name} is in stock now, ${Math.round(n.qty * 1000) / 1000} entered. Nothing was saved.`;
     }
     return null;

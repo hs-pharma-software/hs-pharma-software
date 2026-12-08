@@ -68,11 +68,11 @@ export async function getEffectiveDiscountPct(product: Product): Promise<number>
   const own = await productFlatDiscount(product.id);
   if (own > 0) return own;
   if (product.sub_category_id) {
-    const sc = await subCategoriesRepo.get(product.sub_category_id);
+    const [sc] = await dbSelect<SubCategory>(`SELECT * FROM sub_categories WHERE id = ?`, [product.sub_category_id], { entry: true });
     if (sc && sc.flat_discount_pct > 0) return sc.flat_discount_pct;
   }
   if (product.category_id) {
-    const c = await categoriesRepo.get(product.category_id);
+    const [c] = await dbSelect<Category>(`SELECT * FROM categories WHERE id = ?`, [product.category_id], { entry: true });
     if (c && c.flat_discount_pct > 0) return c.flat_discount_pct;
   }
   return 0;

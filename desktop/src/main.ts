@@ -20,7 +20,7 @@ import { OfflineDevice, TransportError, type OriginalInvoice, type SaleInput, ty
 import { Mirror, readOnlySql } from "./core/mirror";
 import { answerableLocally, catalogueOnly, copiedTables, copyReady, fillCopy, followCopy, restartCopy } from "./core/replicaSync";
 import { dataLocation } from "./core/dataLocation";
-import { AFTER_SAVE_MS, CATCH_UP_WAIT_MS, REFRESH_AFTER_AWAY_MS, SALES_COPY_TABLES, answerFromCopy, SALES_SYNC_RETRY_MS, catalogueDue, copyBehind, copyFresh, dueWhileInUse, salesSyncDue, pageMayCall, salesCopyNewer, syncInterval, syncNeeded, writesCatalogue } from "./core/syncPolicy";
+import { AFTER_SAVE_MS, CATCH_UP_WAIT_MS, REFRESH_AFTER_AWAY_MS, SALES_COPY_TABLES, answerFromCopy, SALES_SYNC_RETRY_MS, catalogueDue, copyBehind, copyFresh, dueWhileInUse, salesSyncDue, pageMayCall, salesCopyNewer, syncInterval, syncNeeded, writesCatalogue, entryFromCopy } from "./core/syncPolicy";
 import { AdminCache, adminPrefetch, adminReadKey } from "./core/adminCache";
 import { AdminBilling, isBillingWrite } from "./core/adminBilling";
 import { checkPin, clearPin, cookieHeader, hasPin, jarKey, migrateLegacyPin, readJar, savedAccounts, sessionKey, setPin, takeSetCookies, writeJar, type Secrets } from "./core/accounts";
@@ -657,7 +657,7 @@ async function catchUp() {
 
 /** A read the local copy may answer now (else MAVIN.pk answers it). */
 async function localRead(a: unknown): Promise<{ local: true; rows: Record<string, unknown>[] } | { local: false }> {
-  const o = a as { sql?: unknown; params?: unknown; userId?: unknown; branch?: unknown };
+  const o = a as { sql?: unknown; params?: unknown; userId?: unknown; branch?: unknown; entry?: unknown };
   const r = replica;
   if (typeof o?.sql !== "string") return { local: false };
   // Same login and branch as the page. Another one (or none yet): its copy is opened and brought up to date.
@@ -668,6 +668,13 @@ async function localRead(a: unknown): Promise<{ local: true; rows: Record<string
   if (!copyReady(r.m)) return { local: false };
   const tables = r.m.tableNames();
   if (!readOnlySql(o.sql) || !answerableLocally(o.sql, copiedTables(r.m), tables)) return { local: false };
+  if (entryFromCopy({ entry: o.entry === true, savesOnTheWay: savesOnTheWay.size, lastWriteAt, caughtUpFrom, now: Date.now() })) {
+    try {
+      return { local: true, rows: r.m.query(o.sql, Array.isArray(o.params) ? o.params : []) };
+    } catch {
+      return { local: false };
+    }
+  }
   const catalogue = catalogueOnly(o.sql, tables);
   // Never while a save from here is not in the copy; the catalogue even while it catches up.
   const usable = () => replica === r && !savesOnTheWay.size && copyReady(r.m) && answerFromCopy({ savedNotYetCopied: savedNotYetCopied(r.m), catalogueOnly: catalogue, caughtUpFrom, now: Date.now(), catalogueAt: r.m.meta("replica_shared_at") });

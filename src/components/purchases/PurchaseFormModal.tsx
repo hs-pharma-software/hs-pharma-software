@@ -22,7 +22,7 @@ import {
   planPurchaseReversal,
   applyPurchaseReversal,
 } from "@/lib/repo/purchases";
-import { deductStock, receiveStock } from "@/lib/repo/stock";
+import { deductStock, receiveStock, batchesToReceiveInto } from "@/lib/repo/stock";
 import { assertOwnedRefs } from "@/lib/repo/base";
 import type { OrderForPurchase } from "@/lib/repo/orders";
 import { purchaseLineMath } from "@/lib/purchaseMath";
@@ -40,7 +40,7 @@ import {
 import { newId } from "@/lib/id";
 import { can, NO_PERMISSION_MESSAGE } from "@/lib/actionPermissions";
 import type { Purchase } from "@/lib/types2";
-import { assignProductToSupplier } from "@/lib/repo/productSuppliers";
+import { assignProductsToSupplier } from "@/lib/repo/productSuppliers";
 import { listUomsWithShared } from "@/lib/repo/uoms";
 import { hasSecondaryUnit, convertQtyOnUnitToggle, convertPriceOnUnitToggle, toBaseUnitQty, unitsSet, missingUnitLabel } from "@/lib/uom";
 import { ProductFormModal } from "@/components/products/ProductFormModal";
@@ -168,7 +168,7 @@ function makeLine(p: Product): Line {
 /** A new line's retail price: the business's own; for a shared product it has
  * never priced, the catalogue's usual price (saved as its own with the purchase). */
 async function startPrice(productId: string): Promise<Pick<Line, "salePrice" | "initialSalePrice" | "catalogMrp">> {
-  const own = await getLatestPrice(productId);
+  const own = await getLatestPrice(productId, { entry: true });
   if (own) return { salePrice: own.salePrice, initialSalePrice: own.salePrice };
   const usual = await catalogDefaultPrice(productId);
   return { salePrice: usual?.salePrice ?? 0, initialSalePrice: 0, catalogMrp: usual?.mrp || undefined };
@@ -565,6 +565,8 @@ export function PurchaseFormModal({
     // A unit that is filled in but is not one of this business's units (or the shared ones) fails the
     // save half way through, after the stock is already in: it counts as not set.
     const unitExists = (p: Product) => assertOwnedRefs([["uoms", p.base_unit_id, "Unit"], ["uoms", p.secondary_unit_id, "Unit"]]).then(() => true, () => false);
+    // Asked once for all of them (what is found is remembered for the checks that follow).
+    await assertOwnedRefs(current.flatMap((p): [string, string | null | undefined, string][] => [["products", p.id, "Product"], ["uoms", p.base_unit_id, "Unit"], ["uoms", p.secondary_unit_id, "Unit"]])).catch(() => undefined);
     const missing: Product[] = [];
     for (const p of current) {
       if (missing.some((x) => x.id === p.id) || current.findIndex((x) => x.id === p.id) !== current.indexOf(p)) continue;
@@ -635,6 +637,7 @@ export function PurchaseFormModal({
         const received: { batchId: string; qty: number }[] = [];
         const savedItemIds: string[] = [];
         try {
+        const known = await batchesToReceiveInto(lines.map((l) => l.product.id));
         for (const l of lines) {
           // Everything the cashier typed (possibly in the secondary unit, e.g.
           // Tab) gets normalized back to base units (Pack) here - that's what
@@ -659,7 +662,7 @@ export function PurchaseFormModal({
             purchasePrice: netRate,
             expiryDate: l.expiryDate || null,
             location: null,
-          });
+          }, known);
           received.push({ batchId: batch.id, qty: finalQty + finalBonus });
           if (l.product.track_imei) await receiveImeis({ productId: l.product.id, imeis: parseImeis(l.imeis ?? ""), purchaseId, price: netRate });
           const item = {
@@ -703,11 +706,11 @@ export function PurchaseFormModal({
             });
             repriced.push({ productId: l.product.id, price: finalSalePrice, previousPrice: l.initialSalePrice });
           }
-          // Buying a product from this supplier is what "assigned" means -
-          // Assign To Supplier no longer requires manually re-adding every
-          // product a supplier has already sold you.
-          await assignProductToSupplier(l.product.id, supplierId);
         }
+        // Buying a product from this supplier is what "assigned" means -
+        // Assign To Supplier no longer requires manually re-adding every
+        // product a supplier has already sold you.
+        await assignProductsToSupplier(lines.map((l) => l.product.id), supplierId);
         } catch (lineError) {
           // Not half a purchase: its stock, lines and header go, so pressing Save again does not repeat them.
           if (!isEdit) {

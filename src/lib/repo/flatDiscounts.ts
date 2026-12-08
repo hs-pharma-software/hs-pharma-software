@@ -12,7 +12,11 @@ export const flatDiscountsRepo = createTenantRepo<FlatDiscountRow>("product_flat
 /** This business's flat discount % on a product; 0 when none (or before migration v94). */
 export async function productFlatDiscount(productId: string): Promise<number> {
   try {
-    const r = (await flatDiscountsRepo.list({ where: "product_id = ?", params: [productId] }))[0];
+    const [r] = await dbSelect<FlatDiscountRow>(
+      `SELECT * FROM product_flat_discounts WHERE deleted_at IS NULL AND tenant_id = ? AND product_id = ? ORDER BY created_at DESC`,
+      [requireCurrentTenantId(), productId],
+      { entry: true }
+    );
     return r ? Number(r.discount_pct) || 0 : 0;
   } catch {
     return 0;

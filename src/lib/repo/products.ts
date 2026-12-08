@@ -1,4 +1,4 @@
-﻿import { dbSelect, dbExecute } from "../db";
+﻿import { dbSelect, dbExecute, type ReadOptions } from "../db";
 import { assertOwnedRefs, createTenantRepo, requireCurrentTenantId, LINE_REFS } from "./base";
 import { useAuthStore } from "../../store/authStore";
 import { sharedCatalogGroupsFor, sharedCatalogWhereClause, type SharedCatalogGroup } from "../catalogAccess";
@@ -248,10 +248,11 @@ export async function listProductsForGrid(): Promise<ProductListRow[]> {
   );
 }
 
-export async function getLatestPrice(productId: string): Promise<{ salePrice: number; wholesalePrice: number; mrp: number } | null> {
+export async function getLatestPrice(productId: string, opts: ReadOptions = {}): Promise<{ salePrice: number; wholesalePrice: number; mrp: number } | null> {
   const rows = await dbSelect<{ sale_price: number; wholesale_price: number; mrp: number }>(
     `SELECT sale_price, wholesale_price, mrp FROM price_list WHERE product_id = ? AND tenant_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`,
-    [productId, currentTenantId()]
+    [productId, currentTenantId()],
+    opts
   );
   if (!rows[0]) return null;
   return { salePrice: rows[0].sale_price, wholesalePrice: rows[0].wholesale_price, mrp: rows[0].mrp };
@@ -316,7 +317,8 @@ export async function findProductByBarcode(code: string): Promise<Product[]> {
      WHERE p.barcode = ? AND p.deleted_at IS NULL AND ${notServiceSql("p")}
        AND (+p.tenant_id = ?${shared ? ` OR (${shared.clause})` : ""})
      ORDER BY (p.tenant_id IS NULL), p.name LIMIT 10`,
-    [barcode, t, ...(shared?.params ?? [])]
+    [barcode, t, ...(shared?.params ?? [])],
+    { entry: true }
   );
 }
 
@@ -335,7 +337,8 @@ export async function searchProductsByNameOrBarcode(term: string, opts: { servic
     return dbSelect<Product>(
       `SELECT * FROM products WHERE deleted_at IS NULL AND tenant_id = ? AND product_classification = ?
          AND (name LIKE ? OR barcode LIKE ? OR pct_code LIKE ?) ORDER BY name ASC LIMIT ${limit}`,
-      [tenantId, PRA_SERVICE, like, like, like]
+      [tenantId, PRA_SERVICE, like, like, like],
+      { entry: true }
     );
   }
   // A whole barcode is looked up exactly: at once, however large the catalogue.
@@ -355,18 +358,20 @@ export async function searchProductsByNameOrBarcode(term: string, opts: { servic
      WHERE p.id IN (SELECT b.product_id FROM product_batches b WHERE b.tenant_id = ? AND b.deleted_at IS NULL AND b.qty > 0)
        AND p.deleted_at IS NULL AND ${notServiceSql("p")} AND (+p.tenant_id = ?${shared ? ` OR (${shared.clause})` : ""})${match.clause}
      ORDER BY p.name LIMIT ${limit}`,
-    [tenantId, tenantId, ...(shared?.params ?? []), ...match.params]
+    [tenantId, tenantId, ...(shared?.params ?? []), ...match.params],
+    { entry: true }
   ));
   // 2. The business's other products.
   if (found.size < limit) {
     add(await dbSelect<Product>(
       `SELECT p.* FROM products p WHERE p.tenant_id = ? AND p.deleted_at IS NULL AND ${notServiceSql("p")}${match.clause} ORDER BY p.name LIMIT ${limit}`,
-      [tenantId, ...match.params]
+      [tenantId, ...match.params],
+      { entry: true }
     ));
   }
   // 3. The shared catalogue.
   if (shared && found.size < limit) {
-    add(await searchCatalogue<Product>({ where: `p.deleted_at IS NULL AND ${shared.clause} AND ${notServiceSql("p")}`, params: shared.params, term, limit, anywhere: found.size === 0 }));
+    add(await searchCatalogue<Product>({ where: `p.deleted_at IS NULL AND ${shared.clause} AND ${notServiceSql("p")}`, params: shared.params, term, limit, anywhere: found.size === 0, entry: true }));
   }
   return [...found.values()];
 }

@@ -73,7 +73,7 @@ interface Bridge {
   confirmDeviceKey(a: { requestId: string; code: string }): Promise<Res<DesktopStatus>>;
   query(a: { sql: string; params: unknown[] }): Promise<Res<Record<string, unknown>[]>>;
   /** Online: the local copy's answer when it can give one (same login and branch, up to date), else { local: false }. */
-  read?(a: { sql: string; params: unknown[]; userId: string | null; branch: string }): Promise<Res<{ local: true; rows: Record<string, unknown>[] } | { local: false }>>;
+  read?(a: { sql: string; params: unknown[]; userId: string | null; branch: string; entry?: boolean }): Promise<Res<{ local: true; rows: Record<string, unknown>[] } | { local: false }>>;
   createSale(a: OfflineSaleInput): Promise<Res<OfflineSaleResult>>;
   /** Offline: a distribution / electronics save made on this computer's copy (desktop 0.3+). */
   moduleCall?(a: { module: string; fn: string; args: unknown[] }): Promise<Res<{ result: unknown; offlineRef: string; callId: string }>>;

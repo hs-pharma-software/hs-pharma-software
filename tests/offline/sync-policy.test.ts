@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CATALOGUE_STALE_MS, COPY_FRESH_MS, RENEW_ALLOWANCE_MS, RENEW_RETRY_MS, SALES_SYNC_MS, SALES_SYNC_RETRY_MS, copyBehind, copyFresh, salesSyncDue, syncNeeded, writesCatalogue } from "../../desktop/src/core/syncPolicy.ts";
+import { CATALOGUE_STALE_MS, COPY_FRESH_MS, RENEW_ALLOWANCE_MS, RENEW_RETRY_MS, SALES_SYNC_MS, SALES_SYNC_RETRY_MS, copyBehind, copyFresh, salesSyncDue, syncNeeded, writesCatalogue, entryFromCopy, SAVE_RUNNING_MS } from "../../desktop/src/core/syncPolicy.ts";
 import { SESSION_EXPIRED_EVENT, confirmSessionEnded } from "@/lib/serverMode";
 import { inTurn } from "@/lib/saveQueue";
 import { useAuthStore } from "@/store/authStore";
@@ -111,4 +111,16 @@ test("an edit of a shared product, unit or category brings the shared catalogue 
   assert.equal(writesCatalogue("/api/db/", save("SELECT * FROM products")), false);
   assert.equal(writesCatalogue("/api/other/", save("UPDATE products SET name = ?")), false);
   assert.equal(writesCatalogue("/api/db/", "not json"), false);
+});
+
+test("while a bill is being saved, the next bill's look-ups come from this computer's copy", () => {
+  const now = 1_000_000_000;
+  const s = { entry: true, savesOnTheWay: 1, lastWriteAt: now - 500, caughtUpFrom: now - 5_000, now };
+  assert.equal(entryFromCopy(s), true);
+  // Between two steps of the save.
+  assert.equal(entryFromCopy({ ...s, savesOnTheWay: 0 }), true);
+  // Nothing being saved, another kind of read, or an old copy: as before.
+  assert.equal(entryFromCopy({ ...s, savesOnTheWay: 0, lastWriteAt: now - SAVE_RUNNING_MS }), false);
+  assert.equal(entryFromCopy({ ...s, entry: false }), false);
+  assert.equal(entryFromCopy({ ...s, caughtUpFrom: now - COPY_FRESH_MS - 1 }), false);
 });

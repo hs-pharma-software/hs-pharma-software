@@ -39,13 +39,15 @@ export interface CatalogueSearch {
   in?: string[];
   /** False when something was already found elsewhere: no search anywhere then. */
   anywhere?: boolean;
+  /** A look-up for the bill being typed (see `ReadOptions` in db.ts). */
+  entry?: boolean;
 }
 
 export async function searchCatalogue<T extends { id: string }>(q: CatalogueSearch): Promise<T[]> {
   const words = searchWords(q.term);
   const columns = q.columns ?? "p.*";
   // Nothing typed: the first names.
-  if (!words.length) return dbSelect<T>(`SELECT ${columns} FROM products p WHERE ${q.where} ORDER BY p.name LIMIT ${q.limit}`, q.params);
+  if (!words.length) return dbSelect<T>(`SELECT ${columns} FROM products p WHERE ${q.where} ORDER BY p.name LIMIT ${q.limit}`, q.params, { entry: q.entry });
   const found = new Map<string, T>();
   const rest = wordsAnywhere(words.slice(1), q.in);
   for (const column of ["name", "description"] as const) {
@@ -53,7 +55,8 @@ export async function searchCatalogue<T extends { id: string }>(q: CatalogueSear
     const start = startsWith(column, words[0]);
     const rows = await dbSelect<T>(
       `SELECT ${columns} FROM products p WHERE ${start.clause} AND ${q.where}${rest.clause} ORDER BY p.${column} COLLATE NOCASE LIMIT ${q.limit}`,
-      [...start.params, ...q.params, ...rest.params]
+      [...start.params, ...q.params, ...rest.params],
+      { entry: q.entry }
     );
     for (const r of rows) if (found.size < q.limit) found.set(r.id, r);
   }
@@ -63,7 +66,8 @@ export async function searchCatalogue<T extends { id: string }>(q: CatalogueSear
     const all = wordsAnywhere(words, q.in);
     return dbSelect<T>(
       `SELECT ${columns} FROM products p WHERE ${q.where}${all.clause} ORDER BY +p.name LIMIT ${q.limit}`,
-      [...q.params, ...all.params]
+      [...q.params, ...all.params],
+      { entry: q.entry }
     );
   }
   return [...found.values()];

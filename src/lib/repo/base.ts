@@ -122,6 +122,11 @@ export function createRepo<T extends BaseRow>(table: string) {
 /** Catalog tables whose rows may be shared across pharmacy-family tenants. */
 const SHARED_CATALOG_TABLES = new Set(["products", "categories", "sub_categories", "uoms"]);
 
+/** Ids found to be this business's, remembered for a short while: a bill checks all its products and units in
+ * one question before saving, instead of two more for every line. Refusals are never remembered. */
+const confirmedRefs = new Map<string, number>();
+const CONFIRMED_MS = 2 * 60_000;
+
 /** Throws unless every non-empty id belongs to the logged-in tenant OR is a
  * shared catalog row accessible to the tenant's business type.
  *
@@ -133,25 +138,41 @@ export async function assertOwnedRefs(refs: [table: string, id: string | null | 
   const tenantId = requireCurrentTenantId();
   const bType = useAuthStore.getState().currentTenant?.businessType;
   const sharedGroups = sharedCatalogGroupsFor(bType);
+  const now = Date.now();
+  const key = (table: string, id: string) => `${tenantId}|${bType}|${table}|${id}`;
+  const confirmed = (table: string, id: string) => (confirmedRefs.get(key(table, id)) ?? 0) > now;
 
-  for (const [table, id, label] of refs) {
-    if (!id) continue;
-    let rows: { id: string }[];
-    if (sharedGroups.length && SHARED_CATALOG_TABLES.has(table)) {
-      if (table === "uoms") {
-        // UOMs have no catalog_group column — shared ones are simply tenant_id IS NULL.
-        rows = await dbSelect<{ id: string }>(
-          `SELECT id FROM uoms WHERE id = ? AND deleted_at IS NULL AND (tenant_id = ? OR tenant_id IS NULL)`,
-          [id, tenantId]
-        );
+  const ask = new Map<string, Set<string>>();
+  for (const [table, id] of refs) {
+    if (!id || confirmed(table, id)) continue;
+    if (!ask.has(table)) ask.set(table, new Set());
+    ask.get(table)!.add(id);
+  }
+  for (const [table, wanted] of ask) {
+    const all = [...wanted];
+    for (let i = 0; i < all.length; i += 100) {
+      const ids = all.slice(i, i + 100);
+      const marks = ids.map(() => "?").join(", ");
+      let rows: { id: string }[];
+      if (sharedGroups.length && SHARED_CATALOG_TABLES.has(table)) {
+        if (table === "uoms") {
+          // UOMs have no catalog_group column — shared ones are simply tenant_id IS NULL.
+          rows = await dbSelect<{ id: string }>(
+            `SELECT id FROM uoms WHERE id IN (${marks}) AND deleted_at IS NULL AND (tenant_id = ? OR tenant_id IS NULL)`,
+            [...ids, tenantId]
+          );
+        } else {
+          const { clause, params } = sharedCatalogWhereClause(tenantId, sharedGroups);
+          rows = await dbSelect<{ id: string }>(`SELECT id FROM ${table} WHERE id IN (${marks}) AND ${clause}`, [...ids, ...params]);
+        }
       } else {
-        const { clause, params } = sharedCatalogWhereClause(tenantId, sharedGroups);
-        rows = await dbSelect<{ id: string }>(`SELECT id FROM ${table} WHERE id = ? AND ${clause}`, [id, ...params]);
+        rows = await dbSelect<{ id: string }>(`SELECT id FROM ${table} WHERE id IN (${marks}) AND tenant_id = ?`, [...ids, tenantId]);
       }
-    } else {
-      rows = await dbSelect<{ id: string }>(`SELECT id FROM ${table} WHERE id = ? AND tenant_id = ?`, [id, tenantId]);
+      for (const r of rows) confirmedRefs.set(key(table, r.id), now + CONFIRMED_MS);
     }
-    if (!rows.length) throw new Error(`${label} not found in this business.`);
+  }
+  for (const [table, id, label] of refs) {
+    if (id && !confirmed(table, id)) throw new Error(`${label} not found in this business.`);
   }
 }
 

@@ -1,4 +1,5 @@
-﻿import { dbExecute, dbSelect } from "../db";
+﻿import { dbExecute, dbSelect, type ReadOptions } from "../db";
+import { isTauriShell } from "../platform";
 import { nowIso } from "../id";
 import { recordOutbox } from "../sync/outbox";
 import { productBatchesRepo } from "./products";
@@ -15,7 +16,7 @@ function currentTenantId(): string | null {
  * people selling or receiving the same batch at once can't overwrite each
  * other. A take is refused when the batch does not hold it (within rounding);
  * a result within rounding of 0 is 0. Returns whether the batch changed. */
-async function changeBatchQty(batchId: string, change: number, extra: { purchase_price?: number } = {}): Promise<boolean> {
+async function changeBatchQty(batchId: string, change: number, extra: { purchase_price?: number; expiry_date?: string; location?: string } = {}): Promise<boolean> {
   const ts = nowIso();
   const sets = [`qty = CASE WHEN ABS(qty + ?) <= ? THEN 0 ELSE qty + ? END`, "updated_at = ?"];
   const params: unknown[] = [change, STOCK_EPS, change, ts];
@@ -23,11 +24,18 @@ async function changeBatchQty(batchId: string, change: number, extra: { purchase
     sets.push("purchase_price = ?");
     params.push(extra.purchase_price);
   }
+  for (const column of ["expiry_date", "location"] as const) {
+    if (extra[column] == null) continue;
+    sets.push(`${column} = ?`);
+    params.push(extra[column]);
+  }
   const r = await dbExecute(
     `UPDATE product_batches SET ${sets.join(", ")} WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL${change < 0 ? " AND qty + ? >= ?" : ""}`,
     [...params, batchId, currentTenantId(), ...(change < 0 ? [change, -STOCK_EPS] : [])]
   );
   if (!r.rowsAffected) return false;
+  // Only the desktop's outbox needs the row back: elsewhere reading it again is one more wait on every line.
+  if (!isTauriShell()) return true;
   const row = await productBatchesRepo.get(batchId);
   if (row) await recordOutbox("product_batches", batchId, "update", row as unknown as Record<string, unknown>);
   return true;
@@ -58,8 +66,23 @@ export async function receiveStock(input: {
   purchasePrice: number;
   expiryDate: string | null;
   location: string | null;
-}): Promise<ProductBatch> {
-  if (input.batchNo) {
+}, known?: Map<string, ProductBatch>): Promise<ProductBatch> {
+  const key = `${input.productId}|${input.batchNo}`;
+  if (input.batchNo && known) {
+    const row = known.get(key);
+    if (row) {
+      const change = {
+        ...(input.purchasePrice ? { purchase_price: input.purchasePrice } : {}),
+        ...(input.expiryDate != null ? { expiry_date: input.expiryDate } : {}),
+        ...(input.location != null ? { location: input.location } : {}),
+      };
+      if (await changeBatchQty(row.id, input.qty, change)) {
+        const after = { ...row, ...change, qty: Number(row.qty) + input.qty };
+        known.set(key, after);
+        return after;
+      }
+    }
+  } else if (input.batchNo) {
     const existing = await dbSelect<ProductBatch>(
       `SELECT * FROM product_batches WHERE product_id = ? AND batch_no = ? AND tenant_id = ? AND deleted_at IS NULL LIMIT 1`,
       [input.productId, input.batchNo, currentTenantId()]
@@ -73,7 +96,7 @@ export async function receiveStock(input: {
       return updated as ProductBatch;
     }
   }
-  return productBatchesRepo.create({
+  const created = await productBatchesRepo.create({
     product_id: input.productId,
     batch_no: input.batchNo,
     qty: input.qty,
@@ -81,6 +104,26 @@ export async function receiveStock(input: {
     expiry_date: input.expiryDate,
     location: input.location,
   });
+  if (input.batchNo) known?.set(key, created);
+  return created;
+}
+
+/** The numbered stock rows a purchase may add to, asked once for all its lines (then given to `receiveStock`). */
+export async function batchesToReceiveInto(productIds: string[]): Promise<Map<string, ProductBatch>> {
+  const ids = [...new Set(productIds)];
+  const known = new Map<string, ProductBatch>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const some = ids.slice(i, i + 100);
+    const rows = await dbSelect<ProductBatch>(
+      `SELECT * FROM product_batches WHERE tenant_id = ? AND product_id IN (${some.map(() => "?").join(", ")}) AND deleted_at IS NULL AND batch_no IS NOT NULL AND batch_no <> ''`,
+      [currentTenantId(), ...some]
+    );
+    for (const r of rows) {
+      const key = `${r.product_id}|${r.batch_no}`;
+      if (!known.has(key)) known.set(key, r);
+    }
+  }
+  return known;
 }
 
 /** Manually adds quantity (base units) to one existing batch of the
@@ -133,13 +176,31 @@ export interface ProductBatchOption {
   purchase_price: number;
 }
 
-export async function listAvailableBatches(productId: string): Promise<ProductBatchOption[]> {
+export async function listAvailableBatches(productId: string, opts: ReadOptions = {}): Promise<ProductBatchOption[]> {
   return dbSelect<ProductBatchOption>(
     `SELECT id, batch_no, expiry_date, qty, purchase_price FROM product_batches
      WHERE product_id = ? AND tenant_id = ? AND deleted_at IS NULL AND qty > 0
      ORDER BY (expiry_date IS NULL), expiry_date ASC`,
-    [productId, currentTenantId()]
+    [productId, currentTenantId()],
+    opts
   );
+}
+
+/** `listAvailableBatches` for all of a bill's products in one question. */
+export async function listBatchesFor(productIds: string[]): Promise<Map<string, ProductBatchOption[]>> {
+  const ids = [...new Set(productIds)];
+  const found = new Map<string, ProductBatchOption[]>(ids.map((id) => [id, []]));
+  for (let i = 0; i < ids.length; i += 100) {
+    const some = ids.slice(i, i + 100);
+    const rows = await dbSelect<ProductBatchOption & { product_id: string }>(
+      `SELECT id, product_id, batch_no, expiry_date, qty, purchase_price FROM product_batches
+       WHERE tenant_id = ? AND product_id IN (${some.map(() => "?").join(", ")}) AND deleted_at IS NULL AND qty > 0
+       ORDER BY (expiry_date IS NULL), expiry_date ASC`,
+      [currentTenantId(), ...some]
+    );
+    for (const r of rows) found.get(r.product_id)?.push(r);
+  }
+  return found;
 }
 
 /** Who supplied each batch: the supplier of the latest purchase of that
