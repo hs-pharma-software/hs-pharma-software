@@ -430,7 +430,7 @@ export function createDistStore(db: DistDb, context: () => DistContext) {
     const r = await db.select<{ t: string }>(`SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS t`);
     return r[0].t;
   }
-  const today = () => ymd(db.now());
+  const today = () => db.today?.() ?? ymd(db.now());
 
   // ── Configuration ───────────────────────────────────────────────────
   async function config() {
@@ -1608,6 +1608,36 @@ export function createDistStore(db: DistDb, context: () => DistContext) {
       const t = whtTreatment(settings, { ntn: c.ntn, cnic: c.cnic, taxClass: c.tax_class, atlStatus: c.atl_status, atlCheckedAt: c.atl_checked_at, atlSource: c.atl_source }, await dbNow());
       const { basePaisa, amountPaisa } = whtAmount(settings, calc, t.rate);
       return { treatment: t, base: toRupees(basePaisa), amount: toRupees(amountPaisa), goods: toRupees(calc.totalPaisa), payable: toRupees(calc.totalPaisa + amountPaisa) };
+    },
+    /** What a booking of these lines would come to, with nothing written (createBooking's own pricing). */
+    async previewBooking(input: { lines: LineIn[] }) {
+      await need("bookings.create");
+      const prepared = await priceLines(input.lines, { salesman: await mySalesman() });
+      const calc = calcDoc(prepared.map((x) => ({ qty: x.qty, price: x.price, discount: x.discount, taxRate: x.p.sales_tax_rate })), 0);
+      return {
+        gross: toRupees(calc.grossPaisa), discount: toRupees(calc.discountPaisa), tax: toRupees(calc.taxPaisa), goods: toRupees(calc.totalPaisa),
+        wht: 0, payable: toRupees(calc.totalPaisa),
+        lines: prepared.map((x, i) => ({ productId: x.p.id, bonus: x.bonus, total: toRupees(calc.lines[i].totalPaisa), stock: Number(x.p.stock) || 0, short: false })),
+      };
+    },
+    /** What createSale would work out (same pricing, schemes and withholding), with nothing written. */
+    async previewSale(input: { customerId: string; lines: LineIn[]; billDiscount?: number; wht?: WhtOverride }) {
+      await need("invoices.create");
+      const { settings } = await cfg();
+      const c = await owned<DistCustomer>("dist_customers", input.customerId, "Customer");
+      const prepared = await priceLines(input.lines, {});
+      const billDiscount = Math.max(0, Number(input.billDiscount) || 0);
+      if (billDiscount > 0) await need("invoices.discount");
+      const calc = calcDoc(prepared.map((x) => ({ qty: x.qty, price: x.price, discount: x.discount, taxRate: x.p.sales_tax_rate })), billDiscount);
+      const t = whtTreatment(settings, { ntn: c.ntn, cnic: c.cnic, taxClass: c.tax_class, atlStatus: c.atl_status, atlCheckedAt: c.atl_checked_at, atlSource: c.atl_source }, await dbNow());
+      const rate = input.wht?.rate != null ? Number(input.wht.rate) : t.rate;
+      if (rate !== t.rate) await need("invoices.edit_wht_rate");
+      const { basePaisa, amountPaisa } = whtAmount(settings, calc, rate);
+      return {
+        gross: toRupees(calc.grossPaisa), discount: toRupees(calc.discountPaisa), tax: toRupees(calc.taxPaisa), goods: toRupees(calc.totalPaisa),
+        treatment: t, rate, base: toRupees(basePaisa), wht: toRupees(amountPaisa), payable: toRupees(calc.totalPaisa + amountPaisa),
+        lines: prepared.map((x, i) => ({ productId: x.p.id, bonus: x.bonus, total: toRupees(calc.lines[i].totalPaisa), stock: Number(x.p.stock) || 0, short: !settings.stock.allowNegative && x.qty + x.bonus > Number(x.p.stock) })),
+      };
     },
     async createSale(input: { customerId: string; lines: LineIn[]; billDiscount?: number; payments?: PaymentIn[]; description?: string | null; wht?: WhtOverride; salesmanId?: string | null; date?: string }) {
       await need("invoices.create");

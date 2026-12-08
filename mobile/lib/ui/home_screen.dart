@@ -70,12 +70,12 @@ class _HomeScreenState extends State<HomeScreen> {
       child: ListView(padding: const EdgeInsets.fromLTRB(12, 14, 12, 24), children: [
         // Today at a glance, then New Invoice / New Purchase.
         _TodayCard(day: day, business: boot.businessName, d: d),
-        if (canSell || canBuy) ...[
+        if (boot.canSell || canBuy) ...[
           const SizedBox(height: 12),
           Row(children: [
-            if (canSell)
+            if (boot.canSell)
               Expanded(child: GradientButton(label: 'New Invoice', icon: Icons.description_outlined, colors: const [Color(0xFF047857), saleGreen], onPressed: widget.onNewInvoice)),
-            if (canSell && canBuy) const SizedBox(width: 10),
+            if (boot.canSell && canBuy) const SizedBox(width: 10),
             if (canBuy)
               Expanded(child: GradientButton(label: 'New Purchase', icon: Icons.shopping_cart_outlined, colors: const [Color(0xFF1D4ED8), purchaseBlue], onPressed: widget.onNewPurchase)),
           ]),

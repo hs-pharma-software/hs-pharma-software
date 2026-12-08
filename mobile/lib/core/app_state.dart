@@ -3,6 +3,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api.dart';
 import 'dist.dart';
+import 'dist_sales.dart';
 import 'duty.dart';
 import 'fbr.dart';
 import 'geo.dart';
@@ -36,6 +37,9 @@ class AppState extends ChangeNotifier {
   String get _scope => '${boot!.businessId}.${api.branchId ?? 'main'}.${boot!.userId}';
   LocalStore get localStore => _store(_scope);
   PurchaseQueue get purchaseQueue => _queues.putIfAbsent(_scope, () => PurchaseQueue(localStore, api));
+
+  final Map<String, OrderQueue> _orderQueues = {};
+  OrderQueue get orderQueue => _orderQueues.putIfAbsent(_scope, () => OrderQueue(localStore, api));
 
   final Map<String, DutyTracker> _duties = {};
 
@@ -189,6 +193,7 @@ class AppState extends ChangeNotifier {
     api.branchId = null;
     boot = null;
     _queues.clear();
+    _orderQueues.clear();
     startedOffline = false;
     try {
       await _store('device').delete('bootstrap');

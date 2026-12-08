@@ -8,7 +8,7 @@ import 'ui/states.dart';
 import 'ui/theme.dart';
 
 /// Shown on the sign-in screen; keep in step with `version:` in pubspec.yaml.
-const appVersion = '3.7.0';
+const appVersion = '3.8.0';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -52,6 +52,7 @@ class _MavinAppState extends State<MavinApp> with WidgetsBindingObserver {
     state.renewIfDue();
     if (state.boot?.businessType == 'distributor') {
       state.purchaseQueue.send();
+      state.orderQueue.send();
       state.duty.restore();
     }
   }

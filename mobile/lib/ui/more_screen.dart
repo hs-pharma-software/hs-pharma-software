@@ -4,6 +4,8 @@ import '../core/models.dart';
 import '../main.dart';
 import 'shell.dart' show openNewInvoice, openNewPurchase, AccountPanel;
 import 'books_screen.dart';
+import 'dist_bookings_screen.dart';
+import 'dist_sales_screen.dart';
 import 'duty_screen.dart';
 import 'list_screen.dart';
 import 'products_screen.dart';
@@ -25,6 +27,9 @@ Widget? nativePageFor(String title, String path) {
     '/cash-register' => const CashRegisterScreen(),
     '/expenses' => const ExpensesScreen(),
     '/invoices' => const SalesScreen(),
+    '/dist/invoices' => const DistSalesScreen(),
+    '/dist/bookings' => const DistBookingsScreen(),
+    '/dist/field' => const DistBookingsScreen(field: true),
     '/products' || '/stock' => Scaffold(appBar: AppBar(title: Text(title)), body: const ProductsScreen()),
     _ => switch (_lists[p]) { final key? => ListPageScreen(listKey: key, title: title), _ => null },
   };
@@ -126,13 +131,13 @@ class _MoreScreenState extends State<MoreScreen> {
             ]),
           ),
         ),
-        if (b.section('invoices') != null || b.canBuy)
+        if (b.canSell || b.canBuy)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: Row(children: [
-              if (b.section('invoices') != null)
+              if (b.canSell)
                 Expanded(child: GradientButton(label: 'Invoice', icon: Icons.add_rounded, colors: const [saleGreen, mavinGreen], onPressed: () => openNewInvoice(context))),
-              if (b.section('invoices') != null && b.canBuy) const SizedBox(width: 10),
+              if (b.canSell && b.canBuy) const SizedBox(width: 10),
               if (b.canBuy)
                 Expanded(child: GradientButton(label: 'Purchase', icon: Icons.add_rounded, colors: const [purchaseBlue, Color(0xFF3B82F6)], onPressed: () => openNewPurchase(context))),
             ]),

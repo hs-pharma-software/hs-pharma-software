@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { createDistStore, DistError, type DistDb, type DistContext } from "../lib/dist/store.ts";
 import { callContext } from "../offline/calls.ts";
 import { checkStatements, HttpError } from "./db";
-import type { Sql } from "./subSupers";
+import { BUSINESS_TIMEZONE, type Sql } from "./subSupers";
 import type { Caller } from "./sqlPolicy";
 import type { Schema, Scope } from "./tenantScope";
 
@@ -18,15 +18,15 @@ export interface DistEnv {
   branch?: Scope["branch"];
 }
 
-type Execute = Pick<Sql, "execute">;
+export type Execute = Pick<Sql, "execute">;
 const arg = (v: unknown) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function contextOf(env: DistEnv): Promise<DistContext> {
+export async function contextOf(env: DistEnv): Promise<DistContext> {
   const c = env.caller;
   if (!c.tenantId) throw new HttpError(403, "This login is not attached to a business.");
   if (c.businessType !== "distributor") throw new HttpError(403, "This account is not a Wholesaler / Distributor.");
-  if (c.role !== "owner" && c.role !== "staff") throw new HttpError(403, "This login cannot make purchases.");
+  if (c.role !== "owner" && c.role !== "staff") throw new HttpError(403, "This login cannot use the distributor screens.");
   const u = (await env.sql.execute(`SELECT username, display_name FROM users WHERE id = ? AND tenant_id = ?`, [c.userId, c.tenantId])).rows[0];
   return callContext({
     tenantId: c.tenantId, businessType: c.businessType, userId: c.userId, userName: String(u?.display_name || u?.username || ""),
@@ -34,7 +34,10 @@ async function contextOf(env: DistEnv): Promise<DistContext> {
   });
 }
 
-function storeOver(env: DistEnv, x: Execute, ctx: DistContext, newId: () => string) {
+/** The day it is for the business: documents are dated by it, not by the server's UTC clock. */
+const businessDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+export function storeOver(env: DistEnv, x: Execute, ctx: DistContext, newId: () => string) {
   const run = (q: string, p: unknown[]) => {
     const [checked] = checkStatements(env.caller, [{ sql: q, args: p }], env.schema.names, env.schema.schema, env.branch);
     return x.execute(checked.sql, p.map(arg));
@@ -45,12 +48,13 @@ function storeOver(env: DistEnv, x: Execute, ctx: DistContext, newId: () => stri
     outbox: async () => undefined,
     newId,
     now: () => new Date(),
+    today: businessDay,
   };
   return createDistStore(db, () => ctx);
 }
 
 /** A store refusal as the answer the app shows. */
-async function answered<T>(work: () => Promise<T>): Promise<T> {
+export async function answered<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (e) {

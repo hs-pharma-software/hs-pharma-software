@@ -1,8 +1,18 @@
-# MAVIN Business 3.7.0: backend changes and release steps
+# MAVIN Business: backend changes and release steps
 
-Published 2026-12-08: migration v120 applied, server deployed, and the APK offered on www.mavin.pk/download.
+3.8.0 (2026-12-08): distributor sales, bookings and deliveries on the phone. Server change only, no migration. 3.7.0 (the same day) added purchase and duty with migration v120.
 
-## What changed on the server
+## What 3.8.0 changed on the server
+
+| Change | Where |
+|---|---|
+| Sales invoices, returns, payments, bookings and deliveries for the app | `src/server/appDistSales.ts`, `src/app/api/app/dist/route.server.ts`, `src/server/appDist.ts` |
+| Sale and booking previews that write nothing | `src/lib/dist/store.ts` |
+| Documents saved from the app are dated by the Pakistan day, not the server's UTC day (3.7.0 purchases saved between midnight and 5 am got the previous day) | `src/server/appDist.ts`, `src/lib/dist/store.ts`, `src/lib/restaurant/store.ts` |
+
+An invoice, payment or return carries an id made on the phone, and a booking a reference, so sending one again returns the saved one. A booking can be invoiced once only.
+
+## What 3.7.0 changed on the server
 
 | Change | Where |
 |---|---|
@@ -14,15 +24,14 @@ Published 2026-12-08: migration v120 applied, server deployed, and the APK offer
 
 A purchase carries an id made on the phone, so sending it again returns the saved purchase instead of making a second one. A repeated location reading is ignored.
 
-## Release order (used for 3.7.0, and the one to repeat)
+## Release order
 
-The new app's distributor purchase and duty screens call the new endpoint, so the server goes first.
+The new app's distributor screens call the server's new actions, so the server goes first.
 
-1. Back up: `node scripts/backup-turso-snapshot.cjs`
-2. Check, then apply the migration: `node scripts/migrate-turso.cjs --check`, then `node scripts/migrate-turso.cjs --from=120`
-3. Commit and push only the files in the table above, with their tests, `src/lib/schemaVersion.ts`, `mobile/` and `docs/android/` (a push to `main` deploys). The working tree also holds other unpublished work, including `package.json` and `next.config.ts` changes that are not part of this.
-4. Sign in as a distributor on one phone and try a purchase and a duty session against the live server.
-5. Share the APK.
+1. If the release has a migration: back up (`node scripts/backup-turso-snapshot.cjs`), then `node scripts/migrate-turso.cjs --check` and `--from=<version>`.
+2. Commit and push only the release's own files with their tests, `mobile/` and `docs/android/` (a push to `main` deploys). The working tree also holds other unpublished work.
+3. Add the new APK under `public/downloads/android/`, update `src/config/androidRelease.ts`, and push.
+4. Sign in as a distributor on one phone and try the new screens against the live server.
 
 ## Building the APK
 
@@ -31,7 +40,7 @@ cd mobile
 C:\flutter\bin\flutter build apk --release --target-platform android-arm,android-arm64
 ```
 
-Output: `mobile/build/app/outputs/flutter-apk/app-release.apk`. The signing key is read from `D:\Pharmacy\mavin-android\signing` (or `MAVIN_SIGNING_DIR`) and is not in the repository. It is the same key as the published app, so 3.7.0 installs over 3.6.0. Without `--target-platform` the file grows from 45 MB to 70 MB with code for x86 emulators. 3.7.0 is larger than 3.6.0 (35 MB) mainly because of the barcode reader.
+Output: `mobile/build/app/outputs/flutter-apk/app-release.apk`. The signing key is read from `D:\Pharmacy\mavin-android\signing` (or `MAVIN_SIGNING_DIR`) and is not in the repository. It is the same key as the published app, so each version installs over the one before. Without `--target-platform` the file grows from 45 MB to 70 MB with code for x86 emulators. 3.7.0 grew from 35 MB mainly because of the barcode reader; 3.8.0 adds PDF and printing.
 
 ## Not built
 

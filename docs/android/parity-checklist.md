@@ -1,6 +1,6 @@
 # MAVIN Business for Android: parity checklist
 
-Generated from the menu code (`src/config/nav.ts` through `visibleNavFor`) and the app (`mobile/lib`), 2026-12-08. Actions table updated for app 3.7.0.
+Generated from the menu code (`src/config/nav.ts` through `visibleNavFor`) and the app (`mobile/lib`), 2026-12-08. Actions table updated for app 3.8.0.
 
 ## How to read it
 
@@ -10,7 +10,7 @@ Generated from the menu code (`src/config/nav.ts` through `visibleNavFor`) and t
 
 ## Totals
 
-15 business types, 232 different menu pages: 46 native, 186 web view. No menu page has had all its actions verified. The workflows that were run are in the table below.
+15 business types, 232 different menu pages: 49 native, 183 web view. No menu page has had all its actions verified. The workflows that were run are in the table below.
 
 | Business type | Menu pages | Native | Web view |
 |---|---|---|---|
@@ -21,7 +21,7 @@ Generated from the menu code (`src/config/nav.ts` through `visibleNavFor`) and t
 | Contractor — Simple POS for Digital Invoicing | 70 | 44 | 26 |
 | Restaurant | 48 | 15 | 33 |
 | Electric / Electronics / Solar Store | 43 | 9 | 34 |
-| Wholesaler / Distributor (Pharma or General) | 47 | 9 | 38 |
+| Wholesaler / Distributor (Pharma or General) | 47 | 12 | 35 |
 | Hospital Management / Hospital POS | 102 | 17 | 85 |
 | Clinic Management / Clinic POS | 48 | 23 | 25 |
 | Mobile Shop | 70 | 44 | 26 |
@@ -32,7 +32,7 @@ Generated from the menu code (`src/config/nav.ts` through `visibleNavFor`) and t
 
 ## Actions that are not menu pages
 
-"Emulator" means an Android 17 emulator against a local test server running the real purchase and duty code over a test database. No physical phone and no live server were used.
+"Emulator" means an Android 17 emulator against a local test server running the real distributor code over a test database. No physical phone and no live server were used.
 
 | Action | Android today | Offline in app | Offline on Windows desktop | Verified |
 |---|---|---|---|---|
@@ -48,7 +48,11 @@ Generated from the menu code (`src/config/nav.ts` through `visibleNavFor`) and t
 | Invoice view, PDF, WhatsApp share | Native | No | Print | |
 | Submit to FBR | Native | No | No (needs internet) | |
 | Add product / customer / supplier / salesman from a form | Native | No | No | |
-| Distributor: sale, booking, payment, sale return | Web view | No | Yes | |
+| Distributor: new sales invoice (scheme, discount, batch, withholding, money received) | Native | Yes: cached customers and products, saved and sent later once; dated the day it reaches the server | Yes | Emulator: customer, product search, server total, save. Offline, scheme, batch: tests only |
+| Distributor: invoice view, PDF share and print | Native | No | Print | Emulator: view, Android print preview (A4), share sheet. Latin letters only |
+| Distributor: payment and sale return on an invoice | Native | No; one with an unknown outcome is resent under the same id | Yes | Emulator: payment. Return and resend: tests only |
+| Distributor: new booking, submit, proceed, reject, cancel, make invoice | Native | New booking only | Yes | Emulator: owner submitted, proceeded, invoiced. Salesman location rule, reject, cancel: tests only |
+| Distributor: deliveries (collect, delivered, came back, payment, close) | Native | No | Yes | Emulator: collect, delivered, payment closes it. Came back: tests only |
 | Electronics: sale, quotation, payment, return | Web view | No | Yes | |
 | Radiology: registration to report signing | Web view | No | Yes | |
 | Receipt printing on a thermal printer | Not available | No | Yes | |
@@ -545,9 +549,9 @@ Generated from the menu code (`src/config/nav.ts` through `visibleNavFor`) and t
 | Section | Page | Path | Android | Verified |
 |---|---|---|---|---|
 | Dashboard | Dashboard | `/dashboard` | Native | |
-| Sales | Invoices & Returns | `/dist/invoices` | Web view | |
+| Sales | Invoices & Returns | `/dist/invoices` | Native | |
 | Sales | Receivables & Payables | `/dist/ledger` | Web view | |
-| Bookings | Bookings | `/dist/bookings` | Web view | |
+| Bookings | Bookings | `/dist/bookings` | Native | |
 | Customers | Customers | `/dist/customers` | Web view | |
 | Customers | Customer Map | `/dist/customer-map` | Web view | |
 | Customers | Payment Reminders | `/dist/reminders` | Web view | |
@@ -560,7 +564,7 @@ Generated from the menu code (`src/config/nav.ts` through `visibleNavFor`) and t
 | Salesmen | Salesmen & Targets | `/dist/salesmen` | Web view | |
 | Salesmen | Salaries | `/dist/salaries` | Web view | |
 | Salesmen | Live Salesman Map | `/dist/live-map` | Web view | |
-| Field Panel | Field Panel | `/dist/field` | Web view | |
+| Field Panel | Field Panel | `/dist/field` | Native | |
 | Reports | Reports | `/dist/reports` | Web view | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |

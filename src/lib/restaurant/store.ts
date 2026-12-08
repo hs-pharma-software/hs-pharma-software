@@ -56,6 +56,8 @@ export interface RestDb {
   outbox(table: string, id: string, op: "insert" | "update" | "delete", row: Record<string, unknown> | null): Promise<void>;
   newId(): string;
   now(): Date;
+  /** The business day (YYYY-MM-DD), where this runs on a server whose clock is not the business's. */
+  today?(): string;
 }
 
 export interface RestContext {

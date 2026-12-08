@@ -1,9 +1,13 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/dist_sales.dart';
 import '../core/models.dart';
 import '../main.dart';
+import 'dist_bookings_screen.dart';
+import 'dist_order_screen.dart';
 import 'dist_purchase_screen.dart';
+import 'dist_sales_screen.dart';
 import 'form_bits.dart';
 import 'home_screen.dart';
 import 'invoice_screen.dart';
@@ -16,6 +20,9 @@ import 'theme.dart';
 
 /// Opens Create Invoice (the website's invoice form) as its own page.
 Future<void> openNewInvoice(BuildContext context) {
+  if (AppScope.read(context).boot?.businessType == 'distributor') {
+    return Navigator.push(context, MaterialPageRoute(builder: (_) => const DistOrderScreen(kind: OrderKind.sale)));
+  }
   final k = GlobalKey<InvoiceScreenState>();
   return Navigator.push(context, MaterialPageRoute(builder: (_) => FormPage(title: 'Create Invoice', guard: k, child: InvoiceScreen(key: k))));
 }
@@ -64,6 +71,12 @@ class _ShellState extends State<Shell> {
     }
     if (b.section('invoices') != null) {
       tabs.add(_Tab('sale', 'Sale', Icons.receipt_long_outlined, () => const SalesScreen(embedded: true), title: 'Invoices Details'));
+    }
+    if (b.section('dist_sales') != null) {
+      tabs.add(_Tab('dist_sales', 'Sales', Icons.receipt_long_outlined, () => const DistSalesScreen(embedded: true), title: 'Sales Invoices'));
+    }
+    if (b.section('dist_bookings') != null || b.section('dist_field') != null) {
+      tabs.add(_Tab('dist_bookings', 'Bookings', Icons.assignment_outlined, () => const DistBookingsScreen(embedded: true), title: 'Bookings'));
     }
     if (b.section('stock') != null || b.section('products') != null) {
       tabs.add(_Tab('products', 'Products', Icons.inventory_2_outlined, () => const ProductsScreen(), title: 'Product Details'));

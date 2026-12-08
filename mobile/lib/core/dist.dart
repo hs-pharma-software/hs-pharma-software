@@ -1,12 +1,19 @@
 import 'api.dart';
 import 'doc_id.dart';
 import 'local_store.dart';
+import 'send_queue.dart';
+
+export 'send_queue.dart';
 
 /// Distributor purchases: what is cached, what is being typed and what waits to
 /// be sent. All figures and rules are the server's (src/server/appDist.ts).
 double _num(Object? v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}') ?? 0;
 String? _str(Object? v) => v == null || '$v'.isEmpty ? null : '$v';
-String plain(num v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+/// A number as a person would type it: no trailing ".0", no floating-point tail.
+String plain(num v) {
+  final r = double.parse(v.toStringAsFixed(4));
+  return r == r.roundToDouble() ? r.toInt().toString() : r.toString();
+}
 
 class DistProduct {
   DistProduct({required this.id, required this.code, required this.name, this.barcode, this.company = '', this.unit = '', this.cost = 0, this.stock = 0});
@@ -43,33 +50,36 @@ class DistCatalog {
 
   bool allows(String permission) => can[permission] == true;
 
-  /// The product with this barcode, else with this product code (as the website's picker matches).
-  DistProduct? byCode(String code) {
-    final c = code.trim().toUpperCase();
-    if (c.isEmpty) return null;
-    for (final p in products) {
-      if (p.barcode?.toUpperCase() == c) return p;
-    }
-    for (final p in products) {
-      if (p.code.toUpperCase() == c) return p;
-    }
-    return null;
-  }
+  DistProduct? byCode(String code) => productByCode(products, code);
+  List<DistProduct> search(String query, {int limit = 30}) => searchProducts(products, query, limit: limit);
+}
 
-  /// Every typed word somewhere in the name, code, barcode or company.
-  List<DistProduct> search(String query, {int limit = 30}) {
-    final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    if (words.isEmpty) return const [];
-    final out = <DistProduct>[];
-    for (final p in products) {
-      final all = '${p.name} ${p.code} ${p.barcode ?? ''} ${p.company}'.toLowerCase();
-      if (words.every(all.contains)) {
-        out.add(p);
-        if (out.length == limit) break;
-      }
-    }
-    return out;
+/// The product with this barcode, else with this product code (as the website's picker matches).
+P? productByCode<P extends DistProduct>(List<P> products, String code) {
+  final c = code.trim().toUpperCase();
+  if (c.isEmpty) return null;
+  for (final p in products) {
+    if (p.barcode?.toUpperCase() == c) return p;
   }
+  for (final p in products) {
+    if (p.code.toUpperCase() == c) return p;
+  }
+  return null;
+}
+
+/// Every typed word somewhere in the name, code, barcode or company.
+List<P> searchProducts<P extends DistProduct>(List<P> products, String query, {int limit = 30}) {
+  final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.isEmpty) return const [];
+  final out = <P>[];
+  for (final p in products) {
+    final all = '${p.name} ${p.code} ${p.barcode ?? ''} ${p.company}'.toLowerCase();
+    if (words.every(all.contains)) {
+      out.add(p);
+      if (out.length == limit) break;
+    }
+  }
+  return out;
 }
 
 /// A camera reports the same barcode many times a second. A code counts once,
@@ -105,7 +115,7 @@ class DraftLine {
       };
 }
 
-class PurchaseDraft {
+class PurchaseDraft implements Sendable {
   PurchaseDraft({String? clientId, this.supplierId = '', this.supplierName = '', this.invoiceNo = '', this.paid = '', this.method = 'cash', List<DraftLine>? lines})
       : clientId = clientId ?? newDocId(),
         lines = lines ?? [];
@@ -119,8 +129,10 @@ class PurchaseDraft {
         lines: [for (final l in (j['lines'] as List? ?? const [])) DraftLine.fromJson(l as Map<String, dynamic>)],
       );
 
-  /// The document's id: sending it again can never post the purchase twice.
+  @override
   final String clientId;
+  @override
+  Map<String, dynamic> get request => {'action': 'purchase', 'clientId': clientId, 'input': toInput()};
   String supplierId, supplierName, invoiceNo, paid, method;
   final List<DraftLine> lines;
 
@@ -167,105 +179,15 @@ class PurchaseDraft {
     };
   }
 
+  @override
   Map<String, dynamic> toJson() => {
         'clientId': clientId, 'supplierId': supplierId, 'supplierName': supplierName, 'invoiceNo': invoiceNo, 'paid': paid, 'method': method,
         'lines': [for (final l in lines) l.toJson()],
       };
 }
 
-/// pending: not yet confirmed by MAVIN.pk. failed / conflict: refused, nothing was saved there. synced: posted.
-enum SendState { pending, failed, conflict, synced }
+typedef QueuedPurchase = Queued<PurchaseDraft>;
 
-class QueuedPurchase {
-  QueuedPurchase({required this.draft, required this.at, this.state = SendState.pending, this.error, this.docNo, this.total});
-  factory QueuedPurchase.fromJson(Map<String, dynamic> j) => QueuedPurchase(
-        draft: PurchaseDraft.fromJson(j['draft'] as Map<String, dynamic>),
-        at: DateTime.tryParse('${j['at']}') ?? DateTime.now(),
-        state: SendState.values.asNameMap()['${j['state']}'] ?? SendState.pending,
-        error: _str(j['error']),
-        docNo: j['docNo'] == null ? null : _num(j['docNo']).toInt(),
-        total: j['total'] == null ? null : _num(j['total']),
-      );
-  final PurchaseDraft draft;
-  final DateTime at;
-  SendState state;
-  String? error;
-  int? docNo;
-  double? total;
-
-  Map<String, dynamic> toJson() => {'draft': draft.toJson(), 'at': at.toIso8601String(), 'state': state.name, 'error': error, 'docNo': docNo, 'total': total};
-}
-
-/// Purchases waiting on this phone, sent in the order they were saved.
-class PurchaseQueue {
-  PurchaseQueue(this.store, this.api);
-  final LocalStore store;
-  final Api api;
-  Future<List<QueuedPurchase>>? _loaded;
-  Future<void>? _sending;
-
-  static const _name = 'purchase_queue';
-  static const _keepSynced = 20;
-
-  Future<List<QueuedPurchase>> items() => _loaded ??= store.read(_name).then((kept) => [
-        for (final x in (kept?['items'] as List? ?? const [])) QueuedPurchase.fromJson(x as Map<String, dynamic>),
-      ]);
-
-  Future<void> _save() async => store.write(_name, {'items': [for (final x in await items()) x.toJson()]});
-
-  Future<QueuedPurchase> add(PurchaseDraft draft) async {
-    final all = await items();
-    all.removeWhere((x) => x.draft.clientId == draft.clientId);
-    final q = QueuedPurchase(draft: PurchaseDraft.fromJson(draft.toJson()), at: DateTime.now());
-    all.add(q);
-    await _save();
-    return q;
-  }
-
-  Future<void> remove(QueuedPurchase q) async {
-    (await items()).remove(q);
-    await _save();
-  }
-
-  Future<void> retry(QueuedPurchase q) async {
-    q.state = SendState.pending;
-    q.error = null;
-    await _save();
-    await send();
-  }
-
-  /// Sends what is pending. Only one run at a time.
-  Future<void> send() => _sending ??= _send().whenComplete(() => _sending = null);
-
-  Future<void> _send() async {
-    final all = await items();
-    for (final q in [...all]) {
-      if (q.state != SendState.pending) continue;
-      try {
-        final r = await api.post('/api/app/dist/', {'action': 'purchase', 'clientId': q.draft.clientId, 'input': q.draft.toInput()});
-        q.state = SendState.synced;
-        q.docNo = _num(r['no']).toInt();
-        q.total = _num(r['total']);
-        q.error = null;
-      } on ApiException catch (e) {
-        // No answer, a server fault or an ended session: it may or may not have arrived, so it stays pending.
-        final status = e.status;
-        if (e.offline || status == null || status == 401 || status >= 500) {
-          q.error = e.message;
-          await _save();
-          return;
-        }
-        q.state = status == 409 ? SendState.conflict : SendState.failed;
-        q.error = e.message;
-      }
-      await _save();
-    }
-    final done = all.where((x) => x.state == SendState.synced).toList();
-    if (done.length > _keepSynced) {
-      for (final x in done.take(done.length - _keepSynced)) {
-        all.remove(x);
-      }
-      await _save();
-    }
-  }
+class PurchaseQueue extends SendQueue<PurchaseDraft> {
+  PurchaseQueue(LocalStore store, Api api) : super(store, api, 'purchase_queue', PurchaseDraft.fromJson);
 }

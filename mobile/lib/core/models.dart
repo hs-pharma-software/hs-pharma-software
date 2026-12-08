@@ -110,6 +110,9 @@ class Bootstrap {
   /// A distributor's menu has the page (its sections have their own keys).
   bool hasPage(String path) => sections.any((s) => s.path == path || s.path == '$path/' || s.children.any((c) => c.path == path || c.path == '$path/'));
 
+  /// Has a sales page: Create Invoice, or a distributor's New invoice.
+  bool get canSell => section('invoices') != null || section('dist_sales') != null;
+
   bool get canBuy => section('purchase') != null || (businessType == 'distributor' && hasPage('/dist/purchases'));
 
   String get branchName {
