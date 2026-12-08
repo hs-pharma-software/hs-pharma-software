@@ -57,6 +57,12 @@ function sampleData(business: PrintData["business"], logo: string | null): Print
   };
 }
 
+/** The Windows app: four short ruler slips on the default printer, to find why a receipt prints wrongly. */
+export function testReceiptPrinter() {
+  if (!window.confirm("This prints 4 short test slips with a ruler on the default Windows printer (load the receipt roll). Photograph all four and send them to MAVIN support.")) return;
+  void desktopBridge()?.printTest?.().then((r) => notify(r.ok ? "The 4 test slips were sent to the printer." : r.error)).catch((e) => notify(e instanceof Error ? e.message : String(e)));
+}
+
 /** Print template editor: one tab per paper size, drag blocks to reorder
  * (in the list or directly on the preview), click a block to style it.
  * `tenantId` edits another pharmacy's templates (Super Admin). */
@@ -216,10 +222,7 @@ export function PrintTemplatesModal({ onClose, tenantId }: { onClose: () => void
           {message && <span className="text-xs text-emerald-700">{message}</span>}
           {desktopBridge()?.printTest && (
             <Button
-              onClick={() => {
-                if (!window.confirm("This prints 4 short test slips with a ruler on the default Windows printer (load the receipt roll). Photograph all four and send them to MAVIN support.")) return;
-                void desktopBridge()!.printTest!().then((r) => notify(r.ok ? "The 4 test slips were sent to the printer." : r.error)).catch((e) => notify(e instanceof Error ? e.message : String(e)));
-              }}
+              onClick={testReceiptPrinter}
             >
               Test receipt printer
             </Button>

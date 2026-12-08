@@ -13,7 +13,8 @@ import { loadCompanyProfile, saveCompanyProfile, type CompanyProfile, type RegNu
 import { applyTheme, DEFAULT_THEME, GOOGLE_FONTS, type AppTheme } from "@/lib/theme";
 import { BILLORI_ENABLED_SETTING } from "@/lib/gemini";
 import { useAuthStore } from "@/store/authStore";
-import { PrintTemplatesModal } from "@/components/print/PrintTemplatesModal";
+import { desktopBridge } from "@/lib/desktopBridge";
+import { PrintTemplatesModal, testReceiptPrinter } from "@/components/print/PrintTemplatesModal";
 import { LabReportTemplatesCard } from "@/components/clinic/LabReportTemplatesCard";
 import { FbrSettingsCard } from "@/components/settings/FbrSettingsCard";
 import { LinkedClinicsCard } from "@/components/settings/LinkedClinicsCard";
@@ -440,6 +441,9 @@ function PrintSettingsCard({ tauriReady, onOpenTemplates }: { tauriReady: boolea
   const canEdit = tauriReady && !locked;
   // A lab or radiology centre prints reports and bills on A4 only: no invoice templates or paper choice.
   const reportsOnly = a4OnlyType(useAuthStore((s) => s.currentTenant?.businessType));
+  // The Windows app can test its printer, also when the templates are fixed. Known only once in the browser.
+  const [canTestPrinter, setCanTestPrinter] = useState(false);
+  useEffect(() => setCanTestPrinter(Boolean(desktopBridge()?.printTest)), []);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -480,6 +484,7 @@ function PrintSettingsCard({ tauriReady, onOpenTemplates }: { tauriReady: boolea
         </div>
         <div className="flex items-center gap-2">
           {message && <span className="text-xs text-emerald-600">{message}</span>}
+          {!reportsOnly && canTestPrinter && <Button onClick={testReceiptPrinter}>Test receipt printer</Button>}
           {!reportsOnly && (
             <Button variant="primary" disabled={!canEdit} onClick={onOpenTemplates}>
               Templates
