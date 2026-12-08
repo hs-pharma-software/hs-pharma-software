@@ -1604,7 +1604,13 @@ export function createDistStore(db: DistDb, context: () => DistContext) {
       const { settings } = await cfg();
       const c = await owned<DistCustomer>("dist_customers", customerId, "Customer");
       const prepared = await Promise.all(lines.map(async (l) => ({ p: await owned<DistProduct>("dist_products", l.productId, "Product"), l })));
-      const calc = calcDoc(prepared.map(({ p, l }) => ({ qty: Number(l.qty) || 0, price: l.price == null ? p.trade_price : Number(l.price), discount: Number(l.discount) || 0, taxRate: p.sales_tax_rate })), billDiscount);
+      // The discount as the invoice will take it: %, then extra %, then rupees (priceLines).
+      const calc = calcDoc(prepared.map(({ p, l }) => {
+        const qty = Number(l.qty) || 0;
+        const price = l.price == null ? p.trade_price : Number(l.price);
+        const discount = toRupees(lineDiscountPaisa(Math.round(toPaisa(price) * qty), pctOf(l.discPct), pctOf(l.extraDiscPct), Math.max(0, Number(l.discount) || 0)));
+        return { qty, price, discount, taxRate: p.sales_tax_rate };
+      }), billDiscount);
       const t = whtTreatment(settings, { ntn: c.ntn, cnic: c.cnic, taxClass: c.tax_class, atlStatus: c.atl_status, atlCheckedAt: c.atl_checked_at, atlSource: c.atl_source }, await dbNow());
       const { basePaisa, amountPaisa } = whtAmount(settings, calc, t.rate);
       return { treatment: t, base: toRupees(basePaisa), amount: toRupees(amountPaisa), goods: toRupees(calc.totalPaisa), payable: toRupees(calc.totalPaisa + amountPaisa) };

@@ -8,7 +8,7 @@ import { fullSchemaDb } from "../catalog/fullDb.ts";
 import { sqliteSql } from "./sqliteSql.ts";
 import type { Caller } from "@/server/sqlPolicy";
 import type { Schema } from "@/server/tenantScope";
-import type { DistEnv } from "@/server/appDist";
+import { contextOf, storeOver, type DistEnv } from "@/server/appDist";
 import * as app from "@/server/appDistSales";
 
 const T = "2026-12-08T08:00:00.000Z";
@@ -60,6 +60,15 @@ test("preview matches the invoice and writes nothing; a sale posts once however 
   const view = await app.docView(env(), id);
   assert.deepEqual([view.doc.payable, view.items[0].returnable, view.doc.mobile], [900, 10, "03001234567"]);
   assert.equal((await app.docList(env(), {})).rows.length, 1);
+});
+
+test("the website sale form's total takes the discount percentages, as the saved invoice does", async () => {
+  const store = storeOver(env(), env().sql, await contextOf(env()), randomUUID);
+  const lines = [{ productId: "p1", qty: 10, discPct: 10, extraDiscPct: 5, discount: 5, bonusQty: 0 }];
+  const preview = await store.previewWht("c1", lines);
+  assert.deepEqual([preview.goods, preview.payable], [850, 850]);
+  const saved = await app.saleCreate(env(), randomUUID(), sale({ lines }));
+  assert.equal(saved.total, preview.payable);
 });
 
 test("a sale that cannot be filled changes nothing; another business's customer is not found", async () => {
