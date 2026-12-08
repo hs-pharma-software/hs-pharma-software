@@ -10,15 +10,16 @@
  * then copy latest.yml LAST (installed apps update from it), and update these values. */
 export const WINDOWS_RELEASE = {
   appName: "MAVIN for Windows",
-  versionName: "0.4.13",
+  versionName: "0.4.14",
   /** Release date shown on the website. */
   releaseDate: "2026-12-08",
-  fileName: "MAVIN-Offline-Setup-0.4.13.exe",
-  sizeBytes: 110_667_767,
-  sha256: "E3D2F92B7D40208A736A680A4AF25B36D0233E2AC540E6713B529255213DE935",
+  fileName: "MAVIN-Offline-Setup-0.4.14.exe",
+  sizeBytes: 110_669_257,
+  sha256: "64D20900A9BEC9DA3DFDD402F9CED9FBBC27100FC7C3076C191B93918BCCEC9E",
   needs: "Windows 10 or 11 (64-bit)",
-  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.13.exe",
+  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.14.exe",
   notes: [
+    "Settings: the Test receipt printer button is now directly in the Print Templates box, next to Templates.",
     "Faster: saving an invoice or purchase asks the server far fewer times, so long bills save much sooner.",
     "Fixed: while one bill is still saving, products can be searched and added to the next one.",
     "Fixed: editing an invoice whose items have no batch number added a new small stock row each time; the stock now goes back into the product's existing row.",
