@@ -81,6 +81,8 @@ interface Bridge {
   printText(text: string): Promise<Res<boolean>>;
   /** The page's print area on the default printer, without a dialog (desktop 0.3.10+). */
   printPage?(a: { widthMm: number; heightMm: number; marginMm: number }): Promise<Res<boolean>>;
+  /** Four ruler slips on the default printer, each with another page setup, to find where blank space at the top comes from (desktop 0.4.12+). */
+  printTest?(): Promise<Res<boolean>>;
   /** The session of the login last signed in on this computer (opened without a password), or null (desktop 0.3.8+). */
   resumeSession?(userId?: string): Promise<Res<unknown>>;
   /** Signed out on purpose: the next opening asks for the password (desktop 0.3.8+). */

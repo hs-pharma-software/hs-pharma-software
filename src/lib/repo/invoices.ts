@@ -1,7 +1,7 @@
 import { dbSelect } from "../db";
 import { createTenantRepo, LINE_REFS } from "./base";
 import { useAuthStore } from "../../store/authStore";
-import { receiveStock, deductStock, listAvailableBatches, serviceProductIds } from "./stock";
+import { receiveStock, deductStock, listAvailableBatches, restoreStock, serviceProductIds } from "./stock";
 import { imeiTrackedIds, releaseInvoiceImeis } from "./imei";
 import { STOCK_EPS } from "../batchAllocation";
 import { INVOICE_NUMBERS, nextDocNo, settleCode, settleDocNo } from "./docNumbers";
@@ -369,6 +369,18 @@ export async function restoreInvoiceStock(items: InvoiceItem[]): Promise<void> {
   const services = await serviceProductIds(items.map((i) => i.product_id));
   for (const item of items) {
     if (services.has(item.product_id)) continue;
+    // A line sold with no batch number goes back into the product's stock row that has none, not into a new
+    // row each time (editing such a bill again and again left a trail of small rows).
+    if (!String(item.batch_no ?? "").trim()) {
+      const [unbatched] = await dbSelect<{ id: string }>(
+        `SELECT id FROM product_batches WHERE product_id = ? AND tenant_id = ? AND deleted_at IS NULL AND (batch_no IS NULL OR TRIM(batch_no) = '') ORDER BY qty DESC LIMIT 1`,
+        [item.product_id, currentTenantId()]
+      );
+      if (unbatched) {
+        await restoreStock(unbatched.id, item.qty + item.bonus_qty);
+        continue;
+      }
+    }
     await receiveStock({
       productId: item.product_id,
       batchNo: item.batch_no,

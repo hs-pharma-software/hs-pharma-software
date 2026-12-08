@@ -7,7 +7,7 @@ import { setTestDb } from "../shims/db.ts";
 import { useAuthStore, type SessionTenant } from "@/store/authStore";
 import { productsRepo, productBatchesRepo } from "@/lib/repo/products";
 import { deductStock, restoreStock, receiveStock } from "@/lib/repo/stock";
-import { invoicesRepo, nextInvoiceNo } from "@/lib/repo/invoices";
+import { invoicesRepo, nextInvoiceNo, restoreInvoiceStock } from "@/lib/repo/invoices";
 import { purchasesRepo, nextPurchaseNo } from "@/lib/repo/purchases";
 
 const tenant: SessionTenant = {
@@ -79,4 +79,21 @@ test("orders, bookings, lab visits and tokens saved at the same moment get their
   const s = await saveClinicService(null, { name: "Hb", category: "lab", rate: 100 });
   const [o1, o2] = await Promise.all([addClinicOrder({ consultationId: c.id, serviceId: s.id }), addClinicOrder({ consultationId: c.id, serviceId: s.id })]);
   assert.notEqual(o1.order_no, o2.order_no, "clinic orders");
+});
+
+test("editing a bill whose lines have no batch number puts the stock back into the same row each time", async () => {
+  const p = await productsRepo.create({ name: "Surgical Gloves", packing: 1 } as never);
+  const row = await productBatchesRepo.create({ product_id: p.id, batch_no: null, expiry_date: null, qty: 100, location: null, purchase_price: 5 });
+  const line = [{ product_id: p.id, batch_no: null, qty: 10, bonus_qty: 0, purchase_price: 5 }] as never;
+  await deductStock(row.id, 10);
+  await restoreInvoiceStock(line);
+  await deductStock(row.id, 10);
+  await restoreInvoiceStock(line);
+  const rows = await productBatchesRepo.list();
+  assert.equal(rows.filter((r) => r.product_id === p.id).length, 1, "no new stock row per edit");
+  assert.equal(rows.find((r) => r.id === row.id)?.qty, 100);
+  // With no row of that kind left, one is made.
+  const q = await productsRepo.create({ name: "Cannula", packing: 1 } as never);
+  await restoreInvoiceStock([{ product_id: q.id, batch_no: "", qty: 3, bonus_qty: 1, purchase_price: 2 }] as never);
+  assert.equal((await productBatchesRepo.list()).filter((r) => r.product_id === q.id)[0]?.qty, 4);
 });

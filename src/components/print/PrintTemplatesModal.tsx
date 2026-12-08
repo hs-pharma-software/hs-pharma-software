@@ -30,6 +30,8 @@ import { tenantsRepo } from "@/lib/repo/tenants";
 import { getSetting } from "@/lib/repo/settings";
 import { loadCompanyProfile, printedBusinessName } from "@/lib/companyProfile";
 import { isTauri } from "@/lib/platform";
+import { desktopBridge } from "@/lib/desktopBridge";
+import { notify } from "@/lib/notify";
 import { localDate } from "@/lib/localDate";
 
 function sampleData(business: PrintData["business"], logo: string | null): PrintData {
@@ -212,6 +214,16 @@ export function PrintTemplatesModal({ onClose, tenantId }: { onClose: () => void
         </div>
         <div className="flex items-center gap-2">
           {message && <span className="text-xs text-emerald-700">{message}</span>}
+          {desktopBridge()?.printTest && (
+            <Button
+              onClick={() => {
+                if (!window.confirm("This prints 4 short test slips with a ruler on the default Windows printer (load the receipt roll). Photograph all four and send them to MAVIN support.")) return;
+                void desktopBridge()!.printTest!().then((r) => notify(r.ok ? "The 4 test slips were sent to the printer." : r.error)).catch((e) => notify(e instanceof Error ? e.message : String(e)));
+              }}
+            >
+              Test receipt printer
+            </Button>
+          )}
           <Button
             onClick={() => {
               if (window.confirm(`Reset the ${PAPERS.find((p) => p.id === paper)!.label} template to the default layout?`))

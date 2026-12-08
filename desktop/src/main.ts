@@ -1308,6 +1308,7 @@ const handlers: Record<string, Handler> = {
   },
   printText: (a) => printReceipt(str(a, 20000, "receipt")),
   printPage: (a) => printPage(a),
+  printTest: () => printRulerTest(),
 };
 
 /** The PIN window (a data: page, not the app) may make only these calls. */
@@ -1338,6 +1339,33 @@ async function printPage(a: unknown) {
   const width = mm(o?.widthMm, 210), height = mm(o?.heightMm, 297);
   if (!app.isPackaged && process.env.MAVIN_NO_PRINT === "1") { console.log(`[print] page ${width}x${height} mm`); return true; }
   return silentPrint(win, { printBackground: true, pageSize: { width: Math.round(width * 1000), height: Math.round(height * 1000) }, margins: { marginType: "custom", top: 0, bottom: 0, left: 0, right: 0 } });
+}
+
+/** Four short ruler slips on the default printer, each with another page setup (the ways receipts are sent), so a photo
+ * of the four shows which of them leaves blank paper at the top. */
+async function printRulerTest() {
+  const ruler = (name: string, note: string) => {
+    let marks = "";
+    for (let cm = 0; cm <= 10; cm++) marks += `<div style="height:10mm;border-top:0.4mm solid #000;font-size:9px;line-height:1">${cm} cm from here</div>`;
+    return `<!doctype html><meta charset="utf-8"><body style="margin:0;font:11px Arial,sans-serif;color:#000"><div style="border:0.4mm solid #000;padding:1mm"><b style="font-size:16px">${name}</b><br>${note}</div>${marks}<div style="border-top:0.4mm solid #000">END ${name}</div></body>`;
+  };
+  const variants: { name: string; note: string; css: string; pageSize: boolean }[] = [
+    { name: "TEST A", note: "page 80 x 140 mm, no margin", css: "@page{margin:0}", pageSize: true },
+    { name: "TEST B", note: "like receipts: size 80mm auto, margin 3mm", css: "@page{size:80mm auto;margin:3mm}", pageSize: true },
+    { name: "TEST C", note: "like text receipts: margin 4mm, printer's own paper", css: "@page{margin:4mm}", pageSize: false },
+    { name: "TEST D", note: "size 80 x 140 mm, no margin", css: "@page{size:80mm 140mm;margin:0}", pageSize: true },
+  ];
+  if (!app.isPackaged && process.env.MAVIN_NO_PRINT === "1") { console.log(`[print] ruler test x${variants.length}`); return true; }
+  for (const v of variants) {
+    const p = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+    try {
+      await p.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(ruler(v.name, v.note).replace("<body", `<style>${v.css}</style><body`))}`);
+      await silentPrint(p, { printBackground: true, ...(v.pageSize ? { pageSize: { width: 80000, height: 140000 }, margins: { marginType: "custom", top: 0, bottom: 0, left: 0, right: 0 } } : {}) });
+    } finally {
+      p.destroy();
+    }
+  }
+  return true;
 }
 
 /** Prints a receipt text through a hidden window, on the default printer. */
