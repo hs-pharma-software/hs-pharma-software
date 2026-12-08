@@ -1,6 +1,6 @@
 # MAVIN Business 3.7.0: backend changes and release steps
 
-Nothing here is deployed yet.
+Published 2026-12-08: migration v120 applied, server deployed, and the APK offered on www.mavin.pk/download.
 
 ## What changed on the server
 
@@ -14,7 +14,7 @@ Nothing here is deployed yet.
 
 A purchase carries an id made on the phone, so sending it again returns the saved purchase instead of making a second one. A repeated location reading is ignored.
 
-## Release order
+## Release order (used for 3.7.0, and the one to repeat)
 
 The new app's distributor purchase and duty screens call the new endpoint, so the server goes first.
 
