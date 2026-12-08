@@ -27,11 +27,18 @@ class StateMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(28),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 36, color: muted),
-          const SizedBox(height: 10),
+          ExcludeSemantics(
+            child: Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary.withValues(alpha: .10), shape: BoxShape.circle),
+              child: Icon(icon, size: 34, color: Theme.of(context).colorScheme.primary),
+            ),
+          ),
+          const SizedBox(height: 14),
           Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
           if (detail != null) ...[const SizedBox(height: 6), Text(detail!, textAlign: TextAlign.center, style: TextStyle(color: muted))],
           if (action != null) ...[const SizedBox(height: 14), FilledButton(onPressed: onAction, child: Text(action!))],

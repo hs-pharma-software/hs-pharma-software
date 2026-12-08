@@ -1907,6 +1907,18 @@ fn schema_sql_v113() -> &'static str {
     "#
 }
 
+// Where each on-duty session stands for the stationary alert (written by the server only).
+fn schema_sql_v120() -> &'static str {
+    r#"
+    CREATE TABLE IF NOT EXISTS dist_stay_state (
+        session_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        state TEXT,
+        updated_at TEXT NOT NULL
+    );
+    "#
+}
+
 fn schema_sql_v119() -> &'static str {
     r#"
     -- server-only: the supplier directory of MAVIN.pk (Super Admin > Supplier Directory).
@@ -7552,6 +7564,12 @@ fn all_migrations() -> Vec<Migration> {
             version: 119,
             description: "supplier_directory",
             sql: schema_sql_v119(),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 120,
+            description: "dist_stay_state",
+            sql: schema_sql_v120(),
             kind: MigrationKind::Up,
         },
     ]

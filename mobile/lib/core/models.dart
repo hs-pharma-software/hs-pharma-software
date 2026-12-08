@@ -40,6 +40,8 @@ class Branch {
 
 class Bootstrap {
   Bootstrap({
+    this.userId = '',
+    this.businessId = '',
     required this.userName,
     required this.role,
     required this.businessName,
@@ -61,6 +63,8 @@ class Bootstrap {
     final br = j['branches'] as Map<String, dynamic>? ?? const {};
     final s = j['settings'] as Map<String, dynamic>? ?? const {};
     return Bootstrap(
+      userId: '${u['id'] ?? ''}',
+      businessId: '${b['id'] ?? ''}',
       userName: '${u['name'] ?? ''}',
       role: '${u['role'] ?? ''}',
       businessName: '${b['name'] ?? ''}',
@@ -80,6 +84,8 @@ class Bootstrap {
     );
   }
 
+  final String userId;
+  final String businessId;
   final String userName;
   final String role;
   final String businessName;
@@ -100,6 +106,11 @@ class Bootstrap {
     }
     return null;
   }
+
+  /// A distributor's menu has the page (its sections have their own keys).
+  bool hasPage(String path) => sections.any((s) => s.path == path || s.path == '$path/' || s.children.any((c) => c.path == path || c.path == '$path/'));
+
+  bool get canBuy => section('purchase') != null || (businessType == 'distributor' && hasPage('/dist/purchases'));
 
   String get branchName {
     for (final b in branches) {

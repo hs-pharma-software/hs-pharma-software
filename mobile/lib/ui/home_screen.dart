@@ -56,7 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final boot = AppScope.of(context).boot!;
     final canSell = boot.section('invoices') != null;
-    final canBuy = boot.section('purchase') != null;
+    final canBuy = boot.canBuy;
     final d = _d;
     if (d == null && _error != null) return StateMessage.error(_error!, onRetry: () => _load(force: true));
     if (d == null) return const Center(child: CircularProgressIndicator());
@@ -68,36 +68,25 @@ class _HomeScreenState extends State<HomeScreen> {
         return _load(force: true);
       },
       child: ListView(padding: const EdgeInsets.fromLTRB(12, 14, 12, 24), children: [
-        // Header: date, business name, New Invoice / New Purchase.
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SmallCaps(DateFormat('EEEE, MMMM d, y', 'en_US').format(day)),
-            const SizedBox(height: 2),
-            Text(boot.businessName, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: ink, letterSpacing: -.3)),
-          ]),
-        ),
+        // Today at a glance, then New Invoice / New Purchase.
+        _TodayCard(day: day, business: boot.businessName, d: d),
         if (canSell || canBuy) ...[
           const SizedBox(height: 12),
           Row(children: [
             if (canSell)
-              Expanded(child: GradientButton(label: 'New Invoice', icon: Icons.description_outlined, colors: const [saleGreen, mavinGreen], onPressed: widget.onNewInvoice)),
+              Expanded(child: GradientButton(label: 'New Invoice', icon: Icons.description_outlined, colors: const [Color(0xFF047857), saleGreen], onPressed: widget.onNewInvoice)),
             if (canSell && canBuy) const SizedBox(width: 10),
             if (canBuy)
-              Expanded(child: GradientButton(label: 'New Purchase', icon: Icons.shopping_cart_outlined, colors: const [purchaseBlue, Color(0xFF3B82F6)], onPressed: widget.onNewPurchase)),
+              Expanded(child: GradientButton(label: 'New Purchase', icon: Icons.shopping_cart_outlined, colors: const [Color(0xFF1D4ED8), purchaseBlue], onPressed: widget.onNewPurchase)),
           ]),
         ],
         PriceChangesCard(reload: _reload),
         const SizedBox(height: 14),
         _KpiGrid([
-          _Kpi('Today\'s Sales', rs0(d.sales), accent: const Color(0xFF10B981)),
-          _Kpi('Invoices Today', '${d.invoiceCount}'),
-          _Kpi('Cash In', rs0(d.cashIn), accent: const Color(0xFF3B82F6)),
-          _Kpi('Cash Out', rs0(d.cashOut), accent: const Color(0xFFF43F5E)),
-          _Kpi('Receivable', rs0(d.receivable), accent: const Color(0xFF8B5CF6)),
-          _Kpi('Payable', rs0(d.payable), accent: const Color(0xFFF97316)),
-          _Kpi('Products', '${d.products}'),
-          _Kpi('Expenses', rs0(d.expenses), accent: const Color(0xFFF43F5E)),
+          _Kpi('Receivable', rs0(d.receivable), Icons.call_received_rounded, const Color(0xFF6D28D9)),
+          _Kpi('Payable', rs0(d.payable), Icons.call_made_rounded, const Color(0xFFC2410C)),
+          _Kpi('Products', '${d.products}', Icons.inventory_2_outlined, const Color(0xFF1565C0)),
+          _Kpi('Expenses', rs0(d.expenses), Icons.payments_outlined, const Color(0xFFBE123C)),
         ]),
         const SizedBox(height: 14),
         _Panel(
@@ -204,13 +193,65 @@ class _HomeScreenState extends State<HomeScreen> {
 /// "Rs 12,345" (whole rupees, as the website's KPI cards).
 String rs0(num v) => 'Rs ${NumberFormat('#,##0', 'en_US').format(v.round())}';
 
-class _Kpi {
-  const _Kpi(this.label, this.value, {this.accent});
-  final String label;
-  final String value;
-  final Color? accent;
+/// The day's figures on the brand colours: sales large, then count and cash.
+class _TodayCard extends StatelessWidget {
+  const _TodayCard({required this.day, required this.business, required this.d});
+  final DateTime day;
+  final String business;
+  final Dashboard d;
+
+  @override
+  Widget build(BuildContext context) {
+    const soft = Color(0xD9FFFFFF);
+    Widget figure(String label, String value) => Expanded(
+          child: Semantics(
+            label: '$label $value',
+            excludeSemantics: true,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, maxLines: 2, style: const TextStyle(color: soft, fontSize: 12)),
+              const SizedBox(height: 2),
+              FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700))),
+            ]),
+          ),
+        );
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [brandDark, brandLight]),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: const [BoxShadow(color: Color(0x3300225B), blurRadius: 18, offset: Offset(0, 8))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(DateFormat('EEEE, MMMM d, y', 'en_US').format(day), style: const TextStyle(color: soft, fontSize: 12.5)),
+        const SizedBox(height: 2),
+        Text(business, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 16),
+        const Text('Today\'s Sales', style: TextStyle(color: soft, fontSize: 13)),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(rs0(d.sales), style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: -.8))),
+        const SizedBox(height: 12),
+        const Divider(color: Color(0x33FFFFFF)),
+        const SizedBox(height: 10),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          figure('Invoices Today', '${d.invoiceCount}'),
+          const SizedBox(width: 10),
+          figure('Cash In', rs0(d.cashIn)),
+          const SizedBox(width: 10),
+          figure('Cash Out', rs0(d.cashOut)),
+        ]),
+      ]),
+    );
+  }
 }
 
+class _Kpi {
+  const _Kpi(this.label, this.value, this.icon, this.accent);
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color accent;
+}
+
+/// Two tiles a row on phones, four on wide screens; each row as tall as its text needs.
 class _KpiGrid extends StatelessWidget {
   const _KpiGrid(this.items);
   final List<_Kpi> items;
@@ -218,31 +259,33 @@ class _KpiGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cols = MediaQuery.sizeOf(context).width >= 700 ? 4 : 2;
-    return GridView.count(
-      crossAxisCount: cols,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 1.9,
-      children: [
-        for (final k in items)
-          WebCard(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Row(children: [
-                if (k.accent != null) Container(width: 6, height: 6, margin: const EdgeInsets.only(right: 6), decoration: BoxDecoration(color: k.accent, shape: BoxShape.circle)),
-                Expanded(child: SmallCaps(k.label)),
-              ]),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(k.value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: k.accent ?? ink, letterSpacing: -.4)),
-              ),
-            ]),
-          ),
+    Widget tile(_Kpi k) => WebCard(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(color: k.accent.withValues(alpha: .10), borderRadius: BorderRadius.circular(10)),
+              child: Icon(k.icon, size: 19, color: k.accent),
+            ),
+            const SizedBox(height: 10),
+            Text(k.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: muted, fontWeight: FontWeight.w500)),
+            FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(k.value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: ink, letterSpacing: -.4))),
+          ]),
+        );
+    return Column(children: [
+      for (var i = 0; i < items.length; i += cols) ...[
+        if (i > 0) const SizedBox(height: 10),
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var j = i; j < i + cols; j++) ...[
+              if (j > i) const SizedBox(width: 10),
+              Expanded(child: j < items.length ? tile(items[j]) : const SizedBox.shrink()),
+            ],
+          ]),
+        ),
       ],
-    );
+    ]);
   }
 }
 

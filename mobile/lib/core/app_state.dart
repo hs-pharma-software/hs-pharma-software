@@ -2,7 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api.dart';
+import 'dist.dart';
+import 'duty.dart';
 import 'fbr.dart';
+import 'geo.dart';
+import 'local_store.dart';
 import 'models.dart';
 
 enum AuthStatus { starting, signedOut, signedIn }
@@ -11,9 +15,10 @@ enum AuthStatus { starting, signedOut, signedIn }
 /// branch. The token is kept in Android's Keystore-backed storage, never in
 /// plain files; nothing about the business is kept on disk.
 class AppState extends ChangeNotifier {
-  AppState({Api? api, FlutterSecureStorage? storage})
+  AppState({Api? api, FlutterSecureStorage? storage, LocalStore Function(String scope)? stores})
       : api = api ?? Api(),
-        _storage = storage ?? const FlutterSecureStorage() {
+        _storage = storage ?? const FlutterSecureStorage(),
+        _stores = stores ?? FileStore.new {
     this.api.onSignedOut = () {
       if (status == AuthStatus.signedIn) signOut(message: 'Your session has ended. Sign in again.');
     };
@@ -21,6 +26,24 @@ class AppState extends ChangeNotifier {
 
   final Api api;
   final FlutterSecureStorage _storage;
+  final LocalStore Function(String scope) _stores;
+  final Map<String, LocalStore> _opened = {};
+  final Map<String, PurchaseQueue> _queues = {};
+
+  LocalStore _store(String scope) => _opened.putIfAbsent(scope, () => _stores(scope));
+
+  /// This login's records on this phone, for the branch in use.
+  String get _scope => '${boot!.businessId}.${api.branchId ?? 'main'}.${boot!.userId}';
+  LocalStore get localStore => _store(_scope);
+  PurchaseQueue get purchaseQueue => _queues.putIfAbsent(_scope, () => PurchaseQueue(localStore, api));
+
+  final Map<String, DutyTracker> _duties = {};
+
+  /// This login's duty on this phone (distributor salesmen). Not per branch: a duty is the person's.
+  DutyTracker get duty => _duties.putIfAbsent('${boot!.businessId}.${boot!.userId}', () => DutyTracker(api: api, store: _store('${boot!.businessId}.duty.${boot!.userId}'), source: PhoneFixes()));
+
+  /// Opened without internet from the details kept at the last connection.
+  bool startedOffline = false;
 
   AuthStatus status = AuthStatus.starting;
   Bootstrap? boot;
@@ -77,14 +100,41 @@ class AppState extends ChangeNotifier {
   Future<void> loadBootstrap() async {
     bootError = null;
     try {
-      boot = Bootstrap.fromJson(await api.get('/api/app/bootstrap/'));
+      final answer = await api.get('/api/app/bootstrap/');
+      boot = Bootstrap.fromJson(answer);
+      startedOffline = false;
       // The server's choice when ours is no longer allowed.
       if (boot!.activeBranch != null && boot!.activeBranch != api.branchId) api.branchId = boot!.activeBranch;
+      await _keep(answer);
     } on ApiException catch (e) {
       if (e.signedOut) return;
-      bootError = e;
+      final kept = e.offline && boot == null ? await _kept() : null;
+      if (kept != null) {
+        boot = Bootstrap.fromJson(kept);
+        startedOffline = true;
+      } else {
+        bootError = e;
+      }
     }
     notifyListeners();
+  }
+
+  /// The menu and names of the signed-in business, so the app opens without internet. Removed at sign-out.
+  Future<void> _keep(Map<String, dynamic> answer) async {
+    try {
+      await _store('device').write('bootstrap', {'for': api.branchId ?? '', 'answer': answer});
+    } catch (_) {
+      // Storage not available: the app only loses opening without internet.
+    }
+  }
+
+  Future<Map<String, dynamic>?> _kept() async {
+    try {
+      final k = await _store('device').read('bootstrap');
+      return k != null && k['for'] == (api.branchId ?? '') ? k['answer'] as Map<String, dynamic> : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Keeps the sign-in alive: MAVIN.pk gives a fresh token for a session in use (at most hourly).
@@ -123,6 +173,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> signOut({String? message}) async {
     final hadToken = api.token != null;
+    // Signing out ends the duty while the session can still say so.
+    for (final d in _duties.values) {
+      await d.signingOut();
+    }
+    _duties.clear();
     if (hadToken && message == null) {
       try {
         await api.post('/api/auth/logout/', const {});
@@ -133,6 +188,11 @@ class AppState extends ChangeNotifier {
     api.token = null;
     api.branchId = null;
     boot = null;
+    _queues.clear();
+    startedOffline = false;
+    try {
+      await _store('device').delete('bootstrap');
+    } catch (_) {}
     forgetFbrAvailability();
     _dashboard = null;
     _renewedAt = null;

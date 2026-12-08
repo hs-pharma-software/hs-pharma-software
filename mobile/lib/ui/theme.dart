@@ -18,7 +18,11 @@ const lowStock = Color(0xFFD97706);
 const noStock = Color(0xFFE11D48);
 const ink = Color(0xFF1D1D1F);
 const muted = Color(0xFF737373);
-const faint = Color(0xFFA3A3A3);
+const faint = Color(0xFFA3A3A3); // decoration and hints only: too light for text
+
+/// Corner sizes used across the app.
+const fieldRadius = 12.0;
+const cardRadius = 18.0;
 const hairline = Color(0xFFE5E5E5);
 const pageBg = Color(0xFFF5F5F7);
 const amberHi = Color(0xFFFEF3C7);
@@ -30,7 +34,7 @@ const brandDark = Color(0xFF00225B);
 ThemeData mavinTheme() {
   final scheme = ColorScheme.fromSeed(seedColor: mavinAccent, primary: mavinAccent, secondary: mavinNavy, surface: Colors.white, onSurface: ink);
   final base = ThemeData(colorScheme: scheme, useMaterial3: true);
-  OutlineInputBorder border(Color c, [double w = 1]) => OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c, width: w));
+  OutlineInputBorder border(Color c, [double w = 1]) => OutlineInputBorder(borderRadius: BorderRadius.circular(fieldRadius), borderSide: BorderSide(color: c, width: w));
   return base.copyWith(
     scaffoldBackgroundColor: pageBg,
     textTheme: base.textTheme.apply(bodyColor: ink, displayColor: ink),
@@ -59,8 +63,8 @@ ThemeData mavinTheme() {
       filled: true,
       fillColor: Colors.white,
       isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-      hintStyle: const TextStyle(color: faint, fontSize: 14),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      hintStyle: const TextStyle(color: Color(0xFF8A8A8E), fontSize: 14),
       prefixIconColor: muted,
       suffixIconColor: muted,
       border: border(hairline),
@@ -74,7 +78,7 @@ ThemeData mavinTheme() {
       style: FilledButton.styleFrom(
         backgroundColor: mavinAccent,
         shape: const StadiumBorder(),
-        minimumSize: const Size(64, 44),
+        minimumSize: const Size(64, 48),
         padding: const EdgeInsets.symmetric(horizontal: 18),
         textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
       ),
@@ -84,7 +88,7 @@ ThemeData mavinTheme() {
         shape: const StadiumBorder(),
         backgroundColor: Colors.white,
         foregroundColor: ink,
-        minimumSize: const Size(64, 44),
+        minimumSize: const Size(64, 48),
         side: const BorderSide(color: Color(0x14000000)),
         textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
       ),
@@ -107,13 +111,13 @@ ThemeData mavinTheme() {
       elevation: 0,
       margin: EdgeInsets.zero,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0x0A000000))),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(cardRadius), side: const BorderSide(color: Color(0x0A000000))),
     ),
     bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
     ),
     dialogTheme: DialogThemeData(backgroundColor: Colors.white, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
     snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: const Color(0xFF171717), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), actionTextColor: const Color(0xFF90CAF9)),
@@ -134,13 +138,13 @@ class WebCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(cardRadius),
         border: Border.all(color: const Color(0x0A000000)),
-        boxShadow: const [BoxShadow(color: Color(0x12000000), blurRadius: 4, offset: Offset(0, 1))],
+        boxShadow: const [BoxShadow(color: Color(0x0F0B2A6B), blurRadius: 16, offset: Offset(0, 4))],
       ),
       child: Material(
         type: MaterialType.transparency,
-        child: InkWell(borderRadius: BorderRadius.circular(16), onTap: onTap, child: Padding(padding: padding, child: child)),
+        child: InkWell(borderRadius: BorderRadius.circular(cardRadius), onTap: onTap, child: Padding(padding: padding, child: child)),
       ),
     );
   }
@@ -148,7 +152,7 @@ class WebCard extends StatelessWidget {
 
 /// A pill button with the website's gradient (accent to accent darkened 20%), or a given pair.
 class GradientButton extends StatelessWidget {
-  const GradientButton({super.key, required this.label, required this.onPressed, this.icon, this.colors, this.busy = false, this.height = 46, this.expand = false});
+  const GradientButton({super.key, required this.label, required this.onPressed, this.icon, this.colors, this.busy = false, this.height = 48, this.expand = false});
   final String label;
   final VoidCallback? onPressed;
   final IconData? icon;
@@ -169,20 +173,26 @@ class GradientButton extends StatelessWidget {
       if (busy || icon != null) const SizedBox(width: 8),
       Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14))),
     ]);
-    return Opacity(
-      opacity: enabled || busy ? 1 : .5,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: c),
-          borderRadius: BorderRadius.circular(height),
-          boxShadow: [BoxShadow(color: c.first.withValues(alpha: .25), blurRadius: 8, offset: const Offset(0, 2))],
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
+    // Its own node for screen readers, also when it sits inside a card.
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: enabled,
+      child: Opacity(
+        opacity: enabled || busy ? 1 : .5,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: c),
             borderRadius: BorderRadius.circular(height),
-            onTap: enabled ? onPressed : null,
-            child: SizedBox(height: height, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Center(widthFactor: 1, child: content))),
+            boxShadow: [BoxShadow(color: c.first.withValues(alpha: .25), blurRadius: 8, offset: const Offset(0, 2))],
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(height),
+              onTap: enabled ? onPressed : null,
+              child: ConstrainedBox(constraints: BoxConstraints(minHeight: height), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8), child: Center(widthFactor: 1, heightFactor: 1, child: content))),
+            ),
           ),
         ),
       ),
@@ -222,10 +232,10 @@ class ReadOnlyBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 42,
+      constraints: const BoxConstraints(minHeight: 46),
       alignment: Alignment.centerLeft,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(color: const Color(0xFFFAFAFA), borderRadius: BorderRadius.circular(8), border: Border.all(color: hairline)),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(color: const Color(0xFFFAFAFA), borderRadius: BorderRadius.circular(fieldRadius), border: Border.all(color: hairline)),
       child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: strong ? FontWeight.w700 : FontWeight.w500, color: color ?? ink)),
     );
   }
@@ -233,7 +243,7 @@ class ReadOnlyBox extends StatelessWidget {
 
 /// Small uppercase grey heading (the website's table headers and KPI labels).
 class SmallCaps extends StatelessWidget {
-  const SmallCaps(this.text, {super.key, this.color = faint});
+  const SmallCaps(this.text, {super.key, this.color = muted});
   final String text;
   final Color color;
   @override

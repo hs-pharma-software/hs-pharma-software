@@ -18,8 +18,9 @@ function LiveMap() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const alerts = useLoad(() => dist.stationaryAlerts(20), []);
   useEffect(() => {
-    const h = setInterval(() => { if (!document.hidden) void data.reload(); }, 20000);
+    const h = setInterval(() => { if (!document.hidden) { void data.reload(); void alerts.reload(); } }, 20000);
     return () => clearInterval(h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -55,6 +56,19 @@ function LiveMap() {
           </li>
         ))}
       </ul>
+      {!!alerts.data?.length && (
+        <section className="rounded-xl bg-white text-sm ring-1 ring-black/5">
+          <h2 className="border-b border-neutral-100 px-3 py-2 font-semibold">Standing still while on duty</h2>
+          <ul className="divide-y divide-neutral-100">
+            {alerts.data.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <span><b>{a.salesman}</b> stayed {Math.round(a.seconds / 60)} min from {new Date(a.since).toLocaleString()}{a.delayed ? " (received late)" : ""}</span>
+                <a className="text-sky-700 hover:underline" href={`https://www.google.com/maps?q=${a.lat},${a.lng}`} target="_blank" rel="noreferrer">Open map</a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {open && (
         <Modal title="Salesman dashboard" onClose={() => setOpen(null)} width="max-w-5xl">
           <div className="max-h-[80vh] overflow-y-auto"><SalesmanDetail salesmanId={open} showLocation /></div>

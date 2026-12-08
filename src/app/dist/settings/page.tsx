@@ -150,6 +150,12 @@ export default function DistSettingsPage() {
               <Field label="Keep tracking points (days)">
                 <Input type="number" min="1" value={s.location.retentionDays} onChange={(e) => setL({ retentionDays: num(e.target.value) })} />
               </Field>
+              <Field label="Alert when on duty and still within (metres)">
+                <Input type="number" min="20" value={s.location.stationaryRadiusMeters} onChange={(e) => setL({ stationaryRadiusMeters: num(e.target.value) })} />
+              </Field>
+              <Field label="For this long (minutes)">
+                <Input type="number" min="1" value={s.location.stationaryMinutes} onChange={(e) => setL({ stationaryMinutes: num(e.target.value) })} />
+              </Field>
             </div>
             <Button
               onClick={async () => {

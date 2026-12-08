@@ -51,6 +51,7 @@ import {
   whtAmount,
   whtTreatment,
 } from "./engine.ts";
+import { DEFAULT_STATIONARY_RULE, stationaryStep, type StationaryState } from "./stationary.ts";
 
 export type { DistDb, DistContext };
 export const DIST_TYPE = "distributor";
@@ -620,6 +621,7 @@ export function createDistStore(db: DistDb, context: () => DistContext) {
       const merged = mergeSettings(next);
       for (const r of Object.values(merged.wht.classes)) if (!(r.activeRate >= 0 && r.activeRate <= 100 && r.inactiveRate >= 0 && r.inactiveRate <= 100)) throw new DistError("INVALID", "Tax rates must be between 0 and 100 %.");
       if (!(merged.location.maxAgeSeconds >= 10) || !(merged.location.maxAccuracyMeters >= 5)) throw new DistError("INVALID", "Location freshness must be at least 10 s and accuracy at least 5 m.");
+      if (!(merged.location.stationaryRadiusMeters >= 20) || !(merged.location.stationaryMinutes >= 1)) throw new DistError("INVALID", "The stationary alert needs a radius of at least 20 m and at least 1 minute.");
       await update("dist_config", cur.id, { settings: JSON.stringify(merged) });
       await audit("config.settings", "config", cur.id, { old: cur.settings, next: merged, reason: reason ?? null });
       return merged;
@@ -1377,6 +1379,71 @@ export function createDistStore(db: DistDb, context: () => DistContext) {
       for (const s of list) out.push({ salesman: s, ...(await api.salesmanLocation(s.id)) });
       return out;
     },
+    /** Readings from the on-duty phone, including those it kept without internet.
+     * Each is placed by its age on the database clock (a wrong phone clock does
+     * not matter), sent again it is ignored, and in order they are checked for a
+     * salesman staying in one place (stationary.ts): one alert per stay. */
+    async reportDuty(points: { lat: number; lng: number; accuracy?: number | null; deviceAt: string; ageSeconds: number }[]) {
+      const me = await mySalesman();
+      if (!me) throw new DistError("FORBIDDEN", "Only a salesman login can report a location.");
+      const session = await activeSession(me.id);
+      if (!session) throw new DistError("CONFLICT", "You are off duty. Go on duty first.");
+      if (!Array.isArray(points) || points.length > 200) throw new DistError("INVALID", "Send up to 200 readings at a time.");
+      const { settings } = await cfg();
+      const rule = { ...DEFAULT_STATIONARY_RULE, radiusMeters: settings.location.stationaryRadiusMeters, minutes: settings.location.stationaryMinutes, maxAccuracyMeters: settings.location.maxAccuracyMeters };
+      const now = Date.parse(await dbNow());
+      const kept = await db.select<{ state: string | null }>(`SELECT state FROM dist_stay_state WHERE tenant_id = ? AND session_id = ?`, [tenant(), session.id]);
+      let state = json<StationaryState | null>(kept[0]?.state ?? null, null);
+      let prev = await lastPoint(me.id);
+      let accepted = 0;
+      const alerts = [];
+      for (const p of [...points].sort((a, b) => Number(b.ageSeconds) - Number(a.ageSeconds))) {
+        const age = Number(p.ageSeconds);
+        const deviceAt = trimOrNull(p.deviceAt);
+        if (!validCoords(p.lat, p.lng) || !deviceAt || !(age >= -60 && age <= 86400)) continue;
+        const dup = await db.select(`SELECT id FROM dist_loc_points WHERE tenant_id = ? AND session_id = ? AND device_at = ?`, [tenant(), session.id, deviceAt]);
+        if (dup.length) continue;
+        const at = new Date(now - Math.max(0, age) * 1000).toISOString();
+        const accuracy = p.accuracy == null || !Number.isFinite(Number(p.accuracy)) ? null : Math.max(0, Number(p.accuracy));
+        const here = { lat: Number(p.lat), lng: Number(p.lng) };
+        let flag: string | null = null;
+        if (prev) {
+          const hours = (Date.parse(at) - Date.parse(prev.recorded_at)) / 36e5;
+          const km = distanceKm(prev, here);
+          if (km > 1 && hours >= 0 && (hours === 0 || km / hours > settings.location.maxSpeedKmh)) flag = `implausible jump ${km.toFixed(1)} km`;
+        }
+        await insert("dist_loc_points", { session_id: session.id, salesman_id: me.id, ...here, accuracy, device_at: deviceAt, recorded_at: at, flag } as never);
+        accepted++;
+        if (flag) continue;
+        if (!prev || at > prev.recorded_at) prev = { ...prev!, ...here, recorded_at: at };
+        const step = stationaryStep(state, { at, ...here, accuracy }, rule);
+        state = step.state;
+        if (step.alert) {
+          const alert = { ...step.alert, sessionId: session.id, salesman: me.name, delayed: age > 120 };
+          await audit("location.stationary", "salesman", me.id, { detail: alert });
+          alerts.push(alert);
+        }
+      }
+      if (accepted) {
+        const saved = [JSON.stringify(state), iso(db.now())];
+        const { changes } = await db.execute(`UPDATE dist_stay_state SET state = ?, updated_at = ? WHERE tenant_id = ? AND session_id = ?`, [...saved, tenant(), session.id]);
+        if (!changes) await db.execute(`INSERT INTO dist_stay_state (state, updated_at, tenant_id, session_id) VALUES (?, ?, ?, ?)`, [...saved, tenant(), session.id]);
+        await update("dist_loc_sessions", session.id, { last_point_at: prev!.recorded_at });
+      }
+      return { accepted, alerts };
+    },
+    /** Stationary alerts, newest first (users allowed to view locations). */
+    async stationaryAlerts(limit = 50) {
+      await need("locations.view");
+      const rows = await db.select<{ id: string; record_id: string; detail: string | null; created_at: string }>(
+        `SELECT id, record_id, detail, created_at FROM dist_audit WHERE tenant_id = ? AND action = 'location.stationary' ORDER BY created_at DESC LIMIT ?`,
+        [tenant(), Math.min(200, Math.max(1, Math.floor(limit)))]
+      );
+      return rows.map((r) => {
+        const d = json<{ salesman?: string; since?: string; at?: string; seconds?: number; lat?: number; lng?: number; delayed?: boolean }>(r.detail, {});
+        return { id: r.id, salesmanId: r.record_id, salesman: d.salesman ?? "", since: d.since ?? r.created_at, at: d.at ?? r.created_at, seconds: Number(d.seconds) || 0, lat: Number(d.lat), lng: Number(d.lng), delayed: Boolean(d.delayed), createdAt: r.created_at };
+      });
+    },
     async locationHistory(salesmanId: string, from: string, to: string) {
       const me = await mySalesman();
       if (me?.id !== salesmanId) await need("locations.view");
@@ -1609,6 +1676,16 @@ export function createDistStore(db: DistDb, context: () => DistContext) {
       for (const pm of payments) await insert("dist_payments", { party_type: "supplier", party_id: sup.id, doc_id: doc.id, amount: Number(pm.amount), method: pm.method, date: doc.date, reference: pm.reference ?? null, created_by: context().userName } as never);
       await audit("purchase.create", "doc", doc.id, { detail: { no: doc.doc_no, total: doc.total } });
       return docWithItems(doc.id);
+    },
+    /** The figures a new purchase would be saved with (the same checks and permissions); nothing is written. */
+    async previewPurchase(input: PurchaseInput) {
+      await need("purchases.create");
+      const { prepared, calc, wht, owed } = await preparePurchase(input);
+      return {
+        gross: toRupees(calc.grossPaisa), discount: toRupees(calc.discountPaisa), salesTax: toRupees(calc.taxPaisa), total: toRupees(calc.totalPaisa),
+        wht: toRupees(wht.amountPaisa), owed: toRupees(owed),
+        lines: prepared.map((x, i) => ({ productId: x.p.id, total: toRupees(calc.lines[i].totalPaisa) })),
+      };
     },
     /** What a product was last bought for: from any company, and from the given one (the purchase form shows both). */
     async lastPurchaseRates(productId: string, supplierId?: string | null) {

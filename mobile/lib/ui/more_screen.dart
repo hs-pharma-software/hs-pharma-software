@@ -4,6 +4,7 @@ import '../core/models.dart';
 import '../main.dart';
 import 'shell.dart' show openNewInvoice, openNewPurchase, AccountPanel;
 import 'books_screen.dart';
+import 'duty_screen.dart';
 import 'list_screen.dart';
 import 'products_screen.dart';
 import 'reports_screen.dart';
@@ -66,6 +67,13 @@ class MoreScreen extends StatefulWidget {
 
 class _MoreScreenState extends State<MoreScreen> {
   String? _open;
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   static const _tabKeys = {'home': 'dashboard', 'sale': null, 'reports': 'reports'};
 
@@ -118,22 +126,67 @@ class _MoreScreenState extends State<MoreScreen> {
             ]),
           ),
         ),
-        if (b.section('invoices') != null || b.section('purchase') != null)
+        if (b.section('invoices') != null || b.canBuy)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: Row(children: [
               if (b.section('invoices') != null)
                 Expanded(child: GradientButton(label: 'Invoice', icon: Icons.add_rounded, colors: const [saleGreen, mavinGreen], onPressed: () => openNewInvoice(context))),
-              if (b.section('invoices') != null && b.section('purchase') != null) const SizedBox(width: 10),
-              if (b.section('purchase') != null)
+              if (b.section('invoices') != null && b.canBuy) const SizedBox(width: 10),
+              if (b.canBuy)
                 Expanded(child: GradientButton(label: 'Purchase', icon: Icons.add_rounded, colors: const [purchaseBlue, Color(0xFF3B82F6)], onPressed: () => openNewPurchase(context))),
             ]),
           ),
-        const Padding(padding: EdgeInsets.fromLTRB(16, 6, 16, 6), child: SmallCaps('Navigation', color: Color(0x80FFFFFF))),
-        for (final s in sections) ..._section(s, open),
+        if (b.businessType == 'distributor' && (b.hasPage('/dist/field') || b.hasPage('/dist/live-map')))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: GradientButton(
+              label: 'Duty & team',
+              icon: Icons.person_pin_circle_outlined,
+              expand: true,
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DutyScreen())),
+            ),
+          ),
+        // Finds a page by name: a hospital login has about a hundred of them.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+          child: TextField(
+            controller: _search,
+            onChanged: (_) => setState(() {}),
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Search menu',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: _search.text.isEmpty ? null : IconButton(tooltip: 'Clear search', icon: const Icon(Icons.close_rounded), onPressed: () => setState(_search.clear)),
+            ),
+          ),
+        ),
+        const Padding(padding: EdgeInsets.fromLTRB(16, 6, 16, 6), child: SmallCaps('Navigation', color: Color(0xB3FFFFFF))),
+        if (_search.text.trim().isEmpty) for (final s in sections) ..._section(s, open) else ..._matches(b.sections, _search.text, open),
         if (sections.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('No other sections for this login.', style: TextStyle(color: Colors.white70))),
       ]),
     );
+  }
+
+  /// Pages whose own name or section name holds every typed word. Searches every
+  /// section of this login, the ones on the bottom tabs too.
+  List<Widget> _matches(List<Section> all, String query, void Function(String, String) open) {
+    final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final found = <(String, String, String)>[
+      for (final s in all)
+        for (final (label, path) in s.children.isEmpty ? [(s.label, s.path)] : [for (final c in s.children) (c.label, c.path)])
+          if (words.every((w) => '${s.label} $label'.toLowerCase().contains(w))) (s.label, label, path),
+    ];
+    if (found.isEmpty) return const [Padding(padding: EdgeInsets.all(16), child: Text('No page has that name.', style: TextStyle(color: Colors.white70)))];
+    return [
+      for (final (section, label, path) in found)
+        ListTile(
+          title: Text(label, style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
+          subtitle: Text(section, style: const TextStyle(color: Color(0xB3FFFFFF), fontSize: 12)),
+          trailing: const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0x80FFFFFF)),
+          onTap: () => open(label, path),
+        ),
+    ];
   }
 
   List<Widget> _section(Section s, void Function(String, String) open) {

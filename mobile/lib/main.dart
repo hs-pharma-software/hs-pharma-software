@@ -8,7 +8,7 @@ import 'ui/states.dart';
 import 'ui/theme.dart';
 
 /// Shown on the sign-in screen; keep in step with `version:` in pubspec.yaml.
-const appVersion = '3.6.0';
+const appVersion = '3.7.0';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -46,8 +46,14 @@ class _MavinAppState extends State<MavinApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    // Back in the app: keep the sign-in alive.
-    if (s == AppLifecycleState.resumed) widget.state.renewIfDue();
+    // Back in the app: keep the sign-in alive and send what is waiting.
+    if (s != AppLifecycleState.resumed) return;
+    final state = widget.state;
+    state.renewIfDue();
+    if (state.boot?.businessType == 'distributor') {
+      state.purchaseQueue.send();
+      state.duty.restore();
+    }
   }
 
   @override

@@ -69,6 +69,9 @@ export interface DistSettings {
     /** Points implying a faster move than this are flagged (likely spoofed / jump). */
     maxSpeedKmh: number;
     retentionDays: number;
+    /** An on-duty salesman who stays within this distance for this long is reported once. */
+    stationaryRadiusMeters: number;
+    stationaryMinutes: number;
   };
   target: {
     metric: "bookings" | "approved" | "invoiced" | "net_sales";
@@ -95,7 +98,7 @@ export const DEFAULT_SETTINGS: DistSettings = {
     base: "net_incl_sales_tax",
     rounding: "paisa",
   },
-  location: { requiredForBooking: true, maxAgeSeconds: 300, maxAccuracyMeters: 100, maxSpeedKmh: 200, retentionDays: 180 },
+  location: { requiredForBooking: true, maxAgeSeconds: 300, maxAccuracyMeters: 100, maxSpeedKmh: 200, retentionDays: 180, stationaryRadiusMeters: 50, stationaryMinutes: 5 },
   target: { metric: "approved", onTrackRatio: 0.9 },
   cdsl: { required: true, alertDays: 30, blockSaleWhenExpired: true },
   stock: { allowNegative: false },

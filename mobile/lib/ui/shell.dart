@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../main.dart';
+import 'dist_purchase_screen.dart';
 import 'form_bits.dart';
 import 'home_screen.dart';
 import 'invoice_screen.dart';
@@ -21,6 +22,10 @@ Future<void> openNewInvoice(BuildContext context) {
 
 /// Opens Add Purchase (the website's purchase form) as its own page.
 Future<void> openNewPurchase(BuildContext context) {
+  // A distributor buys from companies into its own catalogue: its own form.
+  if (AppScope.read(context).boot?.businessType == 'distributor') {
+    return Navigator.push(context, MaterialPageRoute(builder: (_) => const DistPurchaseScreen()));
+  }
   final k = GlobalKey<PurchaseScreenState>();
   return Navigator.push(context, MaterialPageRoute(builder: (_) => FormPage(title: 'Add Purchase', guard: k, child: PurchaseScreen(key: k))));
 }
