@@ -306,6 +306,36 @@ test("a vendor bill is paid in part and then in full, once each, and the finance
   assert.equal((await view(hospital, "/hospital/finance/insurance")).title, "Insurance Payments");
 });
 
+test("the purchase cell makes a purchase once, posts it to the store, orders and issues an indent book, and keeps service types", async () => {
+  run(`INSERT INTO suppliers (id, tenant_id, name, vendor_no, created_at, updated_at) VALUES ('v1', 't1', 'Al Noor Traders', 'V-1', ?, ?)`, T, T);
+  run(`INSERT INTO staff (id, tenant_id, name, staff_category, designation, department, created_at, updated_at) VALUES ('s1', 't1', 'Head Nurse', 'head_nurse', 'Head Nurse', 'Ward 2', ?, ?)`, T, T);
+  let page = await view(hospital, "/hospital/purchase-cell/purchases");
+  const id = randomUUID();
+  const typed = { vendor: "v1", invoice: "INV-9", store: "general", items: [{ product_name: "Mop", qty: "10", rate: "120" }] };
+  assert.match((await send(hospital, "/hospital/purchase-cell/purchases", action(page, "New purchase"), typed, id)).message!, /^SP-.* saved as a draft/);
+  assert.equal((await send(hospital, "/hospital/purchase-cell/purchases", action(page, "New purchase"), typed, id)).message, "Already saved.");
+  assert.equal(count("hospital_store_purchases"), 1);
+  page = await view(hospital, "/hospital/purchase-cell/purchases");
+  assert.equal(rows(page)[0].amount, "Rs 1,200");
+  await send(hospital, "/hospital/purchase-cell/purchases", action(page, "Post to the store"));
+  assert.equal(get(`SELECT status FROM hospital_store_purchases`).status, "posted");
+  assert.equal(figure(await view(hospital, "/hospital/store/general"), "Arrivals waiting"), "1");
+
+  let books = await view(hospital, "/hospital/purchase-cell/indent-books");
+  await send(hospital, "/hospital/purchase-cell/indent-books", action(books, "Order an indent book"), { holder: "s1" });
+  books = await view(hospital, "/hospital/purchase-cell/indent-books");
+  await send(hospital, "/hospital/purchase-cell/indent-books", action(books, "Issue book"));
+  assert.equal(get(`SELECT status FROM hospital_indent_books`).status, "issued");
+
+  const types = await view(hospital, "/hospital/purchase-cell/service-types");
+  await send(hospital, "/hospital/purchase-cell/service-types", action(types, "Add service type"), { name: "Tenting" });
+  await send(hospital, "/hospital/purchase-cell/service-types", action(types, "Add service type"), { name: "tenting" });
+  const list = await view(hospital, "/hospital/purchase-cell/service-types");
+  assert.equal(rows(list).length, 1);
+  await send(hospital, "/hospital/purchase-cell/service-types", action(list, "Remove"));
+  assert.equal(rows(await view(hospital, "/hospital/purchase-cell/service-types")).length, 0);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
