@@ -425,6 +425,34 @@ test("equipment, a licence and a drill are recorded once, and a breakdown takes 
   assert.equal(count("hospital_drills"), 1);
 });
 
+test("a staff file gets training and a verified credential, and the roster refuses a morning shift after a night", async () => {
+  run(`INSERT INTO staff (id, tenant_id, name, staff_category, designation, department, employee_id, date_of_joining, created_at, updated_at) VALUES ('n1', 't1', 'Sister Amna', 'nurse', 'Staff Nurse', 'Ward 2', 'E-1', '2026-01-01', ?, ?)`, T, T);
+  let list = await view(hospital, "/hospital/hr");
+  assert.equal(rows(list)[0].pill!.tone, "warn");
+  assert.equal(rows(list)[0].open!.params!.staff, "n1");
+  let page = await view(hospital, "/hospital/hr", { staff: "n1" });
+  const id = randomUUID();
+  const t = { kind: "fire_safety", on: "2026-12-01" };
+  await send(hospital, "/hospital/hr", action(page, "Record training"), t, id);
+  await send(hospital, "/hospital/hr", action(page, "Record training"), t, id);
+  assert.equal(count("hospital_staff_training"), 1);
+  await assert.rejects(send(hospital, "/hospital/hr", action(page, "Record credential"), { kind: "Professional registration (PMDC / PNC / allied council)" }), /registration number/);
+  await send(hospital, "/hospital/hr", action(page, "Record credential"), { kind: "Professional registration (PMDC / PNC / allied council)", number: "PNC-5" });
+  page = await view(hospital, "/hospital/hr", { staff: "n1" });
+  assert.equal(rows(page).find((r) => r.title.startsWith("Professional"))!.pill!.text, "Not verified");
+  await send(hospital, "/hospital/hr", action(page, "Verify"), { method: "Online council register checked" });
+  page = await view(hospital, "/hospital/hr", { staff: "n1" });
+  assert.equal(rows(page).find((r) => r.title.startsWith("Professional"))!.pill!.text, "Verified");
+
+  let day = await view(hospital, "/hospital/hr/roster", { day: "2026-12-10" });
+  await send(hospital, "/hospital/hr/roster", action(day, "Set shift"), { shift: "N" });
+  day = await view(hospital, "/hospital/hr/roster", { day: "2026-12-10" });
+  assert.equal(rows(day).find((r) => r.title === "Sister Amna")!.pill!.text, "N");
+  const next = await view(hospital, "/hospital/hr/roster", { day: "2026-12-11" });
+  await assert.rejects(send(hospital, "/hospital/hr/roster", action(next, "Set shift"), { shift: "M" }), /night/);
+  await send(hospital, "/hospital/hr/roster", action(next, "Set shift"), { shift: "O" });
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
