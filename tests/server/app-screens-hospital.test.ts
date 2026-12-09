@@ -142,6 +142,47 @@ test("an inpatient is admitted once, listed, and the admission and surgery pages
   assert.equal((await view(hospital, "/hospital/surgery")).title, "Surgery");
 });
 
+test("a receptionist closes the day once, and the closing is listed but not verified by the same person", async () => {
+  run(`INSERT INTO staff (id, tenant_id, name, staff_category, designation, department, consultation_fee, created_at, updated_at) VALUES ('d1', 't1', 'Dr Imran', 'consultant', 'Consultant', 'Medicine', 1500, ?, ?)`, T, T);
+  await send(hospital, "/hospital/patients", action(await view(hospital, "/hospital/patients"), "Register patient"), { name: "Zaid Khan", gender: "Male", age_years: "35" });
+  const patient = get(`SELECT id FROM hospital_patients`).id;
+  await send(hospital, "/hospital/reception", action(await view(hospital, "/hospital/reception"), "New OPD visit"), { patient, doctor: "d1", method: "cash", take_fee: true });
+  let page = await view(hospital, "/hospital/my-cash");
+  assert.equal(figure(page, "Net"), "Rs 1,500");
+  const id = randomUUID();
+  const typed = { counted: "1500" };
+  assert.match((await send(hospital, "/hospital/my-cash", action(page, "Close my day"), typed, id)).message!, /^CL-.* closed\. Cash matches/);
+  assert.equal((await send(hospital, "/hospital/my-cash", action(page, "Close my day"), typed, id)).message, "Already saved.");
+  assert.equal(count("hospital_cash_closings"), 1);
+  page = await view(hospital, "/hospital/my-cash");
+  assert.equal(page.actions?.length ?? 0, 0);
+  assert.equal(rows(await view(hospital, "/hospital/finance/collections"))[0].pill!.text, "Closed");
+  const list = await view(hospital, "/hospital/finance/closings");
+  assert.equal(rows(list).length, 1);
+  await assert.rejects(send(hospital, "/hospital/finance/closings", action(list, "Verify cash received"), {}), /someone else/);
+});
+
+test("departments and services are added once, edited, and shares above the rate are refused", async () => {
+  const id = randomUUID();
+  const dept = { name: "Cardiology", type: "clinical", head: "Dr Imran" };
+  await send(hospital, "/hospital/departments", action(await view(hospital, "/hospital/departments"), "Add department"), dept, id);
+  assert.equal((await send(hospital, "/hospital/departments", action(await view(hospital, "/hospital/departments"), "Add department"), dept, id)).message, "Already saved.");
+  assert.equal(count("hospital_departments"), 1);
+  const sid = randomUUID();
+  const svc = { code: "cons-opd", name: "OPD consultation", department: "Cardiology", category: "consultation", billing_unit: "visit", rate: "1000", doctor_share: "600", staff_share: "100" };
+  const add = action(await view(hospital, "/hospital/services"), "Add service");
+  await send(hospital, "/hospital/services", add, svc, sid);
+  await send(hospital, "/hospital/services", add, svc, sid);
+  assert.equal(count("hospital_services"), 1);
+  assert.equal(get(`SELECT code FROM hospital_services`).code, "CONS-OPD");
+  await assert.rejects(send(hospital, "/hospital/services", add, { ...svc, code: "X", doctor_share: "950" }), /more than the rate/);
+  const page = await view(hospital, "/hospital/services", { q: "opd" });
+  assert.equal(rows(page)[0].amount, "Rs 1,000");
+  await send(hospital, "/hospital/services", action(page, "Edit"), { rate: "1200", active: false });
+  assert.equal(get(`SELECT rate, is_active FROM hospital_services`).rate, 1200);
+  assert.equal(rows(await view(hospital, "/hospital/services"))[0].pill!.text, "Off");
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
