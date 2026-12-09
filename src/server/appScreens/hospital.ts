@@ -18,6 +18,7 @@ import { HttpError } from "../db";
 import { radiologyPages } from "./radiology";
 import { hospitalFinancePages } from "./hospital-finance";
 import { hospitalSetupPages } from "./hospital-setup";
+import { hospitalQualityPages } from "./hospital-quality";
 import { join, ONCE_AUDIT, websiteModule, type S } from "./website-module";
 import { dmy, more, num, numOrNull, pick, rs, shown, str, strOrNull, type Action, type Field, type Page, type Row, type Tone, type Values } from "./types";
 
@@ -460,6 +461,7 @@ const hospitalPages: Record<string, Page<S>> = {
   "/hospital/surgery": surgery,
   ...hospitalFinancePages,
   ...hospitalSetupPages,
+  ...hospitalQualityPages,
   ...radiologyPages,
 };
 

@@ -183,6 +183,41 @@ test("departments and services are added once, edited, and shares above the rate
   assert.equal(rows(await view(hospital, "/hospital/services"))[0].pill!.text, "Off");
 });
 
+test("an incident and a complaint are reported once and taken through their steps, and critical results open", async () => {
+  const iid = randomUUID();
+  const inc = { when: "2026-12-09T10:30", location: "Ward 2", type: "Patient fall", outcome: "adverse_event", harm: "Mild", description: "Slipped near the bed" };
+  const page = await view(hospital, "/hospital/quality");
+  assert.match((await send(hospital, "/hospital/quality", action(page, "Report incident"), inc, iid)).message!, /^INC-.* reported/);
+  assert.equal((await send(hospital, "/hospital/quality", action(page, "Report incident"), inc, iid)).message, "Already saved.");
+  assert.equal(count("hospital_incidents"), 1);
+  // A fall with mild harm cannot be recorded as a near miss.
+  await assert.rejects(send(hospital, "/hospital/quality", action(page, "Report incident"), { ...inc, outcome: "near_miss" }), /adverse event/);
+  let list = await view(hospital, "/hospital/quality");
+  await send(hospital, "/hospital/quality", action(list, "Review"), { notes: "Floor was wet" });
+  list = await view(hospital, "/hospital/quality");
+  assert.equal(rows(list)[0].actions!.some((a) => a.label === "Close incident"), true);
+  await send(hospital, "/hospital/quality", action(list, "Close incident"));
+  assert.equal(get(`SELECT status FROM hospital_incidents`).status, "closed");
+
+  const cid = randomUUID();
+  const cmp = { channel: "Phone", name: "Mr Ali", category: "Waiting time", severity: "Low", description: "Waited two hours" };
+  let c = await view(hospital, "/hospital/quality", { tab: "complaints" });
+  await send(hospital, "/hospital/quality", action(c, "Record complaint"), cmp, cid);
+  assert.equal((await send(hospital, "/hospital/quality", action(c, "Record complaint"), cmp, cid)).message, "Already saved.");
+  assert.equal(count("hospital_complaints"), 1);
+  await send(hospital, "/hospital/quality", action(await view(hospital, "/hospital/quality", { tab: "complaints" }), "Acknowledge"), { to: "Matron" });
+  await send(hospital, "/hospital/quality", action(await view(hospital, "/hospital/quality", { tab: "complaints" }), "Resolve"), { investigation: "Rush hour", resolution: "More staff" });
+  c = await view(hospital, "/hospital/quality", { tab: "complaints" });
+  await assert.rejects(send(hospital, "/hospital/quality", action(c, "Close"), {}), /Tell the complainant/);
+  await send(hospital, "/hospital/quality", action(c, "Close"), { informed: true });
+  assert.equal(get(`SELECT status FROM hospital_complaints`).status, "closed");
+
+  const capa = await view(hospital, "/hospital/quality", { tab: "capa" });
+  await send(hospital, "/hospital/quality", action(capa, "Raise corrective action"), { source: "audit", problem: "Wet floors", type: "corrective", action: "Warning signs", owner: "Matron", due: "2026-12-20" });
+  assert.equal(rows(await view(hospital, "/hospital/quality", { tab: "capa" }))[0].pill!.text, "Open");
+  assert.equal((await view(hospital, "/hospital/lab/critical")).title, "Critical Results");
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
