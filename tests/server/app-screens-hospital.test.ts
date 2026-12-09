@@ -531,6 +531,38 @@ test("a hand-hygiene audit is recorded and closed, and an IPC register entry is 
   assert.equal(rows(await view(hospital, "/hospital/ipc/registers", { tab: "ipc_round" })).length, 0);
 });
 
+test("a lab sample is received, a result entered, verified and released, a panel is flagged, and tests and centres are kept", async () => {
+  run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('pl', 't1', 'MR-LAB', 'Lab Patient', 'Female', ?, ?)`, T, T);
+  run(`INSERT INTO hospital_lab_requests (id, tenant_id, lab_no, invoice_no, patient_id, created_at, updated_at) VALUES ('rq1', 't1', 'LN26-000001-1', 'LI26-000001-1', 'pl', ?, ?)`, T, T);
+  run(`INSERT INTO hospital_lab_orders (id, tenant_id, order_no, patient_id, test_name, status, ordered_at, request_id, fee, paid, sample_type, created_at, updated_at) VALUES ('lo1', 't1', 'LAB-1', 'pl', 'Blood Sugar Random', 'pending', ?, 'rq1', 100, 1, 'Blood', ?, ?)`, T, T, T);
+  run(`INSERT INTO hospital_lab_orders (id, tenant_id, order_no, patient_id, test_name, status, ordered_at, request_id, fee, paid, sample_type, created_at, updated_at) VALUES ('lo2', 't1', 'LAB-2', 'pl', 'CBC', 'pending', ?, 'rq1', 500, 0, 'Blood', ?, ?)`, T, T, T);
+  let page = await view(hospital, "/hospital/lab");
+  assert.equal(rows(page).length, 2);
+  assert.equal(rows(page).find((r) => r.title === "CBC")!.pill!.text, "Registered (fee unpaid)");
+  await send(hospital, "/hospital/lab", action(page, "Receive sample"), {});
+  assert.ok(get(`SELECT sample_received_at FROM hospital_lab_requests`).sample_received_at);
+  page = await view(hospital, "/hospital/lab");
+  await assert.rejects(send(hospital, "/hospital/lab", action(page, "Enter result"), { p_hb: "9" }), /./);
+  await send(hospital, "/hospital/lab", action(page, "Enter result"), { value: "180", unit: "mg/dL", range: "70-140" });
+  assert.equal(get(`SELECT flag FROM hospital_lab_orders WHERE id = 'lo1'`).flag, "H");
+  page = await view(hospital, "/hospital/lab");
+  await send(hospital, "/hospital/lab", action(page, "Verify and release"), {});
+  assert.equal(get(`SELECT status FROM hospital_lab_orders WHERE id = 'lo1'`).status, "reported");
+  page = await view(hospital, "/hospital/lab");
+  await send(hospital, "/hospital/lab", action(page, "Return"), { reason: "Repeat the sample" });
+  assert.equal(get(`SELECT status FROM hospital_lab_orders WHERE id = 'lo1'`).status, "collected");
+  assert.ok(rows(await view(hospital, "/hospital/lab/reports", { q: "LN26-000001-1" })).length >= 1);
+
+  let tests = await view(hospital, "/hospital/lab/tests");
+  await send(hospital, "/hospital/lab/tests", action(tests, "Add test"), { name: "Widal", sample: "Blood", active: true }, randomUUID());
+  tests = await view(hospital, "/hospital/lab/tests");
+  assert.ok(rows(tests).some((r) => r.title.includes("Widal")));
+  let centres = await view(hospital, "/hospital/lab/centers");
+  await send(hospital, "/hospital/lab/centers", action(centres, "Add center"), { code: "CC-A", name: "Satellite Town", active: true });
+  centres = await view(hospital, "/hospital/lab/centers");
+  assert.equal(rows(centres).length, 1);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);

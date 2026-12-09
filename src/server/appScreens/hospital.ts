@@ -30,6 +30,7 @@ import { hospitalHrPages } from "./hospital-hr";
 import { hospitalCompliancePages } from "./hospital-compliance";
 import { hospitalCssdPages } from "./hospital-cssd";
 import { hospitalIpcPages } from "./hospital-ipc";
+import { hospitalLabPages } from "./hospital-lab";
 import { join, ONCE_AUDIT, websiteModule, type S } from "./website-module";
 import { dmy, more, num, numOrNull, pick, rs, shown, str, strOrNull, type Action, type Field, type Page, type Row, type Tone, type Values } from "./types";
 
@@ -484,6 +485,7 @@ const hospitalPages: Record<string, Page<S>> = {
   ...hospitalCompliancePages,
   ...hospitalCssdPages,
   ...hospitalIpcPages,
+  ...hospitalLabPages,
   ...radiologyPages,
 };
 
