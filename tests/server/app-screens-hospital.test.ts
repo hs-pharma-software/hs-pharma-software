@@ -501,6 +501,36 @@ test("a steriliser load is started once, released only after the indicators pass
   assert.equal(rows(await view(hospital, "/hospital/cssd", { tab: "ready" })).length, 0);
 });
 
+test("a hand-hygiene audit is recorded and closed, and an IPC register entry is drafted once, signed and voided", async () => {
+  let page = await view(hospital, "/hospital/ipc");
+  const started = await send(hospital, "/hospital/ipc", action(page, "New audit session"), { area: "Surgical ward" });
+  const session = get(`SELECT id FROM hospital_hh_sessions`).id as string;
+  assert.ok(started.open);
+  let s = await view(hospital, "/hospital/ipc", { session });
+  await send(hospital, "/hospital/ipc", action(s, "Record an opportunity"), { profession: "Nurse", moment: "1", action: "handrub", gloves: false });
+  await send(hospital, "/hospital/ipc", action(s, "Record an opportunity"), { profession: "Doctor", moment: "2", action: "missed", gloves: true });
+  assert.equal(count("hospital_hh_observations"), 2);
+  s = await view(hospital, "/hospital/ipc", { session });
+  assert.equal(figure(s, "Compliance"), "50%");
+  await send(hospital, "/hospital/ipc", action(s, "Close session"), {});
+  assert.equal((await view(hospital, "/hospital/ipc", { session })).actions!.length, 0);
+  assert.ok(rows(await view(hospital, "/hospital/ipc")).some((r) => r.pill?.text === "Closed"));
+
+  page = await view(hospital, "/hospital/ipc/registers", { tab: "ipc_round" });
+  const id = randomUUID();
+  const typed = { round_date: "2026-12-09", area: "ICU", team: "Sister Amna", hand_hygiene: "Satisfactory", ppe: "Satisfactory", waste: "Satisfactory", cleaning: "Satisfactory", isolation: "Not applicable", findings: "None", actions: "None" };
+  assert.equal((await send(hospital, "/hospital/ipc/registers", action(page, "New Infection Control Round"), typed, id)).message, "Saved as a draft.");
+  assert.equal((await send(hospital, "/hospital/ipc/registers", action(page, "New Infection Control Round"), typed, id)).message, "Already saved.");
+  assert.equal(count("hospital_form_records"), 1);
+  page = await view(hospital, "/hospital/ipc/registers", { tab: "ipc_round" });
+  assert.equal(rows(page)[0].pill!.text, "Draft");
+  await send(hospital, "/hospital/ipc/registers", action(page, "Sign"), {});
+  page = await view(hospital, "/hospital/ipc/registers", { tab: "ipc_round" });
+  assert.equal(rows(page)[0].pill!.text, "Signed");
+  await send(hospital, "/hospital/ipc/registers", action(page, "Void"), { reason: "Entered in error" });
+  assert.equal(rows(await view(hospital, "/hospital/ipc/registers", { tab: "ipc_round" })).length, 0);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
