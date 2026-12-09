@@ -286,6 +286,26 @@ test("a store verifies an arrival, issues an indent that a ward asked for, and w
   assert.equal(rows(await view(hospital, "/hospital/store/general", { tab: "dead" }))[0].title, "Bed sheets");
 });
 
+test("a vendor bill is paid in part and then in full, once each, and the finance and insurance pages open", async () => {
+  run(`INSERT INTO suppliers (id, tenant_id, name, vendor_no, created_at, updated_at) VALUES ('v1', 't1', 'Al Noor Traders', 'V-1', ?, ?)`, T, T);
+  run(`INSERT INTO hospital_store_purchases (id, tenant_id, purchase_no, vendor_id, date, status, total, paid, balance, created_at, updated_at) VALUES ('sp1', 't1', 'SP-0001', 'v1', '2026-12-09', 'verified', 1000, 0, 1000, ?, ?)`, T, T);
+  let page = await view(hospital, "/hospital/finance/vendor-payments");
+  assert.equal(figure(page, "Owed to vendors"), "Rs 1,000");
+  const id = randomUUID();
+  const part = { full: false, amount: "400", method: "bank", reference: "TXN-1", dated: "2026-12-09" };
+  await send(hospital, "/hospital/finance/vendor-payments", action(page, "Pay"), part, id);
+  assert.equal((await send(hospital, "/hospital/finance/vendor-payments", action(page, "Pay"), part, id)).message, "Already saved.");
+  assert.equal(count("hospital_vendor_payments"), 1);
+  page = await view(hospital, "/hospital/finance/vendor-payments");
+  assert.equal(figure(page, "Owed to vendors"), "Rs 600");
+  await send(hospital, "/hospital/finance/vendor-payments", action(page, "Pay"), { full: true, method: "cash", dated: "2026-12-09" });
+  page = await view(hospital, "/hospital/finance/vendor-payments");
+  assert.equal(figure(page, "Bills waiting"), "0");
+  assert.equal(count("hospital_vendor_payments"), 2);
+  assert.equal(figure(await view(hospital, "/hospital/finance"), "Net collected"), "Rs 0");
+  assert.equal((await view(hospital, "/hospital/finance/insurance")).title, "Insurance Payments");
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
