@@ -563,6 +563,38 @@ test("a lab sample is received, a result entered, verified and released, a panel
   assert.equal(rows(centres).length, 1);
 });
 
+test("radiology set-up is kept, and a technologist starts an examination, is stopped by consent, and completes it", async () => {
+  let m = await view(hospital, "/hospital/radiology/modalities");
+  assert.match((await send(hospital, "/hospital/radiology/modalities", action(m, "Load standard list"), {}, randomUUID())).message!, /added/);
+  const mods = get(`SELECT COUNT(*) AS n FROM radiology_modalities`).n as number;
+  assert.ok(mods > 3);
+  await send(hospital, "/hospital/radiology/machines", action(await view(hospital, "/hospital/radiology/machines"), "Add machine"), { name: "Digital X-Ray 1", modality: "XRAY", status: "active", ae: "XR1" }, randomUUID());
+  assert.equal(count("radiology_machines"), 1);
+  await send(hospital, "/hospital/radiology/templates", action(await view(hospital, "/hospital/radiology/templates"), "Add template"), { name: "Normal chest", modality: "XRAY", impression: "Normal chest", active: true });
+  assert.equal(rows(await view(hospital, "/hospital/radiology/templates")).length, 1);
+  assert.ok((await view(hospital, "/hospital/radiology/pacs")).sections.length >= 1);
+
+  await send(hospital, "/hospital/radiology/studies", action(await view(hospital, "/hospital/radiology/studies"), "Add study"), { name: "Chest X-Ray", modality: "X-Ray", rate: "0" });
+  const study = get(`SELECT id FROM hospital_services WHERE name = 'Chest X-Ray'`).id as string;
+  await send(hospital, "/hospital/patients", action(await view(hospital, "/hospital/patients"), "Register patient"), { name: "Imran Khan", gender: "Male", age_years: "40" });
+  const patient = get(`SELECT id FROM hospital_patients`).id as string;
+  await send(hospital, "/hospital/radiology", action(await view(hospital, "/hospital/radiology"), "New study order"), { patient, study, priority: "routine" }, randomUUID());
+  const tech = await view(hospital, "/hospital/radiology/technologist");
+  const queued = rows(tech).filter((r) => r.title.includes("Chest X-Ray"));
+  assert.equal(queued.length, 1);
+  const open = queued[0].open!;
+  let exam = await view(hospital, open.page, open.params);
+  await send(hospital, open.page, action(exam, "Call patient and start"), {});
+  assert.equal(get(`SELECT status FROM hospital_imaging_orders`).status, "in_progress");
+  exam = await view(hospital, open.page, open.params);
+  const base = { protocol: "Single view (PA / AP)", c_pregnancy: false, series: "1", images: "1" };
+  await assert.rejects(send(hospital, open.page, action(exam, "Record the examination"), base), /not ticked/);
+  await send(hospital, open.page, action(exam, "Save draft"), { ...base, p_consent: true });
+  const full = { ...base, p_consent: true, p_identity: true, lmp: "n/a" };
+  await send(hospital, open.page, action(exam, "Record the examination"), full);
+  assert.equal(get(`SELECT status FROM hospital_imaging_orders`).status, "performed");
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);

@@ -11,6 +11,7 @@ import {
 import { cancelImagingOrder, listForReporting, listPortalOrders, listRadiologists, radiologyStats, reportStudy, type PortalOrderRow } from "../../lib/repo/radiologyPortal.ts";
 import type { HospitalService, OrderPriority, PaymentMethod } from "../../lib/types-hospital.ts";
 import { join, ONCE_AUDIT, PRIORITIES, type S } from "./website-module";
+import { radiologySetupPages } from "./radiology-setup";
 import { dmy, more, num, options, pick, rs, shown, str, strOrNull, type Field, type Page, type Row, type Tone, type Values } from "./types";
 
 const METHODS = pick({ cash: "Cash", card: "Card", online: "Online", bank: "Bank" });
@@ -204,4 +205,5 @@ export const radiologyPages: Record<string, Page<S>> = {
   "/hospital/radiology/reporting": reporting,
   "/hospital/radiology/reports": reports,
   "/hospital/radiology/studies": studies,
+  ...radiologySetupPages,
 };
