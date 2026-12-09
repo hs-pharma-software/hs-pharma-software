@@ -453,6 +453,29 @@ test("a staff file gets training and a verified credential, and the roster refus
   await send(hospital, "/hospital/hr/roster", action(next, "Set shift"), { shift: "O" });
 });
 
+test("a policy is drafted once, approved by someone else, revised and withdrawn, and the self-assessment opens", async () => {
+  run(`INSERT INTO users (id, tenant_id, username, password_hash, password_salt, role, is_active, created_at, updated_at) VALUES ('u-two', 't1', 'u-two', 'x', 'x', 'owner', 1, ?, ?)`, T, T);
+  const second: Caller = { userId: "u-two", role: "owner", tenantId: "t1", businessType: "hospital" };
+  let page = await view(hospital, "/hospital/quality/documents");
+  const id = randomUUID();
+  const typed = { kind: "policy", title: "Hand hygiene policy", department: "Nursing", body: "Wash hands before and after every patient." };
+  assert.match((await send(hospital, "/hospital/quality/documents", action(page, "New document"), typed, id)).message!, /^POL-001 saved as a draft/);
+  assert.equal((await send(hospital, "/hospital/quality/documents", action(page, "New document"), typed, id)).message, "Already saved.");
+  assert.equal(count("hospital_documents"), 1);
+  page = await view(hospital, "/hospital/quality/documents");
+  assert.equal(rows(page).find((r) => r.title.startsWith("POL-001"))!.pill!.text, "Draft");
+  await assert.rejects(send(hospital, "/hospital/quality/documents", action(page, "Approve"), {}), /someone other than its author/);
+  await send(second, "/hospital/quality/documents", action(await view(second, "/hospital/quality/documents"), "Approve"), {});
+  assert.equal(get(`SELECT status FROM hospital_documents`).status, "approved");
+  page = await view(hospital, "/hospital/quality/documents");
+  await send(hospital, "/hospital/quality/documents", action(page, "Revise"), { note: "Add gloves" });
+  assert.equal(count("hospital_documents"), 2);
+  page = await view(hospital, "/hospital/quality/documents");
+  assert.match(rows(page).find((r) => r.title.startsWith("POL-001"))!.detail!, /Version 2 being drafted/);
+  await send(second, "/hospital/quality/documents", action(await view(second, "/hospital/quality/documents"), "Withdraw"), { reason: "Replaced" });
+  assert.ok((await view(hospital, "/hospital/quality/compliance")).sections.length > 1);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
