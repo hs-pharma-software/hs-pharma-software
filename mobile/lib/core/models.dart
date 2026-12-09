@@ -55,6 +55,7 @@ class Bootstrap {
     required this.activeBranch,
     required this.canSwitchBranch,
     required this.billoriEnabled,
+    this.screens = const [],
   });
 
   factory Bootstrap.fromJson(Map<String, dynamic> j) {
@@ -81,6 +82,7 @@ class Bootstrap {
       activeBranch: _str(br['active']),
       canSwitchBranch: br['canSwitch'] == true,
       billoriEnabled: s['billoriEnabled'] == true,
+      screens: [for (final x in (j['screens'] as List? ?? const [])) '$x'],
     );
   }
 
@@ -99,6 +101,9 @@ class Bootstrap {
   final String? activeBranch;
   final bool canSwitchBranch;
   final bool billoriEnabled;
+
+  /// Website pages the app draws from MAVIN.pk's description of them.
+  final List<String> screens;
 
   Section? section(String key) {
     for (final s in sections) {

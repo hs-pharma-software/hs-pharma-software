@@ -1182,8 +1182,8 @@ export function createDistStore(db: DistDb, context: () => DistContext) {
       const docs = await db.select<{ m: string; sale: number; ret: number; invoices: number }>(
         `SELECT ${ym} AS m, COALESCE(SUM(CASE WHEN doc_type = 'sale' THEN total END), 0) AS sale, COALESCE(SUM(CASE WHEN doc_type = 'sale_return' THEN total END), 0) AS ret, SUM(doc_type = 'sale') AS invoices
          FROM dist_docs WHERE tenant_id = ? AND salesman_id = ? AND doc_type IN ('sale', 'sale_return') AND deleted_at IS NULL GROUP BY 1`, [tenant(), id]);
-      const books = await db.select<{ m: string; all: number; approved: number; n: number }>(
-        `SELECT ${ym} AS m, COALESCE(SUM(CASE WHEN status IN ('submitted', 'pending_approval', 'approved', 'converted') THEN total END), 0) AS "all",
+      const books = await db.select<{ m: string; booked: number; approved: number; n: number }>(
+        `SELECT ${ym} AS m, COALESCE(SUM(CASE WHEN status IN ('submitted', 'pending_approval', 'approved', 'converted') THEN total END), 0) AS booked,
                 COALESCE(SUM(CASE WHEN status IN ('approved', 'converted') THEN total END), 0) AS approved, COUNT(*) AS n
          FROM dist_bookings WHERE tenant_id = ? AND salesman_id = ? AND deleted_at IS NULL GROUP BY 1`, [tenant(), id]);
       const paid = await db.select<{ m: string; total: number }>(
@@ -1201,7 +1201,7 @@ export function createDistStore(db: DistDb, context: () => DistContext) {
       }
       const rows = months.map((m) => {
         const d = docs.find((x) => x.m === m), b = books.find((x) => x.m === m);
-        const metrics = { bookings: b?.all ?? 0, approved: b?.approved ?? 0, invoiced: d?.sale ?? 0, net_sales: toRupees(toPaisa(d?.sale ?? 0) - toPaisa(d?.ret ?? 0)) };
+        const metrics = { bookings: b?.booked ?? 0, approved: b?.approved ?? 0, invoiced: d?.sale ?? 0, net_sales: toRupees(toPaisa(d?.sale ?? 0) - toPaisa(d?.ret ?? 0)) };
         const target = targets.find((t) => t.month === m)?.amount ?? s.monthly_target ?? 0;
         const achieved = metrics[settings.target.metric];
         const sal = salaries.find((x) => x.month === m);
@@ -2389,13 +2389,13 @@ export function createDistStore(db: DistDb, context: () => DistContext) {
     const docBy = new Map((await db.select<{ sid: string; sale: number; ret: number }>(
       `SELECT salesman_id AS sid, COALESCE(SUM(CASE WHEN doc_type = 'sale' THEN total END), 0) AS sale, COALESCE(SUM(CASE WHEN doc_type = 'sale_return' THEN total END), 0) AS ret
        FROM dist_docs WHERE tenant_id = ? AND salesman_id IS NOT NULL AND doc_type IN ('sale', 'sale_return') AND date BETWEEN ? AND ? AND deleted_at IS NULL GROUP BY salesman_id`, [tenant(), from, to])).map((r) => [r.sid, r]));
-    const bookBy = new Map((await db.select<{ sid: string; all: number; approved: number }>(
-      `SELECT salesman_id AS sid, COALESCE(SUM(CASE WHEN status IN ('submitted', 'pending_approval', 'approved', 'converted') THEN total END), 0) AS "all",
+    const bookBy = new Map((await db.select<{ sid: string; booked: number; approved: number }>(
+      `SELECT salesman_id AS sid, COALESCE(SUM(CASE WHEN status IN ('submitted', 'pending_approval', 'approved', 'converted') THEN total END), 0) AS booked,
               COALESCE(SUM(CASE WHEN status IN ('approved', 'converted') THEN total END), 0) AS approved
        FROM dist_bookings WHERE tenant_id = ? AND salesman_id IS NOT NULL AND date BETWEEN ? AND ? AND deleted_at IS NULL GROUP BY salesman_id`, [tenant(), from, to])).map((r) => [r.sid, r]));
     return salesmen.map((s) => {
       const d = docBy.get(s.id), b = bookBy.get(s.id);
-      const metrics = { bookings: b?.all ?? 0, approved: b?.approved ?? 0, invoiced: d?.sale ?? 0, net_sales: toRupees(toPaisa(d?.sale ?? 0) - toPaisa(d?.ret ?? 0)) };
+      const metrics = { bookings: b?.booked ?? 0, approved: b?.approved ?? 0, invoiced: d?.sale ?? 0, net_sales: toRupees(toPaisa(d?.sale ?? 0) - toPaisa(d?.ret ?? 0)) };
       return { id: s.id, name: s.name, code: s.code, ...targetProgress(tgt.get(s.id) ?? s.monthly_target ?? 0, metrics[settings.target.metric], month, today(), settings.target.onTrackRatio) };
     });
   }

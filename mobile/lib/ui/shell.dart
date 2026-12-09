@@ -15,6 +15,8 @@ import 'more_screen.dart';
 import 'products_screen.dart';
 import 'purchase_screen.dart';
 import 'reports_screen.dart';
+import 'rest_floor_screen.dart';
+import 'rest_kitchen_screen.dart';
 import 'sales_screen.dart';
 import 'theme.dart';
 
@@ -77,6 +79,12 @@ class _ShellState extends State<Shell> {
     }
     if (b.section('dist_bookings') != null || b.section('dist_field') != null) {
       tabs.add(_Tab('dist_bookings', 'Bookings', Icons.assignment_outlined, () => const DistBookingsScreen(embedded: true), title: 'Bookings'));
+    }
+    if (b.section('restaurant_pos') != null) {
+      tabs.add(_Tab('rest_floor', 'Tables', Icons.table_restaurant_outlined, () => const RestFloorScreen(embedded: true), title: 'Tables & Orders'));
+    }
+    if (b.section('restaurant_kitchen') != null) {
+      tabs.add(_Tab('rest_kitchen', 'Kitchen', Icons.soup_kitchen_outlined, () => const RestKitchenScreen(embedded: true), title: 'Kitchen'));
     }
     if (b.section('stock') != null || b.section('products') != null) {
       tabs.add(_Tab('products', 'Products', Icons.inventory_2_outlined, () => const ProductsScreen(), title: 'Product Details'));

@@ -9,6 +9,7 @@ import '../main.dart';
 import 'dist_common.dart';
 import 'form_bits.dart';
 import 'scanner_page.dart';
+import 'more_screen.dart' show nativePageFor;
 import 'theme.dart';
 import 'web_section.dart';
 
@@ -190,7 +191,7 @@ class _DistPurchaseScreenState extends State<DistPurchaseScreen> {
     );
     if (!mounted) return;
     if (choice == 'new') {
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => const WebSectionPage(title: 'Products', path: '/dist/catalog')));
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => nativePageFor('Products', '/dist/catalog', _state.boot?.screens ?? const []) ?? const WebSectionPage(title: 'Products', path: '/dist/catalog')));
       await _refresh();
     } else if (choice == 'link') {
       final p = await _pick<DistProduct>('Which product is it?', _catalog!.products.where((p) => p.barcode == null).toList(), (p) => p.name, (p) => '${p.code} · ${p.company}');

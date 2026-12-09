@@ -3,7 +3,7 @@
  * this changes anything. Online, server calls go through the desktop (which
  * keeps the session); offline, reads come from its read-only copy of this
  * business's data and cash sales go to its offline engine. */
-import { useSyncExternalStore } from "react";
+import * as React from "react";
 
 type Res<T> = { ok: true; value: T } | { ok: false; error: string };
 export interface DesktopStatus {
@@ -127,7 +127,7 @@ function start() {
 
 /** The desktop's current status (null in a browser). */
 export function useDesktopStatus(): DesktopStatus | null {
-  return useSyncExternalStore(
+  return React.useSyncExternalStore(
     (cb) => { start(); listeners.add(cb); return () => listeners.delete(cb); },
     () => current,
     () => null,

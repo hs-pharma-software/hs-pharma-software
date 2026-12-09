@@ -200,10 +200,11 @@ class OrderQueue extends SendQueue<OrderDraft> {
 /// A payment or a return that may or may not have reached MAVIN.pk is kept with
 /// its id; sending that same one again can never record it twice.
 class OneSend {
-  OneSend(this.store, this.api, this.name);
+  OneSend(this.store, this.api, this.name, {this.path = '/api/app/dist/'});
   final LocalStore store;
   final Api api;
   final String name;
+  final String path;
 
   Future<Map<String, dynamic>?> unfinished() => store.read(name);
 
@@ -214,7 +215,7 @@ class OneSend {
     final body = kept ?? {'action': action, 'clientId': newDocId(), 'input': input};
     await store.write(name, body);
     try {
-      final r = await api.post('/api/app/dist/', body);
+      final r = await api.post(path, body);
       await store.delete(name);
       return r;
     } on ApiException catch (e) {

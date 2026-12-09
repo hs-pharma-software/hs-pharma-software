@@ -17,6 +17,8 @@ import { businessType } from "../config/businessTypes";
 import { CARRIED_PRODUCTS } from "../lib/carriedProducts";
 import { nextDay } from "../lib/dayBounds";
 import { HttpError } from "./db";
+import { allowedModules } from "./appMenu";
+import { screens } from "./appScreens";
 import { branchContext } from "./branches";
 import { callerCan, costHidden, type Caller } from "./sqlPolicy";
 import type { Sql } from "./subSupers";
@@ -56,17 +58,8 @@ export interface AppBootstrap {
   settings: { billoriEnabled: boolean; currency: "PKR" };
   /** Opt-in actions the app offers only when allowed (the server checks again). */
   can: { extraDiscount: boolean };
-}
-
-function allowedModules(tenant: Row, plan: Row | undefined): string[] {
-  for (const raw of [tenant.allowed_modules, plan?.allowed_modules]) {
-    if (raw == null || raw === "") continue;
-    try {
-      const v = JSON.parse(String(raw));
-      if (Array.isArray(v)) return v.filter((x): x is string => typeof x === "string");
-    } catch { /* next */ }
-  }
-  return [];
+  /** Website pages of this business type that the app draws itself (/api/app/screen). */
+  screens: string[];
 }
 
 /** Everything the app needs after sign-in, in one call. */
@@ -115,6 +108,7 @@ export async function appBootstrap(sql: Sql, caller: Caller, requestedBranch: st
     // Anything but "false" is on (the same rule as the server's assistant route).
     settings: { billoriEnabled: settings.get("billori_enabled") !== "false", currency: "PKR" },
     can: { extraDiscount: callerCan(caller, "customer.extra_discount") },
+    screens: screens.pathsFor(type.id),
   };
 }
 

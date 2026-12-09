@@ -58,6 +58,8 @@ export interface RestDb {
   now(): Date;
   /** The business day (YYYY-MM-DD), where this runs on a server whose clock is not the business's. */
   today?(): string;
+  /** A Date reading as the business's wall clock, for offers and deals with set days and hours. */
+  wall?(): Date;
 }
 
 export interface RestContext {
@@ -294,6 +296,8 @@ const iso = (d: Date) => d.toISOString();
 // ── Store ─────────────────────────────────────────────────────────────
 
 export function createRestaurantStore(db: RestDb, context: () => RestContext) {
+  const wall = () => db.wall?.() ?? db.now();
+
   /** Tenant of the signed-in restaurant user; refuses anyone else. */
   function tenant(): string {
     const c = context();
@@ -1005,7 +1009,7 @@ export function createRestaurantStore(db: RestDb, context: () => RestContext) {
       const dealRow = await owned<DealRow>("rest_deals", dealId, "Deal");
       const deal: DealLike = { ...dealRow, items: json<DealComponent[]>(dealRow.items, []) };
       const menu = await menuMap();
-      const block = validateDeal(deal, db.now(), menu);
+      const block = validateDeal(deal, wall(), menu);
       if (block) throw new RestError("CONFLICT", block);
       const n = Math.max(1, Math.floor(qty));
       const parent = await insert<OrderItemRow>("rest_order_items", {
@@ -1222,7 +1226,7 @@ export function createRestaurantStore(db: RestDb, context: () => RestContext) {
       const { order, items } = await api.getOrder(orderId);
       const lines = billable(items).map(toLine);
       const offers = await loadOffersByCode([...new Set((opts.offerCodes ?? []).map((c) => c.trim()).filter(Boolean))]);
-      const promo = applyOffers(offers, lines, db.now(), opts.coupon ?? null);
+      const promo = applyOffers(offers, lines, wall(), opts.coupon ?? null);
       const manual = toPaisa(opts.manualDiscount ?? 0);
       if (manual > 0) need("rest.discount");
       if (manual < 0) throw new RestError("INVALID", "Discount can't be negative.");

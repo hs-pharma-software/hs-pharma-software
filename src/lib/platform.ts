@@ -1,4 +1,5 @@
-﻿import { useEffect, useState } from "react";
+﻿// A namespace import: the server (the Android app's pages) loads this file through db.ts, and a named React hook import is refused there.
+import * as React from "react";
 import { SERVER_DB } from "./serverMode";
 import { STANDALONE } from "./edition";
 
@@ -31,8 +32,8 @@ export function isTauri(): boolean {
 /** Reactive, hydration-safe hook. Starts false (SSR), flips to real value
  * after mount. Used in JSX to conditionally render data tables vs placeholders. */
 export function useIsTauri(): boolean {
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
+  const [ready, setReady] = React.useState(false);
+  React.useEffect(() => {
     setReady(isTauri());
   }, []);
   return ready;

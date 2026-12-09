@@ -2,6 +2,7 @@
  * repositories run unchanged against an in-memory node:sqlite database
  * that a test installs with setTestDb(). */
 import type { DatabaseSync } from "node:sqlite";
+import { serverHere } from "../../src/lib/serverHere";
 
 let current: DatabaseSync | null = null;
 export function setTestDb(db: DatabaseSync) {
@@ -14,17 +15,23 @@ function db(): DatabaseSync {
 const norm = (params: unknown[]) => params.map((p) => (p === undefined ? null : typeof p === "boolean" ? Number(p) : p)) as never[];
 
 export async function dbSelect<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+  const here = serverHere();
+  if (here) return (await here.select(sql, params)) as T[];
   policyAudit(sql);
   return db().prepare(scoped(sql, params)).all(...norm(params)) as T[];
 }
 
 export async function dbExecute(sql: string, params: unknown[] = []): Promise<{ rowsAffected: number; lastInsertId?: number }> {
+  const here = serverHere();
+  if (here) return here.execute(sql, params);
   policyAudit(sql);
   const r = db().prepare(scoped(sql, params)).run(...norm(params));
   return { rowsAffected: Number(r.changes) };
 }
 
 export async function dbBatch(statements: { sql: string; params?: unknown[] }[]): Promise<void> {
+  const here = serverHere();
+  if (here) { for (const s of statements) await here.execute(s.sql, s.params ?? []); return; }
   const d = db();
   d.exec("BEGIN");
   try {

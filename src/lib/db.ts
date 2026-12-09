@@ -5,6 +5,7 @@ import { SERVER_DB, serverJson, ServerRequestError, tabBranch } from "./serverMo
 import { useAuthStore } from "../store/authStore";
 import { desktopBridge, desktopOffline, NeedsInternetError } from "./desktopBridge";
 import { localBridge, unwrap } from "./edition";
+import { serverHere } from "./serverHere";
 
 /** MAVIN desktop app, offline: reads from its read-only copy of this business's data. */
 async function desktopCopy(sql: string, params: unknown[]): Promise<Record<string, unknown>[]> {
@@ -85,6 +86,8 @@ function explain(err: unknown): never {
 export interface ReadOptions { entry?: boolean }
 
 export async function dbSelect<T = Record<string, unknown>>(sql: string, params: unknown[] = [], opts: ReadOptions = {}): Promise<T[]> {
+  const here = serverHere();
+  if (here) return (await here.select(sql, params)) as T[];
   // Mavin Pharmacy Offline: its own local database, through the desktop.
   const local = localBridge();
   if (local) return (await unwrap(local.select({ sql, params })).catch(explain)) as T[];
@@ -118,6 +121,8 @@ export async function dbSelect<T = Record<string, unknown>>(sql: string, params:
 }
 
 export async function dbExecute(sql: string, params: unknown[] = []): Promise<{ rowsAffected: number; lastInsertId?: number }> {
+  const here = serverHere();
+  if (here) return here.execute(sql, params);
   const local = localBridge();
   if (local) return unwrap(local.execute({ sql, params })).catch(explain);
   if (isTauri()) {
@@ -146,6 +151,8 @@ export async function dbExecute(sql: string, params: unknown[] = []): Promise<{ 
  * all or nothing on Turso (one write batch). On the desktop the SQL plugin
  * cannot hold one transaction across calls, so they run in order there. */
 export async function dbBatch(statements: { sql: string; params?: unknown[] }[]): Promise<void> {
+  const here = serverHere();
+  if (here) { for (const s of statements) await here.execute(s.sql, s.params ?? []); return; }
   // Standalone: one local transaction (all or nothing).
   const local = localBridge();
   if (local) { await unwrap(local.batch({ statements })).catch(explain); return; }

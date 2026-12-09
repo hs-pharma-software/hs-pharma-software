@@ -30,6 +30,23 @@ Generated from the menu code (`src/config/nav.ts` through `visibleNavFor`) and t
 | Radiology Centre | 41 | 7 | 34 |
 | Marquee / Banquet Hall | 33 | 7 | 26 |
 
+## Update 2026-12-09: pages the server describes and the app draws
+
+Not yet published. For these business types the app draws pages the server describes (`src/server/appScreens/`, `GET/POST /api/app/screen/`; the page list comes in `bootstrap.screens`). They are native screens (own list, search, forms, buttons) but need internet: nothing is kept for later. A page fix reaches the phone without a new app. The table counts menu pages (all menu rows of the type) that now have such a screen; the tables below were written before this and still show them as web view.
+
+| Business type | Menu pages now drawn by the app | Pages (including detail pages) |
+|---|---|---|
+| Restaurant | 9 of 49 | 12, besides the native floor, order, kitchen, bill and invoice screens |
+| Distributor | 14 of 48 | 21, besides the native sale, purchase, booking and delivery screens |
+| Hospital | 9 of 103 | 10: patients, reception, OPD queue, episodes (charges, payments, notes, prescription, tests, discharge), radiology reception, reporting, reports, dashboard, studies |
+| Clinic | 8 of 49 | 9: dashboard, appointments, consultations (notes, tests, prescription, send to pharmacy, bill), patients, doctors, lab, radiology, services |
+| Diagnostic Lab | 8 of 34 | 9: dashboard, reception, visit, samples and results, pathologist, reports, bills, patients, tests and rates |
+| Radiology Centre | 5 of 42 | 6: patients, reception, reporting, reports, dashboard, studies |
+
+Hospital, clinic, lab and radiology run the website's own data functions on the server (`src/lib/repo/*`) for each request, as the signed-in login, through the same policy check and business / branch rewrite as the website; each save carries an id so sending it again changes nothing.
+
+Not in the app yet: hospital IPD, emergency, admissions, indents, store, finance, HR, blood bank, surgery, quality pages; the radiology technologist examination; clinic and lab settings, users and reminders; printing of reports (the online report link opens in the browser); embedded maps (a list with an Open map button); manual map pin; CSV import and export; the automatic FBR NTN check. Reminders, loyalty and reorder pages are held back with the unpublished web work. None of this has been tried on a phone or emulator: the server tests and a draw of every page and form at 320 px width with 1.6 text size passed.
+
 ## Actions that are not menu pages
 
 "Emulator" means an Android 17 emulator against a local test server running the real distributor code over a test database. No physical phone and no live server were used.

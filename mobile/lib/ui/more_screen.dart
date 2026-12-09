@@ -8,14 +8,18 @@ import 'dist_bookings_screen.dart';
 import 'dist_sales_screen.dart';
 import 'duty_screen.dart';
 import 'list_screen.dart';
+import 'page_screen.dart';
 import 'products_screen.dart';
 import 'reports_screen.dart';
+import 'rest_floor_screen.dart';
+import 'rest_invoices_screen.dart';
+import 'rest_kitchen_screen.dart';
 import 'sales_screen.dart';
 import 'theme.dart';
 import 'web_section.dart';
 
 /// The app's own screen for a website page (by its path), or null: that page opens the website inside the app.
-Widget? nativePageFor(String title, String path) {
+Widget? nativePageFor(String title, String path, [List<String> screens = const []]) {
   final p = path.endsWith('/') && path.length > 1 ? path.substring(0, path.length - 1) : path;
   if (p.startsWith('/reports/')) return ReportPage(reportKey: p.substring('/reports/'.length), title: title);
   return switch (p) {
@@ -30,7 +34,11 @@ Widget? nativePageFor(String title, String path) {
     '/dist/invoices' => const DistSalesScreen(),
     '/dist/bookings' => const DistBookingsScreen(),
     '/dist/field' => const DistBookingsScreen(field: true),
+    '/restaurant' => const RestFloorScreen(),
+    '/restaurant/orders' => const RestInvoicesScreen(),
+    '/restaurant/kitchen' => const RestKitchenScreen(),
     '/products' || '/stock' => Scaffold(appBar: AppBar(title: Text(title)), body: const ProductsScreen()),
+    _ when screens.contains(p) => PageScreen(page: p, title: title),
     _ => switch (_lists[p]) { final key? => ListPageScreen(listKey: key, title: title), _ => null },
   };
 }
@@ -80,7 +88,7 @@ class _MoreScreenState extends State<MoreScreen> {
     super.dispose();
   }
 
-  static const _tabKeys = {'home': 'dashboard', 'sale': null, 'reports': 'reports'};
+  static const _tabKeys = {'home': 'dashboard', 'sale': null, 'rest_kitchen': 'restaurant_kitchen', 'reports': 'reports'};
 
   static const _icons = <String, IconData>{
     'dashboard': Icons.space_dashboard_outlined,
@@ -108,7 +116,7 @@ class _MoreScreenState extends State<MoreScreen> {
     final b = AppScope.of(context).boot!;
     final hidden = {for (final t in widget.tabbed) _tabKeys[t]}..remove(null);
     final sections = b.sections.where((s) => !hidden.contains(s.key)).toList();
-    void open(String title, String path) => Navigator.push(context, MaterialPageRoute(builder: (_) => nativePageFor(title, path) ?? WebSectionPage(title: title, path: path)));
+    void open(String title, String path) => Navigator.push(context, MaterialPageRoute(builder: (_) => nativePageFor(title, path, b.screens) ?? WebSectionPage(title: title, path: path)));
 
     return Container(
       decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [mavinNavyDeep, mavinNavy])),

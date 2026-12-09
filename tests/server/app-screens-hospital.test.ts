@@ -1,0 +1,150 @@
+/** A hospital's and a radiology centre's pages the Android app draws
+ * (src/server/appScreens/hospital.ts, radiology.ts), through the same policy
+ * check as the website, with the website's own functions. */
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { fullSchemaDb } from "../catalog/fullDb.ts";
+import { sqliteSql } from "./sqliteSql.ts";
+import type { Caller } from "@/server/sqlPolicy";
+import type { Schema } from "@/server/tenantScope";
+import { screens } from "@/server/appScreens";
+import type { ScreenEnv } from "@/server/appScreens/engine";
+import type { Action, Screen, Values } from "@/server/appScreens/types";
+
+const T = "2026-12-08T08:00:00.000Z";
+let db: DatabaseSync;
+let schema: ScreenEnv["schema"];
+const hospital: Caller = { userId: "u-own", role: "owner", tenantId: "t1", businessType: "hospital" };
+const centre: Caller = { userId: "u-own", role: "owner", tenantId: "t3", businessType: "radiology_center" };
+const run = (q: string, ...a: unknown[]) => db.prepare(q).run(...(a as never[]));
+const get = (q: string, ...a: unknown[]) => db.prepare(q).get(...(a as never[])) as Record<string, unknown>;
+const count = (table: string, where = "1=1") => Number(get(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).n);
+const env = (caller: Caller): ScreenEnv => ({ sql: sqliteSql(db), caller, schema });
+
+beforeEach(() => {
+  db = fullSchemaDb();
+  const map: Schema = new Map();
+  for (const t of db.prepare(`SELECT name FROM sqlite_master WHERE type IN ('table','view')`).all() as { name: string }[]) {
+    map.set(t.name.toLowerCase(), new Set((db.prepare(`SELECT name FROM pragma_table_info('${t.name}')`).all() as { name: string }[]).map((c) => c.name.toLowerCase())));
+  }
+  schema = { names: new Set(map.keys()), schema: map };
+  for (const [t, type] of [["t1", "hospital"], ["t2", "hospital"], ["t3", "radiology_center"]]) run(`INSERT INTO tenants (id, name, business_type, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, t, t, type, T, T);
+  for (const [id, tenant] of [["u-own", "t1"], ["u-own3", "t3"]]) run(`INSERT INTO users (id, tenant_id, username, password_hash, password_salt, role, is_active, created_at, updated_at) VALUES (?, ?, ?, 'x', 'x', 'owner', 1, ?, ?)`, id, tenant, id, T, T);
+  centre.userId = "u-own3";
+});
+
+const view = (caller: Caller, page: string, params: Record<string, string> = {}) => screens.view(env(caller), page, params);
+const rows = (s: Screen) => s.sections.flatMap((x) => x.rows ?? []);
+const actions = (s: Screen): Action[] => [...(s.actions ?? []), ...s.sections.flatMap((x) => [...(x.actions ?? []), ...(x.rows ?? []).flatMap((r) => r.actions ?? [])])];
+const figure = (s: Screen, label: string) => s.sections.flatMap((x) => x.figures ?? []).find((f) => f.label === label)?.value;
+const action = (s: Screen, label: string) => {
+  const a = actions(s).find((x) => x.label === label);
+  assert.ok(a, `no "${label}" action`);
+  return a;
+};
+function send(caller: Caller, page: string, a: Action, typed: Values = {}, clientId: string = randomUUID()) {
+  const values = Object.fromEntries((a.fields ?? []).filter((f) => f.value !== undefined).map((f) => [f.key, f.value]));
+  return screens.act(env(caller), { page, op: a.op, values: { ...values, ...typed }, args: a.args ?? {}, clientId });
+}
+
+test("a hospital patient is registered, booked in OPD, billed, examined, sent for a scan and discharged, each step once", async () => {
+  run(`INSERT INTO staff (id, tenant_id, name, staff_category, designation, department, consultation_fee, created_at, updated_at) VALUES ('d1', 't1', 'Dr Imran', 'consultant', 'Consultant', 'Medicine', 1500, ?, ?)`, T, T);
+  await send(hospital, "/hospital/patients", action(await view(hospital, "/hospital/patients"), "Register patient"), { name: "Zaid Khan", gender: "Male", age_years: "35", phone: "0300222" });
+  const patient = get(`SELECT id, mr_no FROM hospital_patients`);
+  assert.match(String(patient.mr_no), /^MR-/);
+
+  const bookId = randomUUID();
+  const form = { patient: patient.id, doctor: "d1", method: "cash", take_fee: true };
+  const booked = await send(hospital, "/hospital/reception", action(await view(hospital, "/hospital/reception"), "New OPD visit"), form, bookId);
+  assert.match(booked.message!, /^Token 1 · fee Rs 1500 taken/);
+  assert.equal((await send(hospital, "/hospital/reception", action(await view(hospital, "/hospital/reception"), "New OPD visit"), form, bookId)).message, "Already saved.");
+  assert.deepEqual([count("hospital_episodes"), count("hospital_charges"), count("hospital_payments")], [1, 1, 1]);
+  const eid = booked.open!.params!.id;
+  assert.equal(rows(await view(hospital, "/hospital/opd"))[0].title, "#1 Zaid Khan");
+
+  let page = await view(hospital, "/hospital/episodes/view", { id: eid });
+  assert.equal(figure(page, "Due"), "Rs 0");
+  await send(hospital, "/hospital/episodes/view", action(page, "Doctor's notes"), { diagnosis: "Gastritis", advice: "Diet" });
+  await send(hospital, "/hospital/episodes/view", action(page, "Prescription"), { items: [{ product_name: "Omeprazole", dose: "20 mg", frequency: "OD", qty: "14" }] });
+  assert.equal(get(`SELECT diagnosis FROM hospital_episodes`).diagnosis, "Gastritis");
+  assert.equal(count("hospital_rx_items", "deleted_at IS NULL"), 1);
+
+  // A study is ordered: its fee waits on the bill until it is taken.
+  await send(hospital, "/hospital/radiology/studies", action(await view(hospital, "/hospital/radiology/studies"), "Add study"), { name: "Chest X-Ray", modality: "X-Ray", rate: "800" });
+  const study = get(`SELECT id FROM hospital_services WHERE name = 'Chest X-Ray'`).id as string;
+  const orderId = randomUUID();
+  await send(hospital, "/hospital/episodes/view", action(page, "Order lab test or study"), { service: study }, orderId);
+  await send(hospital, "/hospital/episodes/view", action(page, "Order lab test or study"), { service: study }, orderId);
+  assert.equal(count("hospital_imaging_orders"), 1);
+  page = await view(hospital, "/hospital/episodes/view", { id: eid });
+  assert.equal(figure(page, "Due"), "Rs 800");
+  await send(hospital, "/hospital/episodes/view", action(page, "Take fee"), {});
+  assert.equal(Number(get(`SELECT paid FROM hospital_imaging_orders`).paid), 1);
+  page = await view(hospital, "/hospital/episodes/view", { id: eid });
+  assert.equal(figure(page, "Due"), "Rs 0");
+
+  // Radiology: the order is reported by the radiologist's desk.
+  const rep = await view(hospital, "/hospital/radiology/reporting", { show: "unexamined" });
+  assert.equal(rows(rep).length, 1);
+  db.prepare(`UPDATE hospital_imaging_orders SET status = 'performed'`).run();
+  const toReport = await view(hospital, "/hospital/radiology/reporting");
+  await send(hospital, "/hospital/radiology/reporting", action(toReport, "Write report"), { findings: "Clear", impression: "Normal chest" });
+  assert.equal(get(`SELECT status FROM hospital_imaging_orders`).status, "reported");
+  assert.match(rows(await view(hospital, "/hospital/radiology/reports", { q: "Zaid" }))[0].title, /Zaid Khan · Chest X-Ray/);
+
+  await send(hospital, "/hospital/episodes/view", action(page, "Discharge"));
+  assert.equal(get(`SELECT status FROM hospital_episodes`).status, "discharged");
+  assert.equal(rows(await view(hospital, "/hospital/episodes", { status: "discharged" })).length, 1);
+  await assert.rejects(send(hospital, "/hospital/episodes/view", action(page, "Add charge") ?? { label: "x", op: "charge", args: { id: eid } }, { description: "Bed", rate: "100" }), /closed/);
+});
+
+test("a radiology centre registers a patient, orders a study, takes the fee and reports it", async () => {
+  await send(centre, "/hospital/radiology/studies", action(await view(centre, "/hospital/radiology/studies"), "Add study"), { name: "Ultrasound Abdomen", modality: "Ultrasound", rate: "1500" });
+  await send(centre, "/hospital/patients", action(await view(centre, "/hospital/patients"), "Register patient"), { name: "Sana Malik", gender: "Female", age_years: "28" });
+  const patient = get(`SELECT id FROM hospital_patients`).id as string;
+  const study = get(`SELECT id FROM hospital_services`).id as string;
+  const id = randomUUID();
+  const typed = { patient, study, priority: "urgent", history: "Pain" };
+  await send(centre, "/hospital/radiology", action(await view(centre, "/hospital/radiology"), "New study order"), typed, id);
+  await send(centre, "/hospital/radiology", action(await view(centre, "/hospital/radiology"), "New study order"), typed, id);
+  assert.equal(count("hospital_imaging_orders"), 1);
+  let page = await view(centre, "/hospital/radiology");
+  assert.equal(rows(page)[0].pill!.text, "Fee Rs 1,500 due");
+  await send(centre, "/hospital/radiology", action(page, "Take fee"));
+  page = await view(centre, "/hospital/radiology");
+  assert.equal(rows(page)[0].pill!.text, "Waiting");
+  assert.equal(figure(await view(centre, "/hospital/radiology/dashboard"), "Orders today"), "1");
+  // An ultrasound is reported without a technologist step.
+  await send(centre, "/hospital/radiology/reporting", action(await view(centre, "/hospital/radiology/reporting"), "Write report"), { findings: "Normal liver", impression: "Normal study" });
+  page = await view(centre, "/hospital/radiology/reports", { q: "Sana" });
+  assert.match(action(page, "Open online report").url!, /\/report\/\?r=/);
+  // The hospital's own pages are not the centre's.
+  await assert.rejects(view(centre, "/hospital/reception"), /not available/);
+});
+
+test("an inpatient is admitted once, listed, and the admission and surgery pages open", async () => {
+  await send(hospital, "/hospital/patients", action(await view(hospital, "/hospital/patients"), "Register patient"), { name: "Bilal Ahmed", gender: "Male", age_years: "50" });
+  const patient = get(`SELECT id FROM hospital_patients`).id as string;
+  const id = randomUUID();
+  const typed = { patient, department: "Surgery", room_ward: "Ward 2", bed_no: "4" };
+  const ipd = await view(hospital, "/hospital/ipd");
+  const made = await send(hospital, "/hospital/ipd", action(ipd, "New admission"), typed, id);
+  assert.match(made.message!, /^IPD-/);
+  assert.equal((await send(hospital, "/hospital/ipd", action(ipd, "New admission"), typed, id)).message, "Already saved.");
+  assert.equal(count("hospital_episodes", "type = 'ipd'"), 1);
+  assert.equal(rows(await view(hospital, "/hospital/ipd"))[0].title, "Bilal Ahmed");
+  assert.equal(rows(await view(hospital, "/hospital/emergency")).length, 0);
+  await send(hospital, "/hospital/emergency", action(await view(hospital, "/hospital/emergency"), "New emergency"), { patient });
+  assert.equal(rows(await view(hospital, "/hospital/emergency")).length, 1);
+  assert.equal((await view(hospital, "/hospital/admissions")).title, "Admission Requests");
+  assert.equal((await view(hospital, "/hospital/surgery")).title, "Surgery");
+});
+
+test("another hospital's episode is never reached", async () => {
+  run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
+  run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
+  await assert.rejects(view(hospital, "/hospital/episodes/view", { id: "e2" }), /not found/i);
+  assert.equal(rows(await view(hospital, "/hospital/episodes", { status: "" })).length, 0);
+});
