@@ -249,6 +249,43 @@ test("an emergency patient is triaged, registered as a medico-legal case and sen
   assert.equal(rows(await view(hospital, "/hospital/emergency/board")).length, 0);
 });
 
+test("a store verifies an arrival, issues an indent that a ward asked for, and writes off dead stock, each once", async () => {
+  run(`INSERT INTO hospital_store_purchases (id, tenant_id, purchase_no, date, status, total, paid, balance, posted_at, posted_by_name, created_at, updated_at) VALUES ('sp1', 't1', 'SP-0001', '2026-12-09', 'posted', 1000, 0, 1000, ?, 'Officer', ?, ?)`, T, T, T);
+  run(`INSERT INTO hospital_store_purchase_items (id, tenant_id, purchase_id, store, product_name, qty, rate, status, created_at, updated_at) VALUES ('si1', 't1', 'sp1', 'general', 'Bed sheets', 20, 50, 'pending', ?, ?)`, T, T);
+  let page = await view(hospital, "/hospital/store/general");
+  assert.equal(figure(page, "Arrivals waiting"), "1");
+  await send(hospital, "/hospital/store/general", action(page, "Verify and receive"), { r_si1: "18" });
+  assert.equal(get(`SELECT SUM(qty) AS q FROM hospital_store_stock WHERE kind = 'receipt'`).q, 18);
+  page = await view(hospital, "/hospital/store/general", { tab: "stock" });
+  assert.equal(rows(page)[0].amount, "18");
+
+  // A ward with an indent book asks for sheets; the store issues them; the ward confirms.
+  run(`INSERT INTO staff (id, tenant_id, user_id, name, staff_category, designation, department, created_at, updated_at) VALUES ('s1', 't1', 'u-own', 'Head Nurse', 'nurse', 'Head Nurse', 'Ward 2', ?, ?)`, T, T);
+  run(`INSERT INTO hospital_indent_books (id, tenant_id, book_no, holder_staff_id, holder_name, department, status, created_at, updated_at) VALUES ('b1', 't1', 'BK-0001', 's1', 'Head Nurse', 'Ward 2', 'issued', ?, ?)`, T, T);
+  const id = randomUUID();
+  const typed = { store: "general", items: [{ product_name: "Bed sheets", qty: "5" }] };
+  const mine = await view(hospital, "/hospital/indent");
+  await send(hospital, "/hospital/indent", action(mine, "New indent"), typed, id);
+  await send(hospital, "/hospital/indent", action(mine, "New indent"), typed, id);
+  assert.equal(count("hospital_indents"), 1);
+  const list = await view(hospital, "/hospital/store/general", { tab: "indents" });
+  await send(hospital, "/hospital/store/general", action(list, "Issue"), {});
+  assert.equal(get(`SELECT SUM(qty) AS q FROM hospital_store_stock`).q, 13);
+  const iss = await view(hospital, "/hospital/indent");
+  assert.equal(rows(iss)[0].pill!.text, "Issued");
+  await send(hospital, "/hospital/indent", action(iss, "Confirm received"), {});
+  assert.equal(get(`SELECT status FROM hospital_indents`).status, "received");
+
+  const stock = await view(hospital, "/hospital/store/general", { tab: "stock" });
+  const dead = { item: "name:Bed sheets", qty: "3", reason: "Damaged" };
+  const did = randomUUID();
+  await send(hospital, "/hospital/store/general", action(stock, "Write off dead stock"), dead, did);
+  await send(hospital, "/hospital/store/general", action(stock, "Write off dead stock"), dead, did);
+  assert.equal(count("hospital_store_stock", "kind = 'dead'"), 1);
+  await assert.rejects(send(hospital, "/hospital/store/general", action(stock, "Write off dead stock"), { ...dead, qty: "50" }), /Only 10/);
+  assert.equal(rows(await view(hospital, "/hospital/store/general", { tab: "dead" }))[0].title, "Bed sheets");
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
