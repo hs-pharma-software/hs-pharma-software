@@ -336,6 +336,28 @@ test("the purchase cell makes a purchase once, posts it to the store, orders and
   assert.equal(rows(await view(hospital, "/hospital/purchase-cell/service-types")).length, 0);
 });
 
+test("a salary is prepared for a month and paid in two parts, each payment once", async () => {
+  run(`INSERT INTO staff (id, tenant_id, name, staff_category, designation, department, basic_pay, date_of_joining, working_hours_per_day, sunday_off, overtime_multiplier, created_at, updated_at) VALUES ('n1', 't1', 'Sister Amna', 'nurse', 'Staff Nurse', 'Ward 2', 30000, '2026-01-01', 8, 1, 1.5, ?, ?)`, T, T);
+  let page = await view(hospital, "/hospital/finance/salaries", { month: "2026-11" });
+  assert.equal(rows(page)[0].title, "Sister Amna");
+  assert.equal(figure(page, "Saved payroll"), "0");
+  await send(hospital, "/hospital/finance/salaries", action(page, "Prepare salary"), { hours: "0", deductions: "1000", shares: "0" });
+  page = await view(hospital, "/hospital/finance/salaries", { month: "2026-11" });
+  assert.equal(rows(page)[0].amount, "Rs 29,000");
+  assert.equal(rows(page)[0].pill!.text, "Unpaid");
+  const id = randomUUID();
+  const part = { amount: "10000", method: "Cash", date: "2026-12-01" };
+  await send(hospital, "/hospital/finance/salaries", action(page, "Record payment"), part, id);
+  assert.equal((await send(hospital, "/hospital/finance/salaries", action(page, "Record payment"), part, id)).message, "Already saved.");
+  assert.equal(count("hospital_salary_payments"), 1);
+  page = await view(hospital, "/hospital/finance/salaries", { month: "2026-11" });
+  assert.equal(rows(page)[0].pill!.text, "Part paid");
+  assert.equal(figure(page, "Left to pay"), "Rs 19,000");
+  await assert.rejects(send(hospital, "/hospital/finance/salaries", action(page, "Record payment"), { ...part, amount: "50000" }), /exceeds/);
+  // The nurse is not on the doctors' page.
+  assert.equal(rows(await view(hospital, "/hospital/finance/doctors-payments", { month: "2026-11" })).length, 0);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
