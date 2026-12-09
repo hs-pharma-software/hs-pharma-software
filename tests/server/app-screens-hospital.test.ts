@@ -218,6 +218,37 @@ test("an incident and a complaint are reported once and taken through their step
   assert.equal((await view(hospital, "/hospital/lab/critical")).title, "Critical Results");
 });
 
+test("an emergency patient is triaged, registered as a medico-legal case and sent home, each step once", async () => {
+  await send(hospital, "/hospital/patients", action(await view(hospital, "/hospital/patients"), "Register patient"), { name: "Kamran Ali", gender: "Male", age_years: "30" });
+  const patient = get(`SELECT id FROM hospital_patients`).id;
+  await send(hospital, "/hospital/emergency", action(await view(hospital, "/hospital/emergency"), "New emergency"), { patient });
+  let board = await view(hospital, "/hospital/emergency/board");
+  assert.equal(rows(board)[0].pill!.text, "Not triaged");
+  const tid = randomUUID();
+  const vit = { complaint: "Road accident", pulse: "88", sbp: "120", rr: "16", spo2: "98", gcs: "15" };
+  assert.match((await send(hospital, "/hospital/emergency/board", action(board, "Triage"), vit, tid)).message!, /^Triaged/);
+  assert.equal((await send(hospital, "/hospital/emergency/board", action(board, "Triage"), vit, tid)).message, "Already saved.");
+  assert.equal(count("hospital_er_triage"), 1);
+  board = await view(hospital, "/hospital/emergency/board");
+  await send(hospital, "/hospital/emergency/board", action(board, "Seen by doctor"));
+  const mid = randomUUID();
+  await send(hospital, "/hospital/emergency/board", action(board, "Register MLC"), { nature: "Road traffic accident" }, mid);
+  await send(hospital, "/hospital/emergency/board", action(board, "Register MLC"), { nature: "Road traffic accident" }, mid);
+  assert.equal(count("hospital_mlc_cases"), 1);
+  let mlc = await view(hospital, "/hospital/emergency/mlc");
+  assert.equal(rows(mlc)[0].pill!.text, "Police not informed");
+  await assert.rejects(send(hospital, "/hospital/emergency/mlc", action(mlc, "Issue report"), { to: "SHO" }), /police were informed/);
+  await send(hospital, "/hospital/emergency/mlc", action(mlc, "Police informed"), { station: "City", at: "2026-12-09T10:00" });
+  await send(hospital, "/hospital/emergency/mlc", action(mlc, "Examination"), { injuries: "Abrasion left arm" });
+  await send(hospital, "/hospital/emergency/mlc", action(mlc, "Issue report"), { to: "SHO City" });
+  mlc = await view(hospital, "/hospital/emergency/mlc");
+  assert.equal(rows(mlc)[0].pill!.text, "Report issued");
+  await send(hospital, "/hospital/emergency/mlc", action(mlc, "Close case"), {});
+  assert.equal(get(`SELECT status FROM hospital_mlc_cases`).status, "closed");
+  await send(hospital, "/hospital/emergency/board", action(board, "Where the patient went"), { disposition: "discharged" });
+  assert.equal(rows(await view(hospital, "/hospital/emergency/board")).length, 0);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
