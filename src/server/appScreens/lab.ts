@@ -12,6 +12,7 @@ import {
 import type { LabComponent } from "../../lib/types-hospital.ts";
 import { HttpError } from "../db";
 import { allow, join, patientOptions, patientInput, patientsPage, PRIORITIES, websiteModule, ONCE_AUDIT, type S } from "./website-module";
+import { profilePage } from "./profile";
 import { dmy, more, num, rs, shown, str, strOrNull, type Action, type Field, type Page, type Row, type Tone, type Values } from "./types";
 import { savePatient } from "../../lib/repo/clinic.ts";
 
@@ -332,4 +333,5 @@ export const labModule = websiteModule("lab", {
   "/lab/bills": bills,
   "/lab/patients": patientsPage("/lab/patients"),
   "/lab/tests": tests,
+  "/lab/profile": profilePage("/lab/profile", "Lab Profile", "Lab"),
 });

@@ -107,6 +107,16 @@ test("a patient is booked, seen, given a prescription and tests, and billed, eac
   await assert.rejects(send("/clinic/consultation", { label: "x", op: "bill", args: { id: cid } }, {}, randomUUID(), doctorLogin), /does not bill|nothing to bill/i);
 });
 
+test("the clinic saves its own details for slips and reports", async () => {
+  const page = await view("/clinic/settings/profile");
+  await send("/clinic/settings/profile", action(page, "Edit details"), { name: "Al-Shifa clinic", address: "Main Road", contact: "0300-1234567", phc: "PHC-77" });
+  const after = await view("/clinic/settings/profile");
+  const fig = (l: string) => after.sections.flatMap((x) => x.figures ?? []).find((f) => f.label === l)?.value;
+  assert.equal(fig("Name"), "Al-Shifa clinic");
+  assert.equal(fig("PHC registration"), "PHC-77");
+  await assert.rejects(send("/clinic/settings/profile", action(after, "Edit details"), { name: "" }), /name/i);
+});
+
 test("another business's consultation is never reached", async () => {
   run(`INSERT INTO clinic_patients (id, tenant_id, name, created_at, updated_at) VALUES ('p2', 't2', 'Other', ?, ?)`, T, T);
   run(`INSERT INTO clinic_consultations (id, tenant_id, patient_id, date, created_at, updated_at) VALUES ('c2', 't2', 'p2', '2026-12-08', ?, ?)`, T, T);

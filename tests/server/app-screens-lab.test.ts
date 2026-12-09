@@ -94,6 +94,16 @@ test("a lab visit goes from reception through sample, result and verification to
   assert.equal(rows(bills)[0].pill!.text, "Paid");
 });
 
+test("the lab saves its own details for slips and reports", async () => {
+  const page = await view("/lab/profile");
+  await send("/lab/profile", action(page, "Edit details"), { name: "Al-Shifa lab", address: "Main Road", contact: "0300-1234567", phc: "PHC-77" });
+  const after = await view("/lab/profile");
+  const fig = (l: string) => after.sections.flatMap((x) => x.figures ?? []).find((f) => f.label === l)?.value;
+  assert.equal(fig("Name"), "Al-Shifa lab");
+  assert.equal(fig("PHC registration"), "PHC-77");
+  await assert.rejects(send("/lab/profile", action(after, "Edit details"), { name: "" }), /name/i);
+});
+
 test("another business's visits are never reached", async () => {
   run(`INSERT INTO clinic_patients (id, tenant_id, name, created_at, updated_at) VALUES ('p2', 't2', 'Other', ?, ?)`, T, T);
   run(`INSERT INTO lab_visits (id, tenant_id, visit_no, patient_id, priority, status, created_at, updated_at) VALUES ('v2', 't2', 'LV-20261208-001', 'p2', 'routine', 'registered', ?, ?)`, T, T);

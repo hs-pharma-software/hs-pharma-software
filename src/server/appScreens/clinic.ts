@@ -19,6 +19,7 @@ import type { LabComponent } from "../../lib/types-hospital.ts";
 import { HttpError } from "../db";
 import { saveDoctorFields } from "./clinic-doctors";
 import { join, ONCE_AUDIT, patientOptions, patientsPage, PRIORITIES, websiteModule, type S } from "./website-module";
+import { profilePage } from "./profile";
 import { dmy, more, num, numOrNull, options, pick, rs, shown, str, strOrNull, type Action, type Field, type Page, type Row, type Tone, type Values } from "./types";
 
 const APPT: Record<string, { text: string; tone: Tone }> = {
@@ -510,4 +511,5 @@ export const clinicModule = websiteModule("clinic", {
   "/clinic/lab": worklist("lab", "/clinic/lab", "Lab"),
   "/clinic/radiology": worklist("radiology", "/clinic/radiology", "Radiology"),
   "/clinic/services": services,
+  "/clinic/settings/profile": profilePage("/clinic/settings/profile", "Clinic Profile", "Clinic"),
 });
