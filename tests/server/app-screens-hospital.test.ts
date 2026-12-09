@@ -358,6 +358,38 @@ test("a salary is prepared for a month and paid in two parts, each payment once"
   assert.equal(rows(await view(hospital, "/hospital/finance/doctors-payments", { month: "2026-11" })).length, 0);
 });
 
+test("a blood unit is received once, screened, released and discarded, and a donor is added", async () => {
+  let page = await view(hospital, "/hospital/blood-bank");
+  const id = randomUUID();
+  const unit = { component: "Packed red cells", supplier: "Fatimid Foundation", licence: "PBTA-12", unitNo: "FF-901", collected: "2026-12-05", expires: "2027-01-10" };
+  assert.match((await send(hospital, "/hospital/blood-bank", action(page, "Receive unit from a blood centre"), unit, id)).message!, /^BU-.* received into quarantine/);
+  assert.equal((await send(hospital, "/hospital/blood-bank", action(page, "Receive unit from a blood centre"), unit, id)).message, "Already saved.");
+  assert.equal(count("hospital_bb_units"), 1);
+  page = await view(hospital, "/hospital/blood-bank");
+  assert.equal(rows(page)[0].pill!.text, "Quarantine");
+  // Release is refused until every screen is recorded non-reactive.
+  await assert.rejects(send(hospital, "/hospital/blood-bank", action(page, "Release to stock"), {}), /Screening not recorded/);
+  const clear = { abo: "O", rh: "Positive", tti_hbv: "nonreactive", tti_hcv: "nonreactive", tti_hiv: "nonreactive", tti_syphilis: "nonreactive", tti_malaria: "nonreactive" };
+  await send(hospital, "/hospital/blood-bank", action(page, "Record screening"), clear);
+  await send(hospital, "/hospital/blood-bank", action(page, "Release to stock"), {});
+  page = await view(hospital, "/hospital/blood-bank");
+  assert.equal(rows(page)[0].pill!.text, "Available");
+  assert.equal(figure(page, "Available"), "1");
+  await send(hospital, "/hospital/blood-bank", action(page, "Discard"), { reason: "Bag damaged" });
+  assert.equal(get(`SELECT status FROM hospital_bb_units`).status, "discarded");
+
+  let donors = await view(hospital, "/hospital/blood-bank", { tab: "donors" });
+  const did = randomUUID();
+  await send(hospital, "/hospital/blood-bank", action(donors, "Add donor"), { name: "Usman Raza", abo: "A", rh: "Negative" }, did);
+  await send(hospital, "/hospital/blood-bank", action(donors, "Add donor"), { name: "Usman Raza", abo: "A", rh: "Negative" }, did);
+  donors = await view(hospital, "/hospital/blood-bank", { tab: "donors" });
+  assert.equal(rows(donors).length, 1);
+  assert.match(rows(donors)[0].detail!, /A −/);
+  assert.equal(figure(await view(hospital, "/hospital/blood-bank", { tab: "indicators" }), "Transfused"), "0");
+  assert.equal((await view(hospital, "/hospital/blood-bank", { tab: "requests" })).title, "Blood Bank");
+  assert.equal((await view(hospital, "/hospital/blood-bank", { tab: "reactions" })).title, "Blood Bank");
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
