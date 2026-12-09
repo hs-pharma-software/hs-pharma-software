@@ -390,6 +390,41 @@ test("a blood unit is received once, screened, released and discarded, and a don
   assert.equal((await view(hospital, "/hospital/blood-bank", { tab: "reactions" })).title, "Blood Bank");
 });
 
+test("equipment, a licence and a drill are recorded once, and a breakdown takes equipment out of service until it is restored", async () => {
+  let page = await view(hospital, "/hospital/facility");
+  const id = randomUUID();
+  const eq = { name: "Defibrillator", category: "Life support (ventilator, defibrillator, anaesthesia machine)", department: "Emergency", critical: true, ppm: "90" };
+  assert.match((await send(hospital, "/hospital/facility", action(page, "Add equipment"), eq, id)).message!, /added\.$/);
+  assert.equal((await send(hospital, "/hospital/facility", action(page, "Add equipment"), eq, id)).message, "Already saved.");
+  assert.equal(count("hospital_equipment"), 1);
+  page = await view(hospital, "/hospital/facility");
+  assert.equal(rows(page)[0].pill!.text, "Never done");
+  await send(hospital, "/hospital/facility", action(page, "Record maintenance or breakdown"), { kind: "breakdown", on: "2026-12-09", description: "Will not charge" });
+  page = await view(hospital, "/hospital/facility");
+  assert.equal(rows(page)[0].pill!.text, "Out of service");
+  // Back in service only after the repair is recorded.
+  await assert.rejects(send(hospital, "/hospital/facility", action(page, "Back in service"), {}), /repair/);
+  await send(hospital, "/hospital/facility", action(page, "Record maintenance or breakdown"), { kind: "repair", on: "2026-12-09", description: "Battery replaced" });
+  page = await view(hospital, "/hospital/facility");
+  await send(hospital, "/hospital/facility", action(page, "Back in service"), {});
+  assert.equal(get(`SELECT status FROM hospital_equipment`).status, "in_service");
+
+  let lic = await view(hospital, "/hospital/facility", { tab: "licences" });
+  assert.ok(rows(lic).some((r) => r.title.startsWith("PHC") && r.pill?.text === "Missing"));
+  await send(hospital, "/hospital/facility", action(lic, "Add licence"), { kind: "phc", number: "PHC-100", expiresOn: "2027-06-30" });
+  lic = await view(hospital, "/hospital/facility", { tab: "licences" });
+  assert.match(rows(lic).find((r) => r.detail?.includes("PHC-100"))!.title, /^PHC/);
+  assert.ok(!rows(lic).some((r) => r.title.startsWith("PHC") && r.pill?.text === "Missing"));
+  await assert.rejects(send(hospital, "/hospital/facility", action(lic, "Add licence"), { kind: "fire", number: "" }), /number/);
+
+  const drills = await view(hospital, "/hospital/facility", { tab: "drills" });
+  const did = randomUUID();
+  const drill = { kind: "fire", on: "2026-12-01", location: "Ward 2", participants: "12", observations: "Exit routes clear" };
+  await send(hospital, "/hospital/facility", action(drills, "Record drill"), drill, did);
+  await send(hospital, "/hospital/facility", action(drills, "Record drill"), drill, did);
+  assert.equal(count("hospital_drills"), 1);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
