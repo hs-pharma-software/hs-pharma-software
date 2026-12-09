@@ -476,6 +476,31 @@ test("a policy is drafted once, approved by someone else, revised and withdrawn,
   assert.ok((await view(hospital, "/hospital/quality/compliance")).sections.length > 1);
 });
 
+test("a steriliser load is started once, released only after the indicators pass, and a failed biological recalls it", async () => {
+  let page = await view(hospital, "/hospital/cssd", { tab: "sterilisers" });
+  await send(hospital, "/hospital/cssd", action(page, "Add steriliser"), { code: "ac1", name: "Autoclave 1", kind: "steam_autoclave" });
+  const eq = get(`SELECT id FROM hospital_steril_equipment`).id as string;
+  page = await view(hospital, "/hospital/cssd");
+  const id = randomUUID();
+  const typed = { equipment: eq, program: "134C", implant: true, items: "Laparotomy set, 2\nDressing set" };
+  assert.match((await send(hospital, "/hospital/cssd", action(page, "Start a load"), typed, id)).message!, /started/);
+  assert.equal((await send(hospital, "/hospital/cssd", action(page, "Start a load"), typed, id)).message, "Already saved.");
+  assert.equal(count("hospital_steril_items"), 2);
+  page = await view(hospital, "/hospital/cssd");
+  await assert.rejects(send(hospital, "/hospital/cssd", action(page, "Release"), {}), /physical/i);
+  await send(hospital, "/hospital/cssd", action(page, "Record results"), { temperature: 134, pressure: 210, exposure: 18, physical: "pass", chemical: "pass", biological: "pending", sterilized: "2026-12-09", expires: "2027-01-09" });
+  page = await view(hospital, "/hospital/cssd");
+  await assert.rejects(send(hospital, "/hospital/cssd", action(page, "Release"), {}), /implant/i);
+  await send(hospital, "/hospital/cssd", action(page, "Biological passed"), {});
+  page = await view(hospital, "/hospital/cssd");
+  await send(hospital, "/hospital/cssd", action(page, "Release"), {});
+  assert.equal(rows(await view(hospital, "/hospital/cssd", { tab: "ready" })).length, 2);
+  page = await view(hospital, "/hospital/cssd");
+  assert.equal(rows(page).find((r) => r.title.startsWith("Autoclave") || r.title.includes("Autoclave 1"))!.pill!.text, "Released");
+  await send(hospital, "/hospital/cssd", action(page, "Recall"), { reason: "Packs wet" });
+  assert.equal(rows(await view(hospital, "/hospital/cssd", { tab: "ready" })).length, 0);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
