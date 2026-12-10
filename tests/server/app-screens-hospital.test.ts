@@ -733,6 +733,18 @@ test("a patient's medical record lists the visits and forms, and is offered only
   assert.throws(() => action(centrePatients, "Medical record"), /no "Medical record"/);
 });
 
+test("the hospital profile is saved and the linked pharmacy page offers a token", async () => {
+  const v = await view(hospital, "/hospital/profile");
+  await send(hospital, "/hospital/profile", action(v, "Edit profile"), { name: "Care Hospital", city: "Multan", total_beds: "120" });
+  const after = await view(hospital, "/hospital/profile");
+  assert.match(JSON.stringify(after), /Care Hospital/);
+  assert.match(JSON.stringify(after), /Multan/);
+  assert.doesNotMatch(JSON.stringify(await view(centre, "/hospital/profile")), /Total beds/);
+  const ph = await view(hospital, "/hospital/pharmacy");
+  assert.match(JSON.stringify(ph), /Not linked yet/);
+  assert.ok(action(ph, "Link pharmacy"));
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
