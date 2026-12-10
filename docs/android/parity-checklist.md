@@ -38,14 +38,14 @@ Not yet published. For these business types the app draws pages the server descr
 |---|---|---|
 | Restaurant | 9 of 49 | 12, besides the native floor, order, kitchen, bill and invoice screens |
 | Distributor | 14 of 48 | 21, besides the native sale, purchase, booking and delivery screens |
-| Hospital | 9 of 103 | 10: patients, reception, OPD queue, episodes (charges, payments, notes, prescription, tests, discharge), radiology reception, reporting, reports, dashboard, studies |
+| Hospital | 85 of 103 | Nearly every daily and set-up page: patients and medical record, reception, Doctor Desk, OPD, episodes, IPD, emergency, admissions, surgery, lab, radiology (with set-up and technologist), blood bank, medicines, pharmacy brands and payments, quality, IPC, CSSD, records, facility, finance, purchase cell, e-procurement, stores, indents, HR, trainees, profile and linked pharmacy |
 | Clinic | 8 of 49 | 9: dashboard, appointments, consultations (notes, tests, prescription, send to pharmacy, bill), patients, doctors, lab, radiology, services |
 | Diagnostic Lab | 8 of 34 | 9: dashboard, reception, visit, samples and results, pathologist, reports, bills, patients, tests and rates |
 | Radiology Centre | 5 of 42 | 6: patients, reception, reporting, reports, dashboard, studies |
 
 Hospital, clinic, lab and radiology run the website's own data functions on the server (`src/lib/repo/*`) for each request, as the signed-in login, through the same policy check and business / branch rewrite as the website; each save carries an id so sending it again changes nothing.
 
-Not in the app yet: hospital IPD, emergency, admissions, indents, store, finance, HR, blood bank, surgery, quality pages; the radiology technologist examination; clinic and lab settings, users and reminders; printing of reports (the online report link opens in the browser); embedded maps (a list with an Open map button); manual map pin; CSV import and export; the automatic FBR NTN check. Reminders, loyalty and reorder pages are held back with the unpublished web work. None of this has been tried on a phone or emulator: the server tests and a draw of every page and form at 320 px width with 1.6 text size passed.
+Not in the app yet (hospital): the dashboard, user logins and e-procurement vendor logins (they set passwords, so they stay on the website); the radiology machine API key; printing of reports and prescriptions (the online report link opens in the browser); embedded maps (a list with an Open map button); manual map pin; CSV import and export; the automatic FBR NTN check; clinic and lab settings, users. Reminders, loyalty and reorder pages are held back with the unpublished web work. None of this has been tried on a phone or emulator: the server tests and a draw of every page and form at 320 px width with 1.6 text size passed.
 
 ## Actions that are not menu pages
 
@@ -618,63 +618,63 @@ Not in the app yet: hospital IPD, emergency, admissions, indents, store, finance
 | Section | Page | Path | Android | Verified |
 |---|---|---|---|---|
 | Dashboard | Dashboard | `/hospital` | Web view | |
-| Reception | Reception | `/hospital/reception` | Web view | |
-| My Cash | My Cash | `/hospital/my-cash` | Web view | |
-| Doctor Desk | Doctor Desk | `/hospital/doctor` | Web view | |
-| Hospital | Hospital Profile | `/hospital/profile` | Web view | |
-| Hospital | OPD Queue | `/hospital/opd` | Web view | |
-| Hospital | Inpatients (IPD) | `/hospital/ipd` | Web view | |
-| Hospital | Emergency | `/hospital/emergency` | Web view | |
-| Hospital | ER Board | `/hospital/emergency/board` | Web view | |
-| Hospital | MLC Register | `/hospital/emergency/mlc` | Web view | |
-| Hospital | Admission Requests | `/hospital/admissions` | Web view | |
-| Patient | Patient | `/hospital/patients` | Web view | |
-| Episodes | Episodes | `/hospital/episodes` | Web view | |
-| Billing | Episode Bills | `/hospital/billing` | Web view | |
+| Reception | Reception | `/hospital/reception` | Native | |
+| My Cash | My Cash | `/hospital/my-cash` | Native | |
+| Doctor Desk | Doctor Desk | `/hospital/doctor` | Native | |
+| Hospital | Hospital Profile | `/hospital/profile` | Native | |
+| Hospital | OPD Queue | `/hospital/opd` | Native | |
+| Hospital | Inpatients (IPD) | `/hospital/ipd` | Native | |
+| Hospital | Emergency | `/hospital/emergency` | Native | |
+| Hospital | ER Board | `/hospital/emergency/board` | Native | |
+| Hospital | MLC Register | `/hospital/emergency/mlc` | Native | |
+| Hospital | Admission Requests | `/hospital/admissions` | Native | |
+| Patient | Patient | `/hospital/patients` | Native | |
+| Episodes | Episodes | `/hospital/episodes` | Native | |
+| Billing | Episode Bills | `/hospital/billing` | Native | |
 | Billing | Invoices | `/invoices` | Native | |
-| Departments | Departments | `/hospital/departments` | Web view | |
-| Labs | Lab Orders | `/hospital/lab` | Web view | |
-| Labs | Lab Reports | `/hospital/lab/reports` | Web view | |
-| Labs | Performing Tests | `/hospital/lab/tests` | Web view | |
-| Labs | Collection Centers | `/hospital/lab/centers` | Web view | |
-| Labs | Critical Results | `/hospital/lab/critical` | Web view | |
-| Blood Bank | Blood Bank | `/hospital/blood-bank` | Web view | |
-| Radiology | Dashboard | `/hospital/radiology/dashboard` | Web view | |
-| Radiology | Reception | `/hospital/radiology` | Web view | |
-| Radiology | Technologist | `/hospital/radiology/technologist` | Web view | |
-| Radiology | Reporting | `/hospital/radiology/reporting` | Web view | |
-| Radiology | Radiology Reports | `/hospital/radiology/reports` | Web view | |
-| Radiology | Radiology Setup > Performing Images (Tests) | `/hospital/radiology/studies` | Web view | |
-| Radiology | Radiology Setup > Templates | `/hospital/radiology/templates` | Web view | |
-| Radiology | Radiology Setup > Modalities | `/hospital/radiology/modalities` | Web view | |
-| Radiology | Radiology Setup > Machines | `/hospital/radiology/machines` | Web view | |
-| Radiology | Radiology Setup > PACS / Orthanc | `/hospital/radiology/pacs` | Web view | |
-| Surgery | Surgery | `/hospital/surgery` | Web view | |
-| Medicines | Medicines | `/hospital/medicines` | Web view | |
-| Pharmacy Department | Linked Pharmacy | `/hospital/pharmacy` | Web view | |
-| Pharmacy Department | Selected Brands | `/hospital/pharmacy/brands` | Web view | |
-| Infection Control | Hand Hygiene | `/hospital/ipc` | Web view | |
-| Infection Control | IPC Registers | `/hospital/ipc/registers` | Web view | |
-| Infection Control | Sterilization (CSSD) | `/hospital/cssd` | Web view | |
-| Quality & Safety | Incidents & Complaints | `/hospital/quality` | Web view | |
-| Quality & Safety | Documents | `/hospital/quality/documents` | Web view | |
-| Quality & Safety | Medical Records | `/hospital/records` | Web view | |
-| Quality & Safety | MSDS Self-assessment | `/hospital/quality/compliance` | Web view | |
-| Facility | Facility | `/hospital/facility` | Web view | |
-| Service Master | Service Master | `/hospital/services` | Web view | |
-| Finance | Overview | `/hospital/finance` | Web view | |
-| Finance | Reports | `/hospital/finance/reports` | Web view | |
-| Finance | Collections | `/hospital/finance/collections` | Web view | |
+| Departments | Departments | `/hospital/departments` | Native | |
+| Labs | Lab Orders | `/hospital/lab` | Native | |
+| Labs | Lab Reports | `/hospital/lab/reports` | Native | |
+| Labs | Performing Tests | `/hospital/lab/tests` | Native | |
+| Labs | Collection Centers | `/hospital/lab/centers` | Native | |
+| Labs | Critical Results | `/hospital/lab/critical` | Native | |
+| Blood Bank | Blood Bank | `/hospital/blood-bank` | Native | |
+| Radiology | Dashboard | `/hospital/radiology/dashboard` | Native | |
+| Radiology | Reception | `/hospital/radiology` | Native | |
+| Radiology | Technologist | `/hospital/radiology/technologist` | Native | |
+| Radiology | Reporting | `/hospital/radiology/reporting` | Native | |
+| Radiology | Radiology Reports | `/hospital/radiology/reports` | Native | |
+| Radiology | Radiology Setup > Performing Images (Tests) | `/hospital/radiology/studies` | Native | |
+| Radiology | Radiology Setup > Templates | `/hospital/radiology/templates` | Native | |
+| Radiology | Radiology Setup > Modalities | `/hospital/radiology/modalities` | Native | |
+| Radiology | Radiology Setup > Machines | `/hospital/radiology/machines` | Native | |
+| Radiology | Radiology Setup > PACS / Orthanc | `/hospital/radiology/pacs` | Native | |
+| Surgery | Surgery | `/hospital/surgery` | Native | |
+| Medicines | Medicines | `/hospital/medicines` | Native | |
+| Pharmacy Department | Linked Pharmacy | `/hospital/pharmacy` | Native | |
+| Pharmacy Department | Selected Brands | `/hospital/pharmacy/brands` | Native | |
+| Infection Control | Hand Hygiene | `/hospital/ipc` | Native | |
+| Infection Control | IPC Registers | `/hospital/ipc/registers` | Native | |
+| Infection Control | Sterilization (CSSD) | `/hospital/cssd` | Native | |
+| Quality & Safety | Incidents & Complaints | `/hospital/quality` | Native | |
+| Quality & Safety | Documents | `/hospital/quality/documents` | Native | |
+| Quality & Safety | Medical Records | `/hospital/records` | Native | |
+| Quality & Safety | MSDS Self-assessment | `/hospital/quality/compliance` | Native | |
+| Facility | Facility | `/hospital/facility` | Native | |
+| Service Master | Service Master | `/hospital/services` | Native | |
+| Finance | Overview | `/hospital/finance` | Native | |
+| Finance | Reports | `/hospital/finance/reports` | Native | |
+| Finance | Collections | `/hospital/finance/collections` | Native | |
 | Finance | Payment Reminders | `/hospital/finance/reminders` | Web view | |
-| Finance | Day Closings | `/hospital/finance/closings` | Web view | |
-| Finance | Salaries (Estimate) | `/hospital/finance/salaries` | Web view | |
-| Finance | Doctors Payments (Estimate) | `/hospital/finance/doctors-payments` | Web view | |
-| Finance | Vendor Payments | `/hospital/finance/vendor-payments` | Web view | |
-| Finance | Pharmacy Payments | `/hospital/finance/pharmacy-payments` | Web view | |
-| Finance | Insurance Payments | `/hospital/finance/insurance` | Web view | |
-| Purchase Cell | Dashboard | `/hospital/purchase-cell` | Web view | |
-| Purchase Cell | Purchase | `/hospital/purchase-cell/purchases` | Web view | |
-| Purchase Cell | Indent Books | `/hospital/purchase-cell/indent-books` | Web view | |
+| Finance | Day Closings | `/hospital/finance/closings` | Native | |
+| Finance | Salaries (Estimate) | `/hospital/finance/salaries` | Native | |
+| Finance | Doctors Payments (Estimate) | `/hospital/finance/doctors-payments` | Native | |
+| Finance | Vendor Payments | `/hospital/finance/vendor-payments` | Native | |
+| Finance | Pharmacy Payments | `/hospital/finance/pharmacy-payments` | Native | |
+| Finance | Insurance Payments | `/hospital/finance/insurance` | Native | |
+| Purchase Cell | Dashboard | `/hospital/purchase-cell` | Native | |
+| Purchase Cell | Purchase | `/hospital/purchase-cell/purchases` | Native | |
+| Purchase Cell | Indent Books | `/hospital/purchase-cell/indent-books` | Native | |
 | Purchase Cell | Products > Product Detail | `/products` | Native | |
 | Purchase Cell | Products > Price List | `/products/price-list` | Native | |
 | Purchase Cell | Products > UOM Details | `/products/uom` | Native | |
@@ -685,8 +685,8 @@ Not in the app yet: hospital IPD, emergency, admissions, indents, store, finance
 | Purchase Cell | Supplier & Vendors > Supplier Details | `/suppliers` | Native | |
 | Purchase Cell | Supplier & Vendors > Accounts Payable | `/suppliers/payable` | Native | |
 | Purchase Cell | Supplier & Vendors > Outstanding | `/suppliers/outstanding` | Native | |
-| Purchase Cell | Vendor Services > Service Bills | `/hospital/purchase-cell/services` | Web view | |
-| Purchase Cell | Vendor Services > Types | `/hospital/purchase-cell/service-types` | Web view | |
+| Purchase Cell | Vendor Services > Service Bills | `/hospital/purchase-cell/services` | Native | |
+| Purchase Cell | Vendor Services > Types | `/hospital/purchase-cell/service-types` | Native | |
 | Purchase Cell | Cash Register | `/cash-register` | Native | |
 | Purchase Cell | Banks > Bank Details | `/banks` | Native | |
 | Purchase Cell | Banks > Bank Statement | `/banks/statement` | Web view | |
@@ -703,38 +703,38 @@ Not in the app yet: hospital IPD, emergency, admissions, indents, store, finance
 | Purchase Cell | Utilities > Financial Closing | `/utilities/financial-closing` | Web view | |
 | Purchase Cell | Utilities > View Financial Closing | `/utilities/financial-closing/history` | Web view | |
 | Purchase Cell | Utilities > Audit Detail | `/utilities/audit` | Web view | |
-| Store | Stationery & Printing Store | `/hospital/store/stationery` | Web view | |
-| Store | General Store | `/hospital/store/general` | Web view | |
-| Store | Lab Store | `/hospital/store/lab` | Web view | |
-| Store | Radiology Store | `/hospital/store/radiology` | Web view | |
-| Store | Medicine Store | `/hospital/store/medicine` | Web view | |
+| Store | Stationery & Printing Store | `/hospital/store/stationery` | Native | |
+| Store | General Store | `/hospital/store/general` | Native | |
+| Store | Lab Store | `/hospital/store/lab` | Native | |
+| Store | Radiology Store | `/hospital/store/radiology` | Native | |
+| Store | Medicine Store | `/hospital/store/medicine` | Native | |
 | Store | Smart Reorder | `/hospital/reorder` | Web view | |
-| Indent Book | Indent Book | `/hospital/indent` | Web view | |
+| Indent Book | Indent Book | `/hospital/indent` | Native | |
 | HR Department | Staff > Staff Details | `/staff` | Native | |
 | HR Department | Staff > Employee Ledger | `/staff/ledger` | Web view | |
 | HR Department | Staff > Attendance Detail | `/staff/attendance` | Web view | |
-| HR Department | Staff Records | `/hospital/hr` | Web view | |
-| HR Department | Salaries (Estimate) | `/hospital/hr/salaries` | Web view | |
-| HR Department | Doctors Payments (Estimate) | `/hospital/hr/doctors-payments` | Web view | |
-| HR Department | Duty Roster | `/hospital/hr/roster` | Web view | |
-| HR Department | Trainees | `/hospital/hr/trainees` | Web view | |
+| HR Department | Staff Records | `/hospital/hr` | Native | |
+| HR Department | Salaries (Estimate) | `/hospital/hr/salaries` | Native | |
+| HR Department | Doctors Payments (Estimate) | `/hospital/hr/doctors-payments` | Native | |
+| HR Department | Duty Roster | `/hospital/hr/roster` | Native | |
+| HR Department | Trainees | `/hospital/hr/trainees` | Native | |
 | User Logins | User Logins | `/hospital/logins` | Web view | |
 
 ### Clinic Management / Clinic POS (`clinic`)
 
 | Section | Page | Path | Android | Verified |
 |---|---|---|---|---|
-| Clinic | Clinic Dashboard | `/clinic` | Web view | |
-| Clinic | Today's Queue | `/clinic/appointments` | Web view | |
+| Clinic | Clinic Dashboard | `/clinic` | Native | |
+| Clinic | Today's Queue | `/clinic/appointments` | Native | |
 | Clinic | Payment Reminders | `/clinic/reminders` | Web view | |
-| Patients | Patients | `/clinic/patients` | Web view | |
-| Doctors | Doctors | `/clinic/doctors` | Web view | |
-| Appointments | Appointments | `/clinic/appointments` | Web view | |
-| Consultation | Consultation List | `/clinic/consultations` | Web view | |
+| Patients | Patients | `/clinic/patients` | Native | |
+| Doctors | Doctors | `/clinic/doctors` | Native | |
+| Appointments | Appointments | `/clinic/appointments` | Native | |
+| Consultation | Consultation List | `/clinic/consultations` | Native | |
 | Consultation | New Consultation | `/clinic/consultations/new` | Web view | |
-| Lab | Lab | `/clinic/lab` | Web view | |
-| Radiology | Radiology | `/clinic/radiology` | Web view | |
-| Services | Services | `/clinic/services` | Web view | |
+| Lab | Lab | `/clinic/lab` | Native | |
+| Radiology | Radiology | `/clinic/radiology` | Native | |
+| Services | Services | `/clinic/services` | Native | |
 | Invoices | Invoices Details | `/invoices` | Native | |
 | Invoices | Invoice Return Details | `/invoices/returns` | Native | |
 | Invoices | Sale Item Return | `/invoices/item-return` | Web view | |
@@ -770,7 +770,7 @@ Not in the app yet: hospital IPD, emergency, admissions, indents, store, finance
 | Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
-| Settings | Clinic Profile | `/clinic/settings/profile` | Web view | |
+| Settings | Clinic Profile | `/clinic/settings/profile` | Native | |
 | Settings | Users | `/clinic/settings/users` | Web view | |
 
 ### Mobile Shop (`mobile_shop`)
@@ -928,16 +928,16 @@ Not in the app yet: hospital IPD, emergency, admissions, indents, store, finance
 
 | Section | Page | Path | Android | Verified |
 |---|---|---|---|---|
-| Lab Dashboard | Lab Dashboard | `/lab` | Web view | |
-| Reception | Reception | `/lab/reception` | Web view | |
-| Patients | Patients | `/lab/patients` | Web view | |
-| Samples & Results | Samples & Results | `/lab/samples` | Web view | |
-| Pathologist | Pathologist | `/lab/verify` | Web view | |
-| Reports | Reports | `/lab/reports` | Web view | |
-| Bills | Bills | `/lab/bills` | Web view | |
+| Lab Dashboard | Lab Dashboard | `/lab` | Native | |
+| Reception | Reception | `/lab/reception` | Native | |
+| Patients | Patients | `/lab/patients` | Native | |
+| Samples & Results | Samples & Results | `/lab/samples` | Native | |
+| Pathologist | Pathologist | `/lab/verify` | Native | |
+| Reports | Reports | `/lab/reports` | Native | |
+| Bills | Bills | `/lab/bills` | Native | |
 | Bills | Payment Reminders | `/lab/reminders` | Web view | |
-| Tests & Rates | Tests & Rates | `/lab/tests` | Web view | |
-| Lab Profile | Lab Profile | `/lab/profile` | Web view | |
+| Tests & Rates | Tests & Rates | `/lab/tests` | Native | |
+| Lab Profile | Lab Profile | `/lab/profile` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
 | Staff | Employee Ledger | `/staff/ledger` | Web view | |
 | Staff | Attendance Detail | `/staff/attendance` | Web view | |
@@ -966,22 +966,22 @@ Not in the app yet: hospital IPD, emergency, admissions, indents, store, finance
 
 | Section | Page | Path | Android | Verified |
 |---|---|---|---|---|
-| Reception | Reception | `/hospital/radiology` | Web view | |
-| Technologist | Technologist | `/hospital/radiology/technologist` | Web view | |
-| Reporting | Reporting | `/hospital/radiology/reporting` | Web view | |
-| Radiology Reports | Radiology Reports | `/hospital/radiology/reports` | Web view | |
-| Patient | Patient | `/hospital/patients` | Web view | |
-| Finance | Overview | `/hospital/finance` | Web view | |
-| Finance | Reports | `/hospital/finance/reports` | Web view | |
-| Finance | Collections | `/hospital/finance/collections` | Web view | |
+| Reception | Reception | `/hospital/radiology` | Native | |
+| Technologist | Technologist | `/hospital/radiology/technologist` | Native | |
+| Reporting | Reporting | `/hospital/radiology/reporting` | Native | |
+| Radiology Reports | Radiology Reports | `/hospital/radiology/reports` | Native | |
+| Patient | Patient | `/hospital/patients` | Native | |
+| Finance | Overview | `/hospital/finance` | Native | |
+| Finance | Reports | `/hospital/finance/reports` | Native | |
+| Finance | Collections | `/hospital/finance/collections` | Native | |
 | Finance | Payment Reminders | `/hospital/finance/reminders` | Web view | |
-| Finance | Day Closings | `/hospital/finance/closings` | Web view | |
-| Radiology Setup | Performing Images (Tests) | `/hospital/radiology/studies` | Web view | |
-| Radiology Setup | Templates | `/hospital/radiology/templates` | Web view | |
-| Radiology Setup | Modalities | `/hospital/radiology/modalities` | Web view | |
-| Radiology Setup | Machines | `/hospital/radiology/machines` | Web view | |
-| Radiology Setup | PACS / Orthanc | `/hospital/radiology/pacs` | Web view | |
-| Radiology Setup | Centre Profile | `/hospital/profile` | Web view | |
+| Finance | Day Closings | `/hospital/finance/closings` | Native | |
+| Radiology Setup | Performing Images (Tests) | `/hospital/radiology/studies` | Native | |
+| Radiology Setup | Templates | `/hospital/radiology/templates` | Native | |
+| Radiology Setup | Modalities | `/hospital/radiology/modalities` | Native | |
+| Radiology Setup | Machines | `/hospital/radiology/machines` | Native | |
+| Radiology Setup | PACS / Orthanc | `/hospital/radiology/pacs` | Native | |
+| Radiology Setup | Centre Profile | `/hospital/profile` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
 | Staff | Employee Ledger | `/staff/ledger` | Web view | |
 | Staff | Attendance Detail | `/staff/attendance` | Web view | |
