@@ -3,13 +3,16 @@
 import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import { invoiceLabel } from "@/lib/invoiceLabel";
-import { Eye, Pencil, Trash2, Printer, Send, CheckCircle2, XCircle, BadgeCheck, Copy, FileDown, MessageCircle, Truck } from "lucide-react";
+import { Eye, Pencil, Trash2, Printer, Send, CheckCircle2, XCircle, BadgeCheck, Copy, FileDown, MessageCircle, Truck, Award } from "lucide-react";
 import { businessType } from "@/config/businessTypes";
 import { useAuthStore } from "@/store/authStore";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { useFormTabs } from "@/store/formTabsStore";
+import { ProductWarrantyModal } from "@/components/invoices/ProductWarrantyModal";
+import { WARRANTY_ACTION } from "@/lib/productWarranty";
+import { SERVER_DB, desktopViaServer } from "@/lib/serverMode";
 import { InvoiceViewModal } from "@/components/invoices/InvoiceViewModal";
 import {
   listInvoicesForGrid,
@@ -60,6 +63,8 @@ export default function InvoicesPage() {
   const [viewing, setViewing] = useState<{ invoice: Invoice; customerName: string; salesmanName: string | null } | null>(
     null
   );
+  const canWarranty = useCan(WARRANTY_ACTION);
+  const [warrantyRow, setWarrantyRow] = useState<InvoiceListRow | null>(null);
   const [challanView, setChallanView] = useState<typeof viewing>(null);
   const [printing, setPrinting] = useState<typeof viewing>(null);
   const [surgeryInvoice, setSurgeryInvoice] = useState<{ id: string; print: boolean } | null>(null);
@@ -200,6 +205,8 @@ export default function InvoicesPage() {
     return isContractor && !isServiceBill(row);
   }
 
+  const canOpenWarranty = (row: InvoiceListRow) => canWarranty && (SERVER_DB || desktopViaServer()) && canOpenChallan(row);
+
   async function openChallan(row: InvoiceListRow) {
     setShareError(null);
     try {
@@ -237,6 +244,13 @@ export default function InvoicesPage() {
       className: isContractor ? "w-24 !whitespace-normal" : undefined,
       render: (r) => (
         <div className={`flex items-center text-neutral-500 ${isContractor ? "flex-wrap gap-x-2 gap-y-1.5" : "gap-2.5"}`}>
+          {canOpenWarranty(r) && (
+            <button type="button" title="Product Warranty" aria-label="Product Warranty"
+              className="hover:text-amber-700"
+              onClick={(e) => { e.stopPropagation(); setWarrantyRow(r); }}>
+              <Award size={16} />
+            </button>
+          )}
           {canOpenChallan(r) && (
             <button type="button" title="Delivery Challan" aria-label="Delivery Challan"
               className="hover:text-amber-700"
@@ -376,6 +390,7 @@ export default function InvoicesPage() {
             ),
             value: `Rs ${r.total.toFixed(2)}`,
             actions: [
+              ...(canOpenWarranty(r) ? [{ label: "Product Warranty", onClick: () => setWarrantyRow(r) }] : []),
               ...(canOpenChallan(r) ? [{ label: "Delivery Challan", onClick: () => void openChallan(r) }] : []),
               { label: "View", onClick: () => void openView(r) },
               ...(canEdit && !isServiceBill(r) ? [{ label: "Edit", onClick: () => void openEdit(r) }] : []),
@@ -392,6 +407,7 @@ export default function InvoicesPage() {
 
       {tauriReady && isHospital && <HospitalReceipts />}
 
+      {warrantyRow && <ProductWarrantyModal key={warrantyRow.id} invoice={warrantyRow} onClose={() => setWarrantyRow(null)} />}
       {challanView && <InvoiceViewModal key={challanView.invoice.id} row={challanView} deliveryChallan onClose={() => setChallanView(null)} />}
       {printing && <InvoiceViewModal key={printing.invoice.id} row={printing} autoPrint onClose={() => setPrinting(null)} />}
       {shareError && <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{shareError}</p>}

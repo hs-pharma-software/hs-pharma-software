@@ -1908,6 +1908,24 @@ fn schema_sql_v113() -> &'static str {
 }
 
 // Where each on-duty session stands for the stationary alert (written by the server only).
+fn schema_sql_v122() -> &'static str {
+    r#"
+    -- server-only: invoice product warranties are issued through the authenticated API.
+    CREATE TABLE IF NOT EXISTS invoice_warranties (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        invoice_id TEXT NOT NULL,
+        product_id TEXT NOT NULL,
+        serial_no TEXT NOT NULL COLLATE NOCASE,
+        purchase_no TEXT NOT NULL,
+        details TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (tenant_id, purchase_no),
+        UNIQUE (tenant_id, invoice_id, product_id, serial_no)
+    );
+    "#
+}
+
 fn schema_sql_v121() -> &'static str {
     r#"
     ALTER TABLE invoices ADD COLUMN delivery_challan_date TEXT;
@@ -7582,6 +7600,12 @@ fn all_migrations() -> Vec<Migration> {
             version: 121,
             description: "invoice delivery challan date",
             sql: schema_sql_v121(),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 122,
+            description: "contractor invoice product warranties",
+            sql: schema_sql_v122(),
             kind: MigrationKind::Up,
         },
     ]

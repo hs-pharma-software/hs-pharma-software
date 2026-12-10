@@ -2,7 +2,7 @@
  * action list holds "+key" (Tenants > Tenant Detail > Permissions). Every other
  * action is on unless the list holds "key". Shared by the app and the server. */
 export const TENANT_OPT_IN_ACTIONS: readonly string[] = [
-  "invoice.pdf", "invoice.whatsapp",
+  "invoice.pdf", "invoice.whatsapp", "invoice.product_warranty",
   // Online payments (server/payments): each switch on its own.
   "payments.online", "payments.jazzcash", "payments.easypaisa", "payments.card", "payments.custom_merchant", "payments.refund",
   // Offline desktop pilot (server/offline): devices, offline allowance, sync.

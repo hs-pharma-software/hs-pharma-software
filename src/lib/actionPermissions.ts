@@ -14,6 +14,7 @@ export const ACTION_PERMISSIONS: readonly { key: string; label: string; group: s
   { key: "invoice.purchase_rate", label: "See purchase rate while billing", group: "Invoices", optIn: true },
   // Off for a business until the Super Admin allows it ("+key" in the business's list).
   { key: "invoice.pdf", label: "Download invoice PDF", group: "Invoices", tenantOptIn: true },
+  { key: "invoice.product_warranty", label: "Issue and print product warranties", group: "Invoices", tenantOptIn: true },
   { key: "invoice.whatsapp", label: "Send invoice on WhatsApp", group: "Invoices", tenantOptIn: true },
   { key: "payments.online", label: "Online payments", group: "Payments", tenantOptIn: true },
   { key: "payments.jazzcash", label: "JazzCash", group: "Payments", tenantOptIn: true },
@@ -41,7 +42,7 @@ export const ACTION_PERMISSIONS: readonly { key: string; label: string; group: s
 ];
 
 export type ActionKey =
-  | "invoice.edit" | "invoice.delete" | "invoice.fbr_submit" | "invoice.purchase_rate" | "invoice.refund" | "invoice.pdf" | "invoice.whatsapp"
+  | "invoice.edit" | "invoice.delete" | "invoice.fbr_submit" | "invoice.purchase_rate" | "invoice.refund" | "invoice.pdf" | "invoice.whatsapp" | "invoice.product_warranty"
   | "payments.online" | "payments.jazzcash" | "payments.easypaisa" | "payments.card" | "payments.custom_merchant" | "payments.refund" | "desktop.offline" | "customer.extra_discount" | "products.csv"
   | "data.export" | "data.restore" | "finance.close"
   | "memorized.edit" | "memorized.delete" | "memorized.convert"
