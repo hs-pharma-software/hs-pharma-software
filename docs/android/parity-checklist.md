@@ -38,7 +38,7 @@ Not yet published. For these business types the app draws pages the server descr
 |---|---|---|
 | Restaurant | 9 of 49 | 12, besides the native floor, order, kitchen, bill and invoice screens |
 | Distributor | 14 of 48 | 21, besides the native sale, purchase, booking and delivery screens |
-| Hospital | 86 of 103 | Nearly every daily and set-up page: patients and medical record, reception, Doctor Desk, OPD, episodes, IPD, emergency, admissions, surgery, lab, radiology (with set-up and technologist), blood bank, medicines, pharmacy brands and payments, quality, IPC, CSSD, records, facility, finance, purchase cell, e-procurement, stores, indents, HR, trainees, profile and linked pharmacy |
+| Hospital | 90 of 103 | Nearly every daily and set-up page: patients and medical record, reception, Doctor Desk, OPD, episodes, IPD, emergency, admissions, surgery, lab, radiology (with set-up and technologist), blood bank, medicines, pharmacy brands and payments, quality, IPC, CSSD, records, facility, finance, purchase cell, e-procurement, stores, indents, HR, trainees, profile and linked pharmacy |
 | Clinic | 8 of 49 | 9: dashboard, appointments, consultations (notes, tests, prescription, send to pharmacy, bill), patients, doctors, lab, radiology, services |
 | Diagnostic Lab | 8 of 34 | 9: dashboard, reception, visit, samples and results, pathologist, reports, bills, patients, tests and rates |
 | Radiology Centre | 5 of 42 | 6: patients, reception, reporting, reports, dashboard, studies |
@@ -111,12 +111,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Suppliers | Accounts Payable | `/suppliers/payable` | Native | |
 | Suppliers | Outstanding | `/suppliers/outstanding` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |
@@ -189,12 +189,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Suppliers | Accounts Payable | `/suppliers/payable` | Native | |
 | Suppliers | Outstanding | `/suppliers/outstanding` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |
@@ -267,12 +267,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Suppliers | Accounts Payable | `/suppliers/payable` | Native | |
 | Suppliers | Outstanding | `/suppliers/outstanding` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |
@@ -343,12 +343,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Suppliers | Accounts Payable | `/suppliers/payable` | Native | |
 | Suppliers | Outstanding | `/suppliers/outstanding` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |
@@ -418,12 +418,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Suppliers | Accounts Payable | `/suppliers/payable` | Native | |
 | Suppliers | Outstanding | `/suppliers/outstanding` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |
@@ -472,12 +472,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Suppliers | Accounts Payable | `/suppliers/payable` | Native | |
 | Suppliers | Outstanding | `/suppliers/outstanding` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |
@@ -519,12 +519,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 |---|---|---|---|---|
 | Dashboard | Dashboard | `/dashboard` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |
@@ -585,16 +585,16 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Reports | Reports | `/dist/reports` | Web view | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |
 | Other Revenue | Revenue Details | `/other-revenue` | Native | |
 | Other Revenue | Revenue Category Details | `/other-revenue/categories` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Tasks | Tasks | `/tasks` | Native | |
 | Distributor Settings | Type, Tax & Rules | `/dist/settings` | Web view | |
 | Distributor Settings | User Permissions | `/dist/permissions` | Web view | |
@@ -689,8 +689,8 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Purchase Cell | Vendor Services > Types | `/hospital/purchase-cell/service-types` | Native | |
 | Purchase Cell | Cash Register | `/cash-register` | Native | |
 | Purchase Cell | Banks > Bank Details | `/banks` | Native | |
-| Purchase Cell | Banks > Bank Statement | `/banks/statement` | Web view | |
-| Purchase Cell | Banks > Bank Summary | `/banks/summary` | Web view | |
+| Purchase Cell | Banks > Bank Statement | `/banks/statement` | Native | |
+| Purchase Cell | Banks > Bank Summary | `/banks/summary` | Native | |
 | Purchase Cell | Expenses > Expenses Details | `/expenses` | Native | |
 | Purchase Cell | Expenses > Expense Category Details | `/expenses/categories` | Native | |
 | Purchase Cell | Expenses > Salary Details | `/expenses/salary` | Web view | |
@@ -711,8 +711,8 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Store | Smart Reorder | `/hospital/reorder` | Web view | |
 | Indent Book | Indent Book | `/hospital/indent` | Native | |
 | HR Department | Staff > Staff Details | `/staff` | Native | |
-| HR Department | Staff > Employee Ledger | `/staff/ledger` | Web view | |
-| HR Department | Staff > Attendance Detail | `/staff/attendance` | Web view | |
+| HR Department | Staff > Employee Ledger | `/staff/ledger` | Native | |
+| HR Department | Staff > Attendance Detail | `/staff/attendance` | Native | |
 | HR Department | Staff Records | `/hospital/hr` | Native | |
 | HR Department | Salaries (Estimate) | `/hospital/hr/salaries` | Native | |
 | HR Department | Doctors Payments (Estimate) | `/hospital/hr/doctors-payments` | Native | |
@@ -740,12 +740,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Invoices | Sale Item Return | `/invoices/item-return` | Web view | |
 | Invoices | Memorized Invoice Detail | `/invoices/memorized` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |
@@ -805,12 +805,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Suppliers | Accounts Payable | `/suppliers/payable` | Native | |
 | Suppliers | Outstanding | `/suppliers/outstanding` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |
@@ -881,12 +881,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Suppliers | Accounts Payable | `/suppliers/payable` | Native | |
 | Suppliers | Outstanding | `/suppliers/outstanding` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |
@@ -939,12 +939,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Tests & Rates | Tests & Rates | `/lab/tests` | Native | |
 | Lab Profile | Lab Profile | `/lab/profile` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |
@@ -983,12 +983,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Radiology Setup | PACS / Orthanc | `/hospital/radiology/pacs` | Native | |
 | Radiology Setup | Centre Profile | `/hospital/profile` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |
@@ -1021,12 +1021,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Halls | Halls | `/banquet/halls` | Web view | |
 | Banquet Reports | Banquet Reports | `/banquet/reports` | Web view | |
 | Staff | Staff Details | `/staff` | Native | |
-| Staff | Employee Ledger | `/staff/ledger` | Web view | |
-| Staff | Attendance Detail | `/staff/attendance` | Web view | |
+| Staff | Employee Ledger | `/staff/ledger` | Native | |
+| Staff | Attendance Detail | `/staff/attendance` | Native | |
 | Cash Register | Cash Register | `/cash-register` | Native | |
 | Banks | Bank Details | `/banks` | Native | |
-| Banks | Bank Statement | `/banks/statement` | Web view | |
-| Banks | Bank Summary | `/banks/summary` | Web view | |
+| Banks | Bank Statement | `/banks/statement` | Native | |
+| Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
 | Expenses | Salary Details | `/expenses/salary` | Web view | |

@@ -5,5 +5,6 @@ import { restModule } from "./rest";
 import { labModule } from "./lab";
 import { clinicModule } from "./clinic";
 import { hospitalModule, radiologyCentreModule } from "./hospital";
+import { commonModules } from "./common";
 
-export const screens = createScreens([distModule, restModule, labModule, clinicModule, hospitalModule, radiologyCentreModule]);
+export const screens = createScreens([distModule, restModule, labModule, clinicModule, hospitalModule, radiologyCentreModule, ...commonModules]);
