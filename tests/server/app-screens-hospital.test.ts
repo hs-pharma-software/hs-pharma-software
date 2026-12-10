@@ -661,6 +661,20 @@ test("a bill's discount is set with a reason, and the formulary, a fridge readin
   for (const tab of ["stewardship", "adr", "indicators"]) assert.ok((await view(hospital, "/hospital/medicines", { tab })).sections.length >= 1);
 });
 
+test("a brand is chosen once for a generic by the administrator and can be removed", async () => {
+  const choose = { label: "Choose", op: "select", args: { generic: "Omeprazole", id: "prod1", name: "Risek 20mg Cap", company: "Getz" } } as unknown as ReturnType<typeof action>;
+  const id = randomUUID();
+  assert.match((await send(hospital, "/hospital/pharmacy/brands", choose, { label: "Omeprazole 20mg Cap" }, id)).message!, /Omeprazole 20mg Cap/);
+  assert.equal((await send(hospital, "/hospital/pharmacy/brands", choose, { label: "Omeprazole 20mg Cap" }, id)).message, "Already saved.");
+  assert.equal(count("hospital_brand_selections"), 1);
+  let page = await view(hospital, "/hospital/pharmacy/brands");
+  assert.match(rows(page)[0].detail!, /Risek/);
+  await send(hospital, "/hospital/pharmacy/brands", action(page, "Remove"), {});
+  assert.equal(rows(await view(hospital, "/hospital/pharmacy/brands")).length, 0);
+  assert.equal((await view(hospital, "/hospital/pharmacy/brands", { add: "1" })).title, "Add products");
+  await assert.rejects(view(hospital, "/hospital/finance/pharmacy-payments"), /pharmacy/i);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
