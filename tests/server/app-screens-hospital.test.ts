@@ -626,6 +626,41 @@ test("a trainee is placed once, moved and ended, and a record release is request
   assert.ok((await view(hospital, "/hospital/records")).sections.length >= 2);
 });
 
+test("a bill's discount is set with a reason, and the formulary, a fridge reading and the controlled drug register are kept once", async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('pb', 't1', 'MR-B', 'Bill Patient', 'Male', ?, ?)`, T, T);
+  run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('eb', 't1', 'OPD-B1', 'opd', 'pb', ?, 'open', ?, ?)`, today, T, T);
+  run(`INSERT INTO hospital_charges (id, tenant_id, episode_id, description, qty, rate, discount_pct, amount, charge_date, created_at, updated_at) VALUES ('ch1', 't1', 'eb', 'Consultation', 1, 1000, 0, 1000, ?, ?, ?)`, today, T, T);
+  let bills = await view(hospital, "/hospital/billing");
+  assert.equal(figure(bills, "Total"), "Rs 1,000");
+  const open = rows(bills)[0].open!;
+  let bill = await view(hospital, open.page, open.params);
+  await assert.rejects(send(hospital, open.page, action(bill, "Edit discount"), { l_ch1: "10" }), /./);
+  await send(hospital, open.page, action(bill, "Edit discount"), { l_ch1: "10", reason: "Staff family" });
+  assert.equal(get(`SELECT amount FROM hospital_charges WHERE id = 'ch1'`).amount, 900);
+  bill = await view(hospital, open.page, open.params);
+  assert.equal(figure(bill, "Discount"), "Rs 100");
+
+  let med = await view(hospital, "/hospital/medicines", { tab: "formulary" });
+  const fid = randomUUID();
+  await send(hospital, "/hospital/medicines", action(med, "Add medicine"), { generic: "Paracetamol", strength: "500 mg tablet" }, fid);
+  await send(hospital, "/hospital/medicines", action(med, "Add medicine"), { generic: "Paracetamol", strength: "500 mg tablet" }, fid);
+  assert.equal(count("hospital_formulary"), 1);
+  med = await view(hospital, "/hospital/medicines", { tab: "fridges" });
+  await assert.rejects(send(hospital, "/hospital/medicines", action(med, "Record a reading"), { fridge: "Ward fridge", temp: "12" }), /Outside/);
+  await send(hospital, "/hospital/medicines", action(med, "Record a reading"), { fridge: "Ward fridge", temp: "5" }, randomUUID());
+  assert.equal(count("hospital_fridge_logs"), 1);
+  med = await view(hospital, "/hospital/medicines", { tab: "cd" });
+  const cid = randomUUID();
+  const entry = { location: "ICU", drug: "Morphine 10 mg/mL injection", type: "receipt", qty: "10", reference: "REQ-1" };
+  await send(hospital, "/hospital/medicines", action(med, "New entry"), entry, cid);
+  await send(hospital, "/hospital/medicines", action(med, "New entry"), entry, cid);
+  assert.equal(count("hospital_cd_register"), 1);
+  med = await view(hospital, "/hospital/medicines", { tab: "cd" });
+  assert.equal(rows(med)[0].amount, "10");
+  for (const tab of ["stewardship", "adr", "indicators"]) assert.ok((await view(hospital, "/hospital/medicines", { tab })).sections.length >= 1);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
