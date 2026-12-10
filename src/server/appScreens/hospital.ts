@@ -37,6 +37,7 @@ import { hospitalBillingPages } from "./hospital-billing";
 import { hospitalBrandPages } from "./hospital-brands";
 import { hospitalReportPages } from "./hospital-reports";
 import { hospitalEprocurementPages } from "./hospital-eprocurement";
+import { hospitalRecordPages } from "./hospital-record";
 import { hospitalMedicinesPages } from "./hospital-medicines";
 import { join, ONCE_AUDIT, websiteModule, type S } from "./website-module";
 import { dmy, more, num, numOrNull, pick, rs, shown, str, strOrNull, type Action, type Field, type Page, type Row, type Tone, type Values } from "./types";
@@ -96,7 +97,7 @@ export async function registerPatient(v: Values) {
 
 export const patients: Page<S> = {
   menu: "/hospital/patients",
-  async view(_s, params) {
+  async view(s, params) {
     const rows = await findHospitalPatients(params.q ?? "");
     return {
       title: "Patients", search: "Search by name, MR number, mobile or CNIC",
@@ -105,7 +106,7 @@ export const patients: Page<S> = {
         note: more(rows), empty: "No patients found.",
         rows: shown(rows).map((p): Row => ({
           title: p.name, detail: join(p.mr_no, p.gender, p.age_years != null && `${p.age_years} y`, p.phone, p.allergies && `Allergy: ${p.allergies}`),
-          actions: [{ label: "Edit", icon: "edit", op: "edit", args: { id: p.id }, fields: patientFields(p) }, ...(p.phone ? [{ label: "Call", icon: "call" as const, call: p.phone }] : [])],
+          actions: [...(s.env.caller.businessType === "hospital" ? [{ label: "Medical record", icon: "people" as const, open: { page: "/hospital/patients/record", params: { id: p.id } } }] : []), { label: "Edit", icon: "edit", op: "edit", args: { id: p.id }, fields: patientFields(p) }, ...(p.phone ? [{ label: "Call", icon: "call" as const, call: p.phone }] : [])],
         })),
       }],
     };
@@ -499,6 +500,7 @@ const hospitalPages: Record<string, Page<S>> = {
   ...hospitalBrandPages,
   ...hospitalReportPages,
   ...hospitalEprocurementPages,
+  ...hospitalRecordPages,
   ...hospitalMedicinesPages,
   ...radiologyPages,
 };

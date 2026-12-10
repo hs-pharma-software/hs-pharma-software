@@ -719,6 +719,20 @@ test("a request for rates is sent once, the lowest quote is ordered, and the ord
   assert.equal(get(`SELECT status FROM hospital_purchase_orders`).status, "cancelled");
 });
 
+test("a patient's medical record lists the visits and forms, and is offered only to a hospital", async () => {
+  await send(hospital, "/hospital/patients", action(await view(hospital, "/hospital/patients"), "Register patient"), { name: "Nasir Ali", gender: "Male", age_years: "55" });
+  const patient = get(`SELECT id FROM hospital_patients`).id as string;
+  run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, diagnosis, created_at, updated_at) VALUES ('er1', 't1', 'OPD-R1', 'opd', ?, '2026-12-08', 'closed', 'Gastritis', ?, ?)`, patient, T, T);
+  const list = await view(hospital, "/hospital/patients");
+  const open = action(list, "Medical record").open!;
+  const rec = await view(hospital, open.page, open.params);
+  assert.match(JSON.stringify(rec.sections), /Gastritis/);
+  assert.equal(figure(rec, "Visits"), "1");
+  await send(centre, "/hospital/patients", action(await view(centre, "/hospital/patients"), "Register patient"), { name: "C", gender: "Male", age_years: "30" });
+  const centrePatients = await view(centre, "/hospital/patients");
+  assert.throws(() => action(centrePatients, "Medical record"), /no "Medical record"/);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
