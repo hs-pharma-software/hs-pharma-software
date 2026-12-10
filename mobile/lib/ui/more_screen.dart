@@ -65,9 +65,9 @@ const _lists = {
   '/tasks': 'tasks',
 };
 
-/// More: the website's navigation menu (the navy sidebar it opens on phones),
-/// with this login's sections in the website's order. Sections the app shows
-/// itself are on the bottom tabs; the rest open the web screen in the app.
+/// More: the website's menu as tiles, with this login's sections in the
+/// website's order. A section with several pages lists them in a sheet.
+/// Sections the app shows itself are on the bottom tabs.
 class MoreScreen extends StatefulWidget {
   const MoreScreen({super.key, required this.tabbed});
 
@@ -79,7 +79,6 @@ class MoreScreen extends StatefulWidget {
 }
 
 class _MoreScreenState extends State<MoreScreen> {
-  String? _open;
   final _search = TextEditingController();
 
   @override
@@ -111,6 +110,9 @@ class _MoreScreenState extends State<MoreScreen> {
     'utilities': Icons.build_outlined,
   };
 
+  /// Tile colours, taken in turn so neighbours differ.
+  static const _colors = [mavinAccent, saleGreen, Color(0xFF7C3AED), Color(0xFFC2410C), Color(0xFF0F766E), Color(0xFFBE123C), purchaseBlue, Color(0xFF92400E)];
+
   @override
   Widget build(BuildContext context) {
     final b = AppScope.of(context).boot!;
@@ -118,41 +120,25 @@ class _MoreScreenState extends State<MoreScreen> {
     final sections = b.sections.where((s) => !hidden.contains(s.key)).toList();
     void open(String title, String path) => Navigator.push(context, MaterialPageRoute(builder: (_) => nativePageFor(title, path, b.screens) ?? WebSectionPage(title: title, path: path)));
 
-    return Container(
-      decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [mavinNavyDeep, mavinNavy])),
-      child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-        // The login (the website's profile panel opens from here too).
-        InkWell(
-          onTap: () => showModalBottomSheet<void>(context: context, builder: (_) => SafeArea(child: AccountPanel(boot: b))),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-            child: Row(children: [
-              CircleAvatar(radius: 20, backgroundColor: mavinAccent, child: Text(b.userName.isEmpty ? '?' : b.userName.trim()[0].toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700))),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(b.userName.isEmpty ? 'Signed in' : b.userName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15)),
-                  Text('${b.businessName} · ${b.businessTypeLabel}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xB3FFFFFF), fontSize: 12)),
-                ]),
-              ),
-              const Icon(Icons.chevron_right_rounded, color: Color(0x99FFFFFF)),
-            ]),
-          ),
-        ),
+    return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+      children: [
+        _profile(context, b),
         if (b.canSell || b.canBuy)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            padding: const EdgeInsets.only(top: 12),
             child: Row(children: [
               if (b.canSell)
-                Expanded(child: GradientButton(label: 'Invoice', icon: Icons.add_rounded, colors: const [saleGreen, mavinGreen], onPressed: () => openNewInvoice(context))),
+                Expanded(child: GradientButton(label: 'Invoice', icon: Icons.add_rounded, colors: const [Color(0xFF047857), saleGreen], onPressed: () => openNewInvoice(context))),
               if (b.canSell && b.canBuy) const SizedBox(width: 10),
               if (b.canBuy)
-                Expanded(child: GradientButton(label: 'Purchase', icon: Icons.add_rounded, colors: const [purchaseBlue, Color(0xFF3B82F6)], onPressed: () => openNewPurchase(context))),
+                Expanded(child: GradientButton(label: 'Purchase', icon: Icons.add_rounded, colors: const [Color(0xFF1D4ED8), purchaseBlue], onPressed: () => openNewPurchase(context))),
             ]),
           ),
         if (b.businessType == 'distributor' && (b.hasPage('/dist/field') || b.hasPage('/dist/live-map')))
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            padding: const EdgeInsets.only(top: 10),
             child: GradientButton(
               label: 'Duty & team',
               icon: Icons.person_pin_circle_outlined,
@@ -162,7 +148,7 @@ class _MoreScreenState extends State<MoreScreen> {
           ),
         // Finds a page by name: a hospital login has about a hundred of them.
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+          padding: const EdgeInsets.symmetric(vertical: 12),
           child: TextField(
             controller: _search,
             onChanged: (_) => setState(() {}),
@@ -174,11 +160,105 @@ class _MoreScreenState extends State<MoreScreen> {
             ),
           ),
         ),
-        const Padding(padding: EdgeInsets.fromLTRB(16, 6, 16, 6), child: SmallCaps('Navigation', color: Color(0xB3FFFFFF))),
-        if (_search.text.trim().isEmpty) for (final s in sections) ..._section(s, open) else ..._matches(b.sections, _search.text, open),
-        if (sections.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('No other sections for this login.', style: TextStyle(color: Colors.white70))),
+        if (_search.text.trim().isNotEmpty)
+          ..._matches(b.sections, _search.text, open)
+        else if (sections.isEmpty)
+          const Padding(padding: EdgeInsets.all(16), child: Text('No other sections for this login.', style: TextStyle(color: muted)))
+        else
+          _grid(sections, open),
+      ],
+    );
+  }
+
+  /// The login (the website's profile panel opens from here too).
+  Widget _profile(BuildContext context, Bootstrap b) => DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [mavinNavy, mavinNavyDeep]),
+          borderRadius: BorderRadius.circular(cardRadius),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(cardRadius),
+            onTap: () => showModalBottomSheet<void>(context: context, builder: (_) => SafeArea(child: AccountPanel(boot: b))),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(children: [
+                CircleAvatar(radius: 22, backgroundColor: mavinAccent, child: Text(b.userName.isEmpty ? '?' : b.userName.trim()[0].toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700))),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(b.userName.isEmpty ? 'Signed in' : b.userName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16)),
+                    Text('${b.businessName} · ${b.businessTypeLabel}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 12.5)),
+                  ]),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: Color(0xB3FFFFFF)),
+              ]),
+            ),
+          ),
+        ),
+      );
+
+  /// Three tiles a row on a phone, more on a tablet; one fewer with large text.
+  Widget _grid(List<Section> sections, void Function(String, String) open) => LayoutBuilder(builder: (context, box) {
+        final large = MediaQuery.textScalerOf(context).scale(10) > 12.5;
+        final columns = (box.maxWidth / (large ? 150 : 112)).floor().clamp(2, 6);
+        final width = (box.maxWidth - (columns - 1) * 8) / columns;
+        return Wrap(spacing: 8, runSpacing: 8, children: [
+          for (var i = 0; i < sections.length; i++) SizedBox(width: width, child: _tile(sections[i], _colors[i % _colors.length], open)),
+        ]);
+      });
+
+  Widget _tile(Section s, Color color, void Function(String, String) open) {
+    final hasChildren = s.children.length > 1;
+    return WebCard(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+      onTap: () => hasChildren ? _pages(s, color, open) : open(s.label, s.children.length == 1 ? s.children.first.path : s.path),
+      child: Column(children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(color: color.withValues(alpha: .10), borderRadius: BorderRadius.circular(14)),
+          child: Icon(_icons[s.key] ?? Icons.folder_outlined, size: 23, color: color),
+        ),
+        const SizedBox(height: 8),
+        // Two lines kept for every name, so the tiles in a row are as tall as each other.
+        SizedBox(
+          height: MediaQuery.textScalerOf(context).scale(12.5) * 2.5,
+          child: Text(s.label, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, height: 1.2, fontWeight: FontWeight.w600)),
+        ),
       ]),
     );
+  }
+
+  /// The pages of one section.
+  Future<void> _pages(Section s, Color color, void Function(String, String) open) async {
+    final chosen = await showModalBottomSheet<(String, String)>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * .75),
+          child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Row(children: [
+                Icon(_icons[s.key] ?? Icons.folder_outlined, color: color),
+                const SizedBox(width: 10),
+                Expanded(child: Text(s.label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+              ]),
+            ),
+            for (final c in s.children)
+              ListTile(
+                title: Text(c.label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+                onTap: () => Navigator.pop(ctx, (c.label, c.path)),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (chosen != null && mounted) open(chosen.$1, chosen.$2);
   }
 
   /// Pages whose own name or section name holds every typed word. Searches every
@@ -190,61 +270,24 @@ class _MoreScreenState extends State<MoreScreen> {
         for (final (label, path) in s.children.isEmpty ? [(s.label, s.path)] : [for (final c in s.children) (c.label, c.path)])
           if (words.every((w) => '${s.label} $label'.toLowerCase().contains(w))) (s.label, label, path),
     ];
-    if (found.isEmpty) return const [Padding(padding: EdgeInsets.all(16), child: Text('No page has that name.', style: TextStyle(color: Colors.white70)))];
+    if (found.isEmpty) return const [Padding(padding: EdgeInsets.all(16), child: Text('No page has that name.', style: TextStyle(color: muted)))];
     return [
       for (final (section, label, path) in found)
-        ListTile(
-          title: Text(label, style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w500)),
-          subtitle: Text(section, style: const TextStyle(color: Color(0xB3FFFFFF), fontSize: 12)),
-          trailing: const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0x80FFFFFF)),
-          onTap: () => open(label, path),
-        ),
-    ];
-  }
-
-  List<Widget> _section(Section s, void Function(String, String) open) {
-    final hasChildren = s.children.length > 1;
-    final isOpen = _open == s.key;
-    return [
-      Material(
-        color: isOpen ? const Color(0x1AFFFFFF) : Colors.transparent,
-        child: InkWell(
-          onTap: () => hasChildren ? setState(() => _open = isOpen ? null : s.key) : open(s.label, s.children.length == 1 ? s.children.first.path : s.path),
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border(
-                left: BorderSide(color: isOpen ? mavinAccent : Colors.transparent, width: 3),
-                bottom: const BorderSide(color: Color(0x0DFFFFFF)),
-              ),
-            ),
-            padding: const EdgeInsets.fromLTRB(13, 13, 14, 13),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: WebCard(
+            padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
+            onTap: () => open(label, path),
             child: Row(children: [
-              Icon(_icons[s.key] ?? Icons.folder_outlined, size: 19, color: isOpen ? const Color(0xFF64B5F6) : const Color(0xFFE5E5E5)),
-              const SizedBox(width: 14),
-              Expanded(child: Text(s.label, style: TextStyle(color: isOpen ? const Color(0xFF64B5F6) : const Color(0xFFE5E5E5), fontSize: 14.5, fontWeight: FontWeight.w500))),
-              AnimatedRotation(
-                turns: isOpen ? .25 : 0,
-                duration: const Duration(milliseconds: 150),
-                child: const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0x80FFFFFF)),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                  Text(section, style: const TextStyle(color: muted, fontSize: 12)),
+                ]),
               ),
+              const Icon(Icons.chevron_right_rounded, size: 20, color: muted),
             ]),
           ),
-        ),
-      ),
-      if (hasChildren && isOpen)
-        Container(
-          color: const Color(0x4D000000),
-          child: Column(children: [
-            for (final c in s.children)
-              InkWell(
-                onTap: () => open(c.label, c.path),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(46, 12, 16, 12),
-                  child: Text(c.label, style: const TextStyle(color: Color(0xFFD4D4D4), fontSize: 13.5)),
-                ),
-              ),
-          ]),
         ),
     ];
   }

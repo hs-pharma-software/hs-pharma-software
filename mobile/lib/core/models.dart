@@ -365,7 +365,8 @@ class InvoicePage {
 }
 
 class InvoiceItem {
-  InvoiceItem({required this.product, this.batchNo, required this.qty, required this.packing, required this.bonus, required this.price, required this.discount, required this.tax, required this.total});
+  InvoiceItem({this.productId, required this.product, this.batchNo, required this.qty, required this.packing, required this.bonus, required this.price, required this.discount, required this.tax, required this.total});
+  final String? productId;
   final String product;
   final String? batchNo;
 
@@ -382,9 +383,12 @@ class InvoiceItem {
 }
 
 class InvoiceDetail {
-  InvoiceDetail({required this.head, this.phone, this.salesman, required this.total, required this.discount, required this.charges, required this.items});
+  InvoiceDetail({required this.head, this.phone, this.salesman, required this.total, required this.discount, required this.charges, required this.items, this.type = '', this.challanDate, this.can = const {}});
   factory InvoiceDetail.fromJson(Map<String, dynamic> j) => InvoiceDetail(
         head: InvoiceRow.fromJson(j),
+        type: '${j['type'] ?? ''}',
+        challanDate: _str(j['challanDate']),
+        can: {for (final e in (j['can'] as Map? ?? const {}).entries) if (e.value == true) '${e.key}'},
         phone: _str(j['phone']),
         salesman: _str(j['salesman']),
         total: _num(j['total']),
@@ -393,7 +397,8 @@ class InvoiceDetail {
         items: [
           for (final x in (j['items'] as List? ?? const []))
             InvoiceItem(
-              product: '${(x as Map)['product']}',
+              productId: _str((x as Map)['productId']),
+              product: '${x['product']}',
               batchNo: _str(x['batchNo']),
               qty: _num(x['qty']),
               packing: _num(x['packing']) > 0 ? _num(x['packing']) : 1,
@@ -406,6 +411,11 @@ class InvoiceDetail {
         ],
       );
   final InvoiceRow head;
+  final String type;
+  final String? challanDate;
+
+  /// What this login may do with the invoice (src/server/appInvoiceCan.ts).
+  final Set<String> can;
   final String? phone;
   final String? salesman;
   final double total;

@@ -9,8 +9,12 @@ import '../main.dart';
 /// the web resumes it without asking for the password). Only MAVIN.pk pages
 /// open here.
 class WebSection extends StatefulWidget {
-  const WebSection({super.key, required this.path});
+  const WebSection({super.key, required this.path, this.query, this.onUrl});
   final String path;
+  final Map<String, String>? query;
+
+  /// Told every address the page moves to (a form says it is done this way).
+  final void Function(Uri url)? onUrl;
 
   @override
   State<WebSection> createState() => WebSectionState();
@@ -36,6 +40,10 @@ class WebSectionState extends State<WebSection> {
       ..setNavigationDelegate(NavigationDelegate(
         onProgress: (p) => mounted ? setState(() => _progress = p) : null,
         onPageStarted: (_) => mounted ? setState(() => _error = null) : null,
+        onUrlChange: (change) {
+          final url = Uri.tryParse(change.url ?? '');
+          if (url != null && mounted) widget.onUrl?.call(url);
+        },
         onWebResourceError: (e) {
           if (e.isForMainFrame == true && mounted) setState(() => _error = 'This screen could not be opened. Check the connection and try again.');
         },
@@ -47,7 +55,7 @@ class WebSectionState extends State<WebSection> {
     if (token != null) {
       await WebViewCookieManager().setCookie(WebViewCookie(name: 'hs_session', value: token, domain: _base.host, path: '/'));
     }
-    await c.loadRequest(_base.replace(path: widget.path.endsWith('/') ? widget.path : '${widget.path}/'));
+    await c.loadRequest(_base.replace(path: widget.path.endsWith('/') ? widget.path : '${widget.path}/', queryParameters: widget.query));
     if (mounted) setState(() => _c = c);
   }
 
@@ -86,9 +94,10 @@ class WebSectionState extends State<WebSection> {
 
 /// A web section opened from More, with its own top bar and Back.
 class WebSectionPage extends StatefulWidget {
-  const WebSectionPage({super.key, required this.title, required this.path});
+  const WebSectionPage({super.key, required this.title, required this.path, this.query});
   final String title;
   final String path;
+  final Map<String, String>? query;
 
   @override
   State<WebSectionPage> createState() => _WebSectionPageState();
@@ -96,6 +105,15 @@ class WebSectionPage extends StatefulWidget {
 
 class _WebSectionPageState extends State<WebSectionPage> {
   final _key = GlobalKey<WebSectionState>();
+  bool _done = false;
+
+  /// A form that finished (?done=saved or closed) closes this page; true when it saved.
+  void _url(Uri url) {
+    final done = url.queryParameters['done'];
+    if (done == null || _done) return;
+    _done = true;
+    Navigator.of(context).pop(done == 'saved');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +126,7 @@ class _WebSectionPageState extends State<WebSectionPage> {
       },
       child: Scaffold(
         appBar: AppBar(title: Text(widget.title)),
-        body: WebSection(key: _key, path: widget.path),
+        body: WebSection(key: _key, path: widget.path, query: widget.query, onUrl: _url),
       ),
     );
   }

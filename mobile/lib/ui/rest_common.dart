@@ -32,6 +32,9 @@ int minutesSince(Object? iso) {
   return at == null ? 0 : DateTime.now().difference(at).inMinutes.clamp(0, 100000);
 }
 
+/// "12 min", "3 h", "2 d": a ticket left open for long stays short.
+String waited(int minutes) => minutes < 100 ? '$minutes min' : minutes < 2880 ? '${minutes ~/ 60} h' : '${minutes ~/ 1440} d';
+
 void say(BuildContext context, String text) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(text)));

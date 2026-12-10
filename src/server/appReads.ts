@@ -322,7 +322,7 @@ const invoiceRow = (x: Row): AppInvoiceRow => ({
 });
 
 /** Sale invoices (no returns, held or quotations), newest first; search by invoice number or customer. */
-export async function listInvoices(run: Runner, tenantId: string, q: { search?: string | null; offset?: number; limit?: number }): Promise<AppInvoicePage> {
+export async function listInvoices(run: Runner, tenantId: string, q: { search?: string | null; offset?: number; limit?: number; status?: string | null }): Promise<AppInvoicePage> {
   const term = (q.search ?? "").trim().replace(/^#/, "").slice(0, 60);
   const limit = Math.min(100, Math.max(1, Math.floor(q.limit ?? PRODUCT_PAGE)));
   const offset = Math.max(0, Math.floor(q.offset ?? 0));
@@ -330,13 +330,14 @@ export async function listInvoices(run: Runner, tenantId: string, q: { search?: 
   // Up to 6 digits is an invoice number; longer digits (a phone) or words search the customer's name and phone.
   const byNo = /^\d{1,6}$/.test(term);
   const filter = !term ? "" : byNo ? "AND i.invoice_no = ?" : "AND (i.customer_name LIKE ? OR c.name LIKE ? OR c.phone LIKE ?)";
+  const due = q.status === "due" ? "AND i.balance > 0.005" : q.status === "paid" ? "AND i.balance <= 0.005" : "";
   const [r] = await run([{
     sql: `SELECT i.id, i.invoice_no, i.date, COALESCE(NULLIF(i.customer_name, ''), c.name, 'Walk-in') AS customer_name,
                  i.payable, i.paid, i.balance, i.fbr_invoice_no
           FROM invoices i
           LEFT JOIN customers c ON c.id = i.customer_id
           WHERE i.deleted_at IS NULL AND i.tenant_id = ? AND COALESCE(i.is_return, 0) = 0 AND COALESCE(i.is_memorized, 0) = 0 AND COALESCE(i.is_quotation, 0) = 0
-            ${filter}
+            ${filter} ${due}
           ORDER BY i.created_at DESC
           LIMIT ? OFFSET ?`,
     args: [tenantId, ...(!term ? [] : byNo ? [Number(term)] : [like, like, like]), limit + 1, offset],
@@ -345,8 +346,8 @@ export async function listInvoices(run: Runner, tenantId: string, q: { search?: 
   return { rows: rows.slice(0, limit).map(invoiceRow), offset, nextOffset: rows.length > limit ? offset + limit : null };
 }
 
-export interface AppInvoiceItem { product: string; batchNo: string | null; qty: number; packing: number; bonus: number; price: number; discount: number; tax: number; total: number }
-export interface AppInvoiceDetail extends AppInvoiceRow { phone: string | null; salesman: string | null; total: number; discount: number; charges: number; items: AppInvoiceItem[] }
+export interface AppInvoiceItem { productId: string | null; product: string; batchNo: string | null; qty: number; packing: number; bonus: number; price: number; discount: number; tax: number; total: number }
+export interface AppInvoiceDetail extends AppInvoiceRow { type: string; isReturn: boolean; isDraft: boolean; challanDate: string | null; phone: string | null; salesman: string | null; total: number; discount: number; charges: number; items: AppInvoiceItem[] }
 
 export async function invoiceDetail(run: Runner, tenantId: string, id: string): Promise<AppInvoiceDetail> {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new HttpError(400, "Invalid invoice.");
@@ -354,7 +355,8 @@ export async function invoiceDetail(run: Runner, tenantId: string, id: string): 
     {
       sql: `SELECT i.id, i.invoice_no, i.date, COALESCE(NULLIF(i.customer_name, ''), c.name, 'Walk-in') AS customer_name,
                    COALESCE(NULLIF(i.customer_phone, ''), c.phone) AS phone, sm.name AS salesman_name,
-                   i.total, i.discount_rs, i.charges, i.payable, i.paid, i.balance, i.fbr_invoice_no
+                   i.total, i.discount_rs, i.charges, i.payable, i.paid, i.balance, i.fbr_invoice_no,
+                   i.invoice_type, i.is_return, i.is_memorized, i.delivery_challan_date
             FROM invoices i
             LEFT JOIN customers c ON c.id = i.customer_id
             LEFT JOIN salesmen sm ON sm.id = i.salesman_id
@@ -362,7 +364,7 @@ export async function invoiceDetail(run: Runner, tenantId: string, id: string): 
       args: [id, tenantId],
     },
     {
-      sql: `SELECT ii.batch_no, ii.qty, COALESCE(ii.packing, p.packing, 1) AS packing, ii.bonus_qty, ii.sale_price, ii.discount_rs, ii.tax_rs, ii.total, p.name AS product_name
+      sql: `SELECT ii.product_id, ii.batch_no, ii.qty, COALESCE(ii.packing, p.packing, 1) AS packing, ii.bonus_qty, ii.sale_price, ii.discount_rs, ii.tax_rs, ii.total, p.name AS product_name
             FROM invoice_items ii
             LEFT JOIN products p ON p.id = ii.product_id AND (p.tenant_id = ii.tenant_id OR p.tenant_id IS NULL)
             WHERE ii.invoice_id = ? AND ii.tenant_id = ? AND ii.deleted_at IS NULL
@@ -373,10 +375,11 @@ export async function invoiceDetail(run: Runner, tenantId: string, id: string): 
   const x = rowsOf(h)[0];
   if (!x) throw new HttpError(404, "This invoice was not found. It may have been deleted.");
   return {
-    ...invoiceRow(x), phone: strOrNull(x.phone), salesman: strOrNull(x.salesman_name),
+    ...invoiceRow(x), type: String(x.invoice_type ?? ""), isReturn: num(x.is_return) === 1, isDraft: num(x.is_memorized) === 1,
+    challanDate: strOrNull(x.delivery_challan_date), phone: strOrNull(x.phone), salesman: strOrNull(x.salesman_name),
     total: num(x.total), discount: num(x.discount_rs), charges: num(x.charges),
     items: rowsOf(it).map((i) => ({
-      product: String(i.product_name ?? "(deleted product)"), batchNo: strOrNull(i.batch_no), qty: num(i.qty), packing: num(i.packing) || 1,
+      productId: strOrNull(i.product_id), product: String(i.product_name ?? "(deleted product)"), batchNo: strOrNull(i.batch_no), qty: num(i.qty), packing: num(i.packing) || 1,
       bonus: num(i.bonus_qty), price: num(i.sale_price), discount: num(i.discount_rs), tax: num(i.tax_rs), total: num(i.total),
     })),
   };

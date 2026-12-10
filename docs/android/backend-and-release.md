@@ -1,5 +1,7 @@
 # MAVIN Business: backend changes and release steps
 
+3.10.0 (2026-12-10): invoice actions on the phone (Mark paid, Edit, Clone, Delete, delivery challan, product warranty, print) and a new look for the invoice screens and the More menu. Server change only, no migration: `/invoices/actions` (`src/server/appScreens/common-invoice.ts`), the `can` list on `/api/app/invoices/` (`src/server/appInvoiceCan.ts`) and the web page `/invoices/open/` that Edit and Clone open inside the app.
+
 3.8.0 (2026-12-08): distributor sales, bookings and deliveries on the phone. Server change only, no migration. 3.7.0 (the same day) added purchase and duty with migration v120.
 
 ## What 3.8.0 changed on the server

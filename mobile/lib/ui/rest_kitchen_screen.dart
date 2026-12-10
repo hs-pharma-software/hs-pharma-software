@@ -87,7 +87,7 @@ class _RestKitchenScreenState extends State<RestKitchenScreen> with LiveData {
                 Text('Order #${t['orderNo']} · KOT ${t['kotNo']} · ${t['station']}', style: const TextStyle(color: muted, fontSize: 12.5)),
               ]),
             ),
-            Pill(late ? '$age min · late' : '$age min', late ? noStock : muted),
+            ConstrainedBox(constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .28), child: FittedBox(fit: BoxFit.scaleDown, child: Pill(late ? '${waited(age)} · late' : waited(age), late ? noStock : muted))),
             IconButton(tooltip: 'Print ticket', onPressed: () => printKitchenTicket(t), icon: const Icon(Icons.print_outlined)),
           ]),
           for (final i in items) ...[

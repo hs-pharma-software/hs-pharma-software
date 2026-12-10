@@ -94,6 +94,15 @@ ThemeData mavinTheme() {
       ),
     ),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: mavinAccent, textStyle: const TextStyle(fontWeight: FontWeight.w600))),
+    chipTheme: ChipThemeData(
+      backgroundColor: Colors.white,
+      selectedColor: mavinTint,
+      checkmarkColor: mavinNavy,
+      shape: const StadiumBorder(),
+      side: const BorderSide(color: hairline),
+      labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: ink),
+      secondaryLabelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: mavinNavy),
+    ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: SegmentedButton.styleFrom(
         shape: const StadiumBorder(),

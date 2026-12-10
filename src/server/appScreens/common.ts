@@ -10,6 +10,7 @@ import { BUSINESS_TYPES } from "../../config/businessTypes.ts";
 import { join, ONCE_AUDIT, websiteModule, type S } from "./website-module";
 import { moreCommonPages } from "./common-more";
 import { auditPages } from "./common-audit";
+import { invoicePages } from "./common-invoice";
 import { dmy, more, num, pick, rs, shown, str, strOrNull, type Page, type Row, type Screen } from "./types";
 
 const matches = (q: string | undefined, ...texts: (string | null | undefined)[]) => {
@@ -212,6 +213,7 @@ export const commonPages: Record<string, Page<S>> = {
   "/banks/summary": summary,
   ...moreCommonPages,
   ...auditPages,
+  ...invoicePages,
 };
 
 /** Business types whose menu has Products > Assign To Supplier and Flat Discounts. */
@@ -219,5 +221,8 @@ const PRODUCT_TOOLS = new Set(["retail_pharmacy", "medical_store", "hospital_pha
 
 export const commonModules = BUSINESS_TYPES.map((t) => websiteModule(
   t.id,
-  Object.fromEntries(Object.entries(commonPages).filter(([path]) => PRODUCT_TOOLS.has(t.id) || !path.startsWith("/products/"))),
+  Object.fromEntries(Object.entries(commonPages).filter(([path]) =>
+    (PRODUCT_TOOLS.has(t.id) || !path.startsWith("/products/")) &&
+    // A distributor and a restaurant bill from their own screens.
+    (!["distributor", "restaurant"].includes(t.id) || !path.startsWith("/invoices/")))),
 ));

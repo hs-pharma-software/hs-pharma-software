@@ -37,26 +37,29 @@ bool canShareInvoices(BuildContext context) => !(AppScope.of(context).boot?.deni
 /// Send an invoice: its PDF straight into the customer's WhatsApp chat, the
 /// message alone, or the PDF to any other app. The person presses Send in
 /// WhatsApp; the app never sends anything by itself.
-Future<void> shareInvoice(BuildContext context, {required String invoiceId}) {
+Future<void> shareInvoice(BuildContext context, {required String invoiceId, bool challan = false}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => _ShareSheet(invoiceId: invoiceId),
+    builder: (_) => _ShareSheet(invoiceId: invoiceId, challan: challan),
   );
 }
 
 const _channel = MethodChannel('pk.mavin.business/whatsapp');
 
+/// What the PDF and WhatsApp requests ask for: the invoice, or its delivery challan.
+Map<String, Object> _ask(String action, String invoiceId, bool challan) => {'action': action, 'invoiceId': invoiceId, if (challan) 'deliveryChallan': true};
+
 /// The website's "PDF": the invoice PDF to any app (save, print, email, WhatsApp).
-Future<void> shareInvoicePdf(BuildContext context, {required String invoiceId}) async {
+Future<void> shareInvoicePdf(BuildContext context, {required String invoiceId, bool challan = false}) async {
   final api = AppScope.read(context).api;
   final messenger = ScaffoldMessenger.of(context);
   messenger.showSnackBar(const SnackBar(content: Text('Preparing the PDF…'), duration: Duration(seconds: 2)));
   try {
-    final bytes = await api.postBytes('/api/invoices/share/', {'action': 'pdf', 'invoiceId': invoiceId, 'purpose': 'download'});
+    final bytes = await api.postBytes('/api/invoices/share/', {..._ask('pdf', invoiceId, challan), 'purpose': 'download'});
     final dir = Directory('${(await getTemporaryDirectory()).path}/share_plus');
     await dir.create(recursive: true);
-    final f = File('${dir.path}/Invoice-${invoiceId.substring(0, invoiceId.length < 8 ? invoiceId.length : 8)}.pdf');
+    final f = File('${dir.path}/${challan ? 'Delivery-Challan' : 'Invoice'}-${invoiceId.substring(0, invoiceId.length < 8 ? invoiceId.length : 8)}.pdf');
     await f.writeAsBytes(bytes, flush: true);
     await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'application/pdf')]));
   } on ApiException catch (e) {
@@ -65,8 +68,9 @@ Future<void> shareInvoicePdf(BuildContext context, {required String invoiceId}) 
 }
 
 class _ShareSheet extends StatefulWidget {
-  const _ShareSheet({required this.invoiceId});
+  const _ShareSheet({required this.invoiceId, this.challan = false});
   final String invoiceId;
+  final bool challan;
 
   @override
   State<_ShareSheet> createState() => _ShareSheetState();
@@ -98,7 +102,7 @@ class _ShareSheetState extends State<_ShareSheet> {
 
   Future<void> _load() async {
     try {
-      final r = await AppScope.read(context).api.post('/api/invoices/share/', {'action': 'whatsapp', 'invoiceId': widget.invoiceId});
+      final r = await AppScope.read(context).api.post('/api/invoices/share/', _ask('whatsapp', widget.invoiceId, widget.challan));
       final info = (r['result'] as Map?) ?? const {};
       List<String> apps = const [];
       try {
@@ -136,7 +140,7 @@ class _ShareSheetState extends State<_ShareSheet> {
   }
 
   Future<File> _pdf() async {
-    final bytes = await AppScope.read(context).api.postBytes('/api/invoices/share/', {'action': 'pdf', 'invoiceId': widget.invoiceId, 'purpose': 'share'});
+    final bytes = await AppScope.read(context).api.postBytes('/api/invoices/share/', {..._ask('pdf', widget.invoiceId, widget.challan), 'purpose': 'share'});
     final dir = Directory('${(await getTemporaryDirectory()).path}/share_plus');
     await dir.create(recursive: true);
     final f = File('${dir.path}/$_fileName');
@@ -146,7 +150,7 @@ class _ShareSheetState extends State<_ShareSheet> {
 
   void _log(String channel) {
     // Written to the business's audit log (who and which invoice; no customer details).
-    AppScope.read(context).api.post('/api/invoices/share/', {'action': 'whatsapp', 'invoiceId': widget.invoiceId, 'log': 'open', 'channel': channel}).catchError((_) => <String, dynamic>{});
+    AppScope.read(context).api.post('/api/invoices/share/', {..._ask('whatsapp', widget.invoiceId, widget.challan), 'log': 'open', 'channel': channel}).catchError((_) => <String, dynamic>{});
   }
 
   Future<void> _run(String what, Future<void> Function() job) async {
@@ -212,7 +216,7 @@ class _ShareSheetState extends State<_ShareSheet> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(_no == null ? 'Send invoice' : 'Send invoice #$_no', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                      Text('Send ${widget.challan ? 'delivery challan' : 'invoice'}${_no == null ? '' : ' #$_no'}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                       const Text('The PDF opens in the customer\'s WhatsApp chat. You press Send.', style: TextStyle(fontSize: 12.5, color: muted)),
                     ]),
                   ),
