@@ -13,7 +13,7 @@ export const REPLICA_EXCLUDED = new Set([
   "offline_devices", "offline_ops", "offline_exceptions",
   "pra_accounts", "pra_pos", "pra_submissions", "pra_audit", "pra_tax_rules", "pra_rule_assignments", "pra_platform",
   "payment_merchants", "payment_attempts", "payment_audit", "payment_events", "payment_refunds", "payment_access_requests",
-  "business_link_tokens", "backups", "server_audit_log", "dist_stay_state", "catalog_ownership_log", "onboarding_requests",
+  "business_link_tokens", "backups", "server_audit_log", "invoice_warranties", "dist_stay_state", "catalog_ownership_log", "onboarding_requests",
   "dist_loc_points", "dist_loc_sessions",
   "supplier_directory", "tenant_supplier_districts",
   "catalog_prices", "catalog_price_proposals", "catalog_price_responses", "catalog_change_requests",
