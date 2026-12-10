@@ -38,14 +38,14 @@ Not yet published. For these business types the app draws pages the server descr
 |---|---|---|
 | Restaurant | 9 of 49 | 12, besides the native floor, order, kitchen, bill and invoice screens |
 | Distributor | 14 of 48 | 21, besides the native sale, purchase, booking and delivery screens |
-| Hospital | 85 of 103 | Nearly every daily and set-up page: patients and medical record, reception, Doctor Desk, OPD, episodes, IPD, emergency, admissions, surgery, lab, radiology (with set-up and technologist), blood bank, medicines, pharmacy brands and payments, quality, IPC, CSSD, records, facility, finance, purchase cell, e-procurement, stores, indents, HR, trainees, profile and linked pharmacy |
+| Hospital | 86 of 103 | Nearly every daily and set-up page: patients and medical record, reception, Doctor Desk, OPD, episodes, IPD, emergency, admissions, surgery, lab, radiology (with set-up and technologist), blood bank, medicines, pharmacy brands and payments, quality, IPC, CSSD, records, facility, finance, purchase cell, e-procurement, stores, indents, HR, trainees, profile and linked pharmacy |
 | Clinic | 8 of 49 | 9: dashboard, appointments, consultations (notes, tests, prescription, send to pharmacy, bill), patients, doctors, lab, radiology, services |
 | Diagnostic Lab | 8 of 34 | 9: dashboard, reception, visit, samples and results, pathologist, reports, bills, patients, tests and rates |
 | Radiology Centre | 5 of 42 | 6: patients, reception, reporting, reports, dashboard, studies |
 
 Hospital, clinic, lab and radiology run the website's own data functions on the server (`src/lib/repo/*`) for each request, as the signed-in login, through the same policy check and business / branch rewrite as the website; each save carries an id so sending it again changes nothing.
 
-Not in the app yet (hospital): the dashboard, user logins and e-procurement vendor logins (they set passwords, so they stay on the website); the radiology machine API key; printing of reports and prescriptions (the online report link opens in the browser); embedded maps (a list with an Open map button); manual map pin; CSV import and export; the automatic FBR NTN check; clinic and lab settings, users. Reminders, loyalty and reorder pages are held back with the unpublished web work. None of this has been tried on a phone or emulator: the server tests and a draw of every page and form at 320 px width with 1.6 text size passed.
+Not in the app yet (hospital): user logins and e-procurement vendor logins (they set passwords, so they stay on the website); the radiology machine API key; printing of reports and prescriptions (the online report link opens in the browser); embedded maps (a list with an Open map button); manual map pin; CSV import and export; the automatic FBR NTN check; clinic and lab settings, users. Reminders, loyalty and reorder pages are held back with the unpublished web work. None of this has been tried on a phone or emulator: the server tests and a draw of every page and form at 320 px width with 1.6 text size passed.
 
 ## Actions that are not menu pages
 
@@ -617,7 +617,7 @@ Not in the app yet (hospital): the dashboard, user logins and e-procurement vend
 
 | Section | Page | Path | Android | Verified |
 |---|---|---|---|---|
-| Dashboard | Dashboard | `/hospital` | Web view | |
+| Dashboard | Dashboard | `/hospital` | Native | |
 | Reception | Reception | `/hospital/reception` | Native | |
 | My Cash | My Cash | `/hospital/my-cash` | Native | |
 | Doctor Desk | Doctor Desk | `/hospital/doctor` | Native | |

@@ -769,6 +769,17 @@ test("the doctor desk lists the queue, takes vitals and notes, adds a medicine o
   assert.equal(get(`SELECT consult_status s FROM hospital_episodes WHERE id = 'ed1'`).s, "done");
 });
 
+test("the hospital dashboard shows today's counts and open episodes", async () => {
+  await send(hospital, "/hospital/patients", action(await view(hospital, "/hospital/patients"), "Register patient"), { name: "Hina Raza", gender: "Female", age_years: "30" });
+  const patient = get(`SELECT id FROM hospital_patients`).id as string;
+  const day = new Date().toISOString().slice(0, 10);
+  run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('dash1', 't1', 'OPD-H1', 'opd', ?, ?, 'open', ?, ?)`, patient, day, T, T);
+  const d = await view(hospital, "/hospital");
+  assert.equal(figure(d, "Total patients"), "1");
+  assert.equal(figure(d, "Tokens issued") !== undefined, true);
+  assert.match(JSON.stringify(d.sections), /Hina Raza/);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
