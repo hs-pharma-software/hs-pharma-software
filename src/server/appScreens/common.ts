@@ -8,6 +8,7 @@ import { bankLedgerRepo, banksRepo, getBankSummaries } from "../../lib/repo/bank
 import { localDate } from "../../lib/localDate.ts";
 import { BUSINESS_TYPES } from "../../config/businessTypes.ts";
 import { join, ONCE_AUDIT, websiteModule, type S } from "./website-module";
+import { moreCommonPages } from "./common-more";
 import { dmy, more, num, pick, rs, shown, str, strOrNull, type Page, type Row, type Screen } from "./types";
 
 const matches = (q: string | undefined, ...texts: (string | null | undefined)[]) => {
@@ -208,6 +209,13 @@ export const commonPages: Record<string, Page<S>> = {
   "/staff/attendance": attendance,
   "/banks/statement": statement,
   "/banks/summary": summary,
+  ...moreCommonPages,
 };
 
-export const commonModules = BUSINESS_TYPES.map((t) => websiteModule(t.id, commonPages));
+/** Business types whose menu has Products > Assign To Supplier and Flat Discounts. */
+const PRODUCT_TOOLS = new Set(["retail_pharmacy", "medical_store", "hospital_pharmacy", "general_store", "contractor", "hospital", "mobile_shop", "cloth_store"]);
+
+export const commonModules = BUSINESS_TYPES.map((t) => websiteModule(
+  t.id,
+  Object.fromEntries(Object.entries(commonPages).filter(([path]) => PRODUCT_TOOLS.has(t.id) || !path.startsWith("/products/"))),
+));

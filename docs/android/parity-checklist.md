@@ -38,7 +38,7 @@ Not yet published. For these business types the app draws pages the server descr
 |---|---|---|
 | Restaurant | 9 of 49 | 12, besides the native floor, order, kitchen, bill and invoice screens |
 | Distributor | 14 of 48 | 21, besides the native sale, purchase, booking and delivery screens |
-| Hospital | 90 of 103 | Nearly every daily and set-up page: patients and medical record, reception, Doctor Desk, OPD, episodes, IPD, emergency, admissions, surgery, lab, radiology (with set-up and technologist), blood bank, medicines, pharmacy brands and payments, quality, IPC, CSSD, records, facility, finance, purchase cell, e-procurement, stores, indents, HR, trainees, profile and linked pharmacy |
+| Hospital | 96 of 103 | Nearly every daily and set-up page: patients and medical record, reception, Doctor Desk, OPD, episodes, IPD, emergency, admissions, surgery, lab, radiology (with set-up and technologist), blood bank, medicines, pharmacy brands and payments, quality, IPC, CSSD, records, facility, finance, purchase cell, e-procurement, stores, indents, HR, trainees, profile and linked pharmacy |
 | Clinic | 8 of 49 | 9: dashboard, appointments, consultations (notes, tests, prescription, send to pharmacy, bill), patients, doctors, lab, radiology, services |
 | Diagnostic Lab | 8 of 34 | 9: dashboard, reception, visit, samples and results, pathologist, reports, bills, patients, tests and rates |
 | Radiology Centre | 5 of 42 | 6: patients, reception, reporting, reports, dashboard, studies |
@@ -97,8 +97,8 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Products | UOM Details | `/products/uom` | Native | |
 | Products | Categories Details | `/products/categories` | Native | |
 | Products | Companies | `/products/companies` | Native | |
-| Products | Assign To Supplier | `/products/assign-supplier` | Web view | |
-| Products | Flat Discounts | `/products/flat-discounts` | Web view | |
+| Products | Assign To Supplier | `/products/assign-supplier` | Native | |
+| Products | Flat Discounts | `/products/flat-discounts` | Native | |
 | Stock | Stock | `/stock` | Native | |
 | Customers | Customer Detail | `/customers` | Native | |
 | Customers | Accounts Receivable | `/customers/receivable` | Native | |
@@ -119,7 +119,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
 | Other Revenue | Revenue Details | `/other-revenue` | Native | |
 | Other Revenue | Revenue Category Details | `/other-revenue/categories` | Native | |
 | Tasks | Tasks | `/tasks` | Native | |
@@ -140,11 +140,11 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Reports | Insurance | `/reports/insurance` | Native | |
 | Reports | Trial Balance Report | `/reports/trial-balance` | Native | |
 | Reports | Balance Sheet | `/reports/balance-sheet` | Native | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
@@ -175,8 +175,8 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Products | UOM Details | `/products/uom` | Native | |
 | Products | Categories Details | `/products/categories` | Native | |
 | Products | Companies | `/products/companies` | Native | |
-| Products | Assign To Supplier | `/products/assign-supplier` | Web view | |
-| Products | Flat Discounts | `/products/flat-discounts` | Web view | |
+| Products | Assign To Supplier | `/products/assign-supplier` | Native | |
+| Products | Flat Discounts | `/products/flat-discounts` | Native | |
 | Stock | Stock | `/stock` | Native | |
 | Customers | Customer Detail | `/customers` | Native | |
 | Customers | Accounts Receivable | `/customers/receivable` | Native | |
@@ -197,7 +197,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
 | Other Revenue | Revenue Details | `/other-revenue` | Native | |
 | Other Revenue | Revenue Category Details | `/other-revenue/categories` | Native | |
 | Tasks | Tasks | `/tasks` | Native | |
@@ -218,11 +218,11 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Reports | Insurance | `/reports/insurance` | Native | |
 | Reports | Trial Balance Report | `/reports/trial-balance` | Native | |
 | Reports | Balance Sheet | `/reports/balance-sheet` | Native | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
@@ -253,8 +253,8 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Products | UOM Details | `/products/uom` | Native | |
 | Products | Categories Details | `/products/categories` | Native | |
 | Products | Companies | `/products/companies` | Native | |
-| Products | Assign To Supplier | `/products/assign-supplier` | Web view | |
-| Products | Flat Discounts | `/products/flat-discounts` | Web view | |
+| Products | Assign To Supplier | `/products/assign-supplier` | Native | |
+| Products | Flat Discounts | `/products/flat-discounts` | Native | |
 | Stock | Stock | `/stock` | Native | |
 | Customers | Customer Detail | `/customers` | Native | |
 | Customers | Accounts Receivable | `/customers/receivable` | Native | |
@@ -275,7 +275,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
 | Other Revenue | Revenue Details | `/other-revenue` | Native | |
 | Other Revenue | Revenue Category Details | `/other-revenue/categories` | Native | |
 | Tasks | Tasks | `/tasks` | Native | |
@@ -296,11 +296,11 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Reports | Insurance | `/reports/insurance` | Native | |
 | Reports | Trial Balance Report | `/reports/trial-balance` | Native | |
 | Reports | Balance Sheet | `/reports/balance-sheet` | Native | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | Rx Inbox | Rx Inbox | `/clinic/rx-inbox` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
@@ -331,8 +331,8 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Products | UOM Details | `/products/uom` | Native | |
 | Products | Categories Details | `/products/categories` | Native | |
 | Products | Companies | `/products/companies` | Native | |
-| Products | Assign To Supplier | `/products/assign-supplier` | Web view | |
-| Products | Flat Discounts | `/products/flat-discounts` | Web view | |
+| Products | Assign To Supplier | `/products/assign-supplier` | Native | |
+| Products | Flat Discounts | `/products/flat-discounts` | Native | |
 | Stock | Stock | `/stock` | Native | |
 | Customers | Customer Detail | `/customers` | Native | |
 | Customers | Accounts Receivable | `/customers/receivable` | Native | |
@@ -351,7 +351,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
 | Other Revenue | Revenue Details | `/other-revenue` | Native | |
 | Other Revenue | Revenue Category Details | `/other-revenue/categories` | Native | |
 | Tasks | Tasks | `/tasks` | Native | |
@@ -371,11 +371,11 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Reports | Dead Stock | `/reports/dead-stock` | Native | |
 | Reports | Trial Balance Report | `/reports/trial-balance` | Native | |
 | Reports | Balance Sheet | `/reports/balance-sheet` | Native | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
@@ -406,8 +406,8 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Products | UOM Details | `/products/uom` | Native | |
 | Products | Categories Details | `/products/categories` | Native | |
 | Products | Companies | `/products/companies` | Native | |
-| Products | Assign To Supplier | `/products/assign-supplier` | Web view | |
-| Products | Flat Discounts | `/products/flat-discounts` | Web view | |
+| Products | Assign To Supplier | `/products/assign-supplier` | Native | |
+| Products | Flat Discounts | `/products/flat-discounts` | Native | |
 | Stock | Stock | `/stock` | Native | |
 | PRA e-Invoicing | PRA e-Invoicing | `/pra` | Web view | |
 | Customers | Customer Detail | `/customers` | Native | |
@@ -426,7 +426,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
 | Other Revenue | Revenue Details | `/other-revenue` | Native | |
 | Other Revenue | Revenue Category Details | `/other-revenue/categories` | Native | |
 | Tasks | Tasks | `/tasks` | Native | |
@@ -446,11 +446,11 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Reports | Dead Stock | `/reports/dead-stock` | Native | |
 | Reports | Trial Balance Report | `/reports/trial-balance` | Native | |
 | Reports | Balance Sheet | `/reports/balance-sheet` | Native | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
@@ -480,15 +480,15 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
 | Other Revenue | Revenue Details | `/other-revenue` | Native | |
 | Other Revenue | Revenue Category Details | `/other-revenue/categories` | Native | |
 | Tasks | Tasks | `/tasks` | Native | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | Restaurant POS | Tables & Orders | `/restaurant` | Web view | |
 | Restaurant POS | Invoices & Refunds | `/restaurant/orders` | Web view | |
@@ -527,15 +527,15 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
 | Other Revenue | Revenue Details | `/other-revenue` | Native | |
 | Other Revenue | Revenue Category Details | `/other-revenue/categories` | Native | |
 | Tasks | Tasks | `/tasks` | Native | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | Products | Product List | `/electric/products` | Web view | |
 | Products | Product Categories | `/electric/categories` | Web view | |
@@ -589,7 +589,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
 | Other Revenue | Revenue Details | `/other-revenue` | Native | |
 | Other Revenue | Revenue Category Details | `/other-revenue/categories` | Native | |
 | Staff | Staff Details | `/staff` | Native | |
@@ -599,11 +599,11 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Distributor Settings | Type, Tax & Rules | `/dist/settings` | Web view | |
 | Distributor Settings | User Permissions | `/dist/permissions` | Web view | |
 | Distributor Settings | Audit Log | `/dist/audit` | Web view | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
@@ -680,8 +680,8 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Purchase Cell | Products > UOM Details | `/products/uom` | Native | |
 | Purchase Cell | Products > Categories Details | `/products/categories` | Native | |
 | Purchase Cell | Products > Companies | `/products/companies` | Native | |
-| Purchase Cell | Products > Assign To Supplier | `/products/assign-supplier` | Web view | |
-| Purchase Cell | Products > Flat Discounts | `/products/flat-discounts` | Web view | |
+| Purchase Cell | Products > Assign To Supplier | `/products/assign-supplier` | Native | |
+| Purchase Cell | Products > Flat Discounts | `/products/flat-discounts` | Native | |
 | Purchase Cell | Supplier & Vendors > Supplier Details | `/suppliers` | Native | |
 | Purchase Cell | Supplier & Vendors > Accounts Payable | `/suppliers/payable` | Native | |
 | Purchase Cell | Supplier & Vendors > Outstanding | `/suppliers/outstanding` | Native | |
@@ -693,15 +693,15 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Purchase Cell | Banks > Bank Summary | `/banks/summary` | Native | |
 | Purchase Cell | Expenses > Expenses Details | `/expenses` | Native | |
 | Purchase Cell | Expenses > Expense Category Details | `/expenses/categories` | Native | |
-| Purchase Cell | Expenses > Salary Details | `/expenses/salary` | Web view | |
+| Purchase Cell | Expenses > Salary Details | `/expenses/salary` | Native | |
 | Purchase Cell | Other Revenue > Revenue Details | `/other-revenue` | Native | |
 | Purchase Cell | Other Revenue > Revenue Category Details | `/other-revenue/categories` | Native | |
 | Purchase Cell | Tasks | `/tasks` | Native | |
-| Purchase Cell | Utilities > Delete History | `/utilities/delete-history` | Web view | |
+| Purchase Cell | Utilities > Delete History | `/utilities/delete-history` | Native | |
 | Purchase Cell | Utilities > System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Purchase Cell | Utilities > Generate Barcode | `/utilities/barcode` | Web view | |
-| Purchase Cell | Utilities > Financial Closing | `/utilities/financial-closing` | Web view | |
-| Purchase Cell | Utilities > View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Purchase Cell | Utilities > Financial Closing | `/utilities/financial-closing` | Native | |
+| Purchase Cell | Utilities > View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Purchase Cell | Utilities > Audit Detail | `/utilities/audit` | Web view | |
 | Store | Stationery & Printing Store | `/hospital/store/stationery` | Native | |
 | Store | General Store | `/hospital/store/general` | Native | |
@@ -748,7 +748,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
 | Reports | Business Wise Profit/Loss | `/reports/business-profit-loss` | Native | |
 | Reports | Product Wise Profit/Loss | `/reports/product-profit-loss` | Native | |
 | Reports | Company Wise Profit/Loss | `/reports/company-profit-loss` | Native | |
@@ -764,11 +764,11 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Reports | Dead Stock | `/reports/dead-stock` | Native | |
 | Reports | Trial Balance Report | `/reports/trial-balance` | Native | |
 | Reports | Balance Sheet | `/reports/balance-sheet` | Native | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | Settings | Clinic Profile | `/clinic/settings/profile` | Native | |
 | Settings | Users | `/clinic/settings/users` | Web view | |
@@ -793,8 +793,8 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Products | UOM Details | `/products/uom` | Native | |
 | Products | Categories Details | `/products/categories` | Native | |
 | Products | Companies | `/products/companies` | Native | |
-| Products | Assign To Supplier | `/products/assign-supplier` | Web view | |
-| Products | Flat Discounts | `/products/flat-discounts` | Web view | |
+| Products | Assign To Supplier | `/products/assign-supplier` | Native | |
+| Products | Flat Discounts | `/products/flat-discounts` | Native | |
 | Stock | Stock | `/stock` | Native | |
 | Customers | Customer Detail | `/customers` | Native | |
 | Customers | Accounts Receivable | `/customers/receivable` | Native | |
@@ -813,7 +813,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
 | Other Revenue | Revenue Details | `/other-revenue` | Native | |
 | Other Revenue | Revenue Category Details | `/other-revenue/categories` | Native | |
 | Tasks | Tasks | `/tasks` | Native | |
@@ -833,11 +833,11 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Reports | Dead Stock | `/reports/dead-stock` | Native | |
 | Reports | Trial Balance Report | `/reports/trial-balance` | Native | |
 | Reports | Balance Sheet | `/reports/balance-sheet` | Native | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | IMEI Register | IMEI Register | `/mobile/imei` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
@@ -869,8 +869,8 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Products | Categories Details | `/products/categories` | Native | |
 | Products | Product Types | `/products/types` | Web view | |
 | Products | Companies | `/products/companies` | Native | |
-| Products | Assign To Supplier | `/products/assign-supplier` | Web view | |
-| Products | Flat Discounts | `/products/flat-discounts` | Web view | |
+| Products | Assign To Supplier | `/products/assign-supplier` | Native | |
+| Products | Flat Discounts | `/products/flat-discounts` | Native | |
 | Stock | Stock | `/stock` | Native | |
 | Customers | Customer Detail | `/customers` | Native | |
 | Customers | Accounts Receivable | `/customers/receivable` | Native | |
@@ -889,7 +889,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
 | Other Revenue | Revenue Details | `/other-revenue` | Native | |
 | Other Revenue | Revenue Category Details | `/other-revenue/categories` | Native | |
 | Tasks | Tasks | `/tasks` | Native | |
@@ -909,11 +909,11 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Reports | Dead Stock | `/reports/dead-stock` | Native | |
 | Reports | Trial Balance Report | `/reports/trial-balance` | Native | |
 | Reports | Balance Sheet | `/reports/balance-sheet` | Native | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | Measurements | Measurements | `/cloth/measurements` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
@@ -947,12 +947,12 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
@@ -991,14 +991,14 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
 | Other Revenue | Revenue Details | `/other-revenue` | Native | |
 | Other Revenue | Revenue Category Details | `/other-revenue/categories` | Native | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
@@ -1029,14 +1029,14 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Banks | Bank Summary | `/banks/summary` | Native | |
 | Expenses | Expenses Details | `/expenses` | Native | |
 | Expenses | Expense Category Details | `/expenses/categories` | Native | |
-| Expenses | Salary Details | `/expenses/salary` | Web view | |
+| Expenses | Salary Details | `/expenses/salary` | Native | |
 | Other Revenue | Revenue Details | `/other-revenue` | Native | |
 | Other Revenue | Revenue Category Details | `/other-revenue/categories` | Native | |
-| Utilities | Delete History | `/utilities/delete-history` | Web view | |
+| Utilities | Delete History | `/utilities/delete-history` | Native | |
 | Utilities | System Shortcuts | `/utilities/shortcuts` | Web view | |
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
-| Utilities | Financial Closing | `/utilities/financial-closing` | Web view | |
-| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Web view | |
+| Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
+| Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
 | Utilities | Audit Detail | `/utilities/audit` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |

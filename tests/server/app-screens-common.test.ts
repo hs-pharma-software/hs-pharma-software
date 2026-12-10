@@ -50,10 +50,12 @@ function send(caller: Caller, page: string, a: Action, typed: Values = {}, clien
   return screens.act(env(caller), { page, op: a.op, values: { ...values, ...typed }, args: a.args ?? {}, clientId });
 }
 
-test("every business type is offered the four shared pages", () => {
+test("every business type is offered the shared pages, and product tools only where the menu has them", () => {
   for (const type of ["retail_pharmacy", "distributor", "restaurant", "hospital", "lab", "banquet_hall"]) {
     for (const page of ["/staff/ledger", "/staff/attendance", "/banks/statement", "/banks/summary"]) assert.ok(screens.pathsFor(type).includes(page), `${type} ${page}`);
   }
+  assert.ok(screens.pathsFor("retail_pharmacy").includes("/products/flat-discounts"));
+  assert.ok(!screens.pathsFor("distributor").includes("/products/flat-discounts"));
 });
 
 test("an employee adjustment is saved once and lowers the balance", async () => {
@@ -98,4 +100,42 @@ test("another business never reaches these employees or banks", async () => {
   await assert.rejects(view(other, "/staff/ledger", { id: "s1" }), /not found/);
   await assert.rejects(view(other, "/banks/statement", { bank: "b1" }), /not found/);
   assert.equal(count("bank_ledger_entries"), 0);
+});
+
+test("a salary is saved once with the employee's basic pay, and deleted closings are written to the history", async () => {
+  run(`UPDATE staff SET basic_pay = 30000 WHERE id = 's1'`);
+  const add = action(await view(shop, "/expenses/salary"), "Add salary");
+  const id = randomUUID();
+  await send(shop, "/expenses/salary", add, { staff: "s1", incentive: "2000", paid: "20000" }, id);
+  await send(shop, "/expenses/salary", add, { staff: "s1", incentive: "2000", paid: "20000" }, id);
+  assert.equal(count("salaries"), 1);
+  assert.equal(rows(await view(shop, "/expenses/salary"))[0].amount, "Rs 12,000");
+
+  const close = action(await view(shop, "/utilities/financial-closing"), "Close financial year");
+  await assert.rejects(send(shop, "/utilities/financial-closing", close, { word: "yes" }), /Type CLOSE/);
+  await send(shop, "/utilities/financial-closing", close, { word: "close" });
+  const history = await view(shop, "/utilities/financial-closing/history");
+  await send(shop, "/utilities/financial-closing/history", action(history, "Delete"), { reason: "Made by mistake" });
+  assert.equal(rows(await view(shop, "/utilities/financial-closing/history")).length, 0);
+  assert.match(JSON.stringify(await view(shop, "/utilities/delete-history")), /Made by mistake/);
+});
+
+test("a flat discount is set and removed, and a product is assigned to a supplier and taken off", async () => {
+  run(`INSERT INTO products (id, tenant_id, name, created_at, updated_at) VALUES ('p1', 't1', 'Panadol', ?, ?)`, T, T);
+  run(`INSERT INTO suppliers (id, tenant_id, name, created_at, updated_at) VALUES ('sp1', 't1', 'Ali Traders', ?, ?)`, T, T);
+  const list = await view(shop, "/products/flat-discounts");
+  const set = action(list, "Set discount");
+  await send(shop, "/products/flat-discounts", set, { pct: "7.5" });
+  assert.equal(rows(await view(shop, "/products/flat-discounts"))[0].amount, "7.5%");
+  await assert.rejects(send(shop, "/products/flat-discounts", set, { pct: "150" }), /between 0 and 100/);
+  await send(shop, "/products/flat-discounts", set, { pct: "0" });
+  assert.equal(rows(await view(shop, "/products/flat-discounts"))[0].amount, undefined);
+
+  const found = await view(shop, "/products/assign-supplier", { supplier: "sp1", add: "1", q: "Pana" });
+  await send(shop, "/products/assign-supplier", action(found, "Assign"));
+  const assigned = await view(shop, "/products/assign-supplier", { supplier: "sp1" });
+  assert.equal(figure(assigned, "Assigned products"), "1");
+  await send(shop, "/products/assign-supplier", action(assigned, "Remove"));
+  assert.equal(figure(await view(shop, "/products/assign-supplier", { supplier: "sp1" }), "Assigned products"), "0");
+  await assert.rejects(view(other, "/products/assign-supplier", { supplier: "sp1" }), /./);
 });
