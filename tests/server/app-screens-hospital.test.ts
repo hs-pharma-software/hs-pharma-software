@@ -745,6 +745,30 @@ test("the hospital profile is saved and the linked pharmacy page offers a token"
   assert.ok(action(ph, "Link pharmacy"));
 });
 
+test("the doctor desk lists the queue, takes vitals and notes, adds a medicine once, and finishes the visit", async () => {
+  await send(hospital, "/hospital/patients", action(await view(hospital, "/hospital/patients"), "Register patient"), { name: "Bilal Khan", gender: "Male", age_years: "40" });
+  const patient = get(`SELECT id FROM hospital_patients`).id as string;
+  const day = new Date().toISOString().slice(0, 10);
+  run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, consult_status, token_no, created_at, updated_at) VALUES ('ed1', 't1', 'OPD-D1', 'opd', ?, ?, 'open', 'waiting', 3, ?, ?)`, patient, day, T, T);
+  const q = await view(hospital, "/hospital/doctor");
+  assert.match(JSON.stringify(q.sections), /Bilal Khan/);
+  const v = await view(hospital, "/hospital/doctor", { id: "ed1" });
+  await send(hospital, "/hospital/doctor", action(v, "Start"), {});
+  await send(hospital, "/hospital/doctor", action(v, "Vital signs"), { pulse: "80", bp_systolic: "130", bp_diastolic: "85" });
+  await send(hospital, "/hospital/doctor", action(v, "Consultation notes"), { diagnosis: "Flu", complaint: "Fever" });
+  const med = { name: "Panadol", dose: "1", frequency: "BD (twice a day)", duration: "3", qty: "6" };
+  const id = "6f1c2a3e-9d4b-4c7a-8e21-0a1b2c3d4e5f";
+  await send(hospital, "/hospital/doctor", action(v, "Add medicine"), med, id);
+  await send(hospital, "/hospital/doctor", action(v, "Add medicine"), med, id);
+  assert.equal(count("hospital_rx_items"), 1);
+  await assert.rejects(send(hospital, "/hospital/doctor", action(v, "Add medicine"), { ...med, frequency: "" }, "7f1c2a3e-9d4b-4c7a-8e21-0a1b2c3d4e60"), /how often/);
+  const after = await view(hospital, "/hospital/doctor", { id: "ed1" });
+  assert.match(JSON.stringify(after.sections), /Flu/);
+  assert.match(JSON.stringify(after.sections), /BP 130\/85/);
+  await send(hospital, "/hospital/doctor", action(after, "Finish visit"), {});
+  assert.equal(get(`SELECT consult_status s FROM hospital_episodes WHERE id = 'ed1'`).s, "done");
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
