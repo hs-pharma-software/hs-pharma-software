@@ -3,7 +3,7 @@
 import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import { invoiceLabel } from "@/lib/invoiceLabel";
-import { Eye, Pencil, Trash2, Printer, Send, CheckCircle2, XCircle, BadgeCheck, Copy, FileDown, MessageCircle } from "lucide-react";
+import { Eye, Pencil, Trash2, Printer, Send, CheckCircle2, XCircle, BadgeCheck, Copy, FileDown, MessageCircle, Truck } from "lucide-react";
 import { businessType } from "@/config/businessTypes";
 import { useAuthStore } from "@/store/authStore";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -60,6 +60,7 @@ export default function InvoicesPage() {
   const [viewing, setViewing] = useState<{ invoice: Invoice; customerName: string; salesmanName: string | null } | null>(
     null
   );
+  const [challanView, setChallanView] = useState<typeof viewing>(null);
   const [printing, setPrinting] = useState<typeof viewing>(null);
   const [surgeryInvoice, setSurgeryInvoice] = useState<{ id: string; print: boolean } | null>(null);
   const [clinicInvoice, setClinicInvoice] = useState<{ id: string; print: boolean } | null>(null);
@@ -195,11 +196,26 @@ export default function InvoicesPage() {
     return x.toLocaleDateString("en-PK", { day: "numeric", month: "short", ...(x.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
   };
 
+  function canOpenChallan(row: InvoiceListRow) {
+    return isContractor && !isServiceBill(row);
+  }
+
+  async function openChallan(row: InvoiceListRow) {
+    setShareError(null);
+    try {
+      const invoice = await invoicesRepo.get(row.id);
+      if (!invoice) throw new Error("Invoice not found.");
+      setChallanView({ invoice, customerName: row.customer_name, salesmanName: row.salesman_name });
+    } catch (e) {
+      setShareError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   const columns: Column<InvoiceListRow>[] = [
     { header: "Bill #", render: (r) => r.invoice_no ?? r.offline_ref ?? "—" },
     { header: "Date", render: (r) => r.date },
-    { header: "Salesman", render: (r) => r.salesman_name ?? "—" },
-    { header: "Customer", render: (r) => isServiceBill(r) ? <span>{r.customer_name} <span className="ml-1 rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-medium text-violet-700">{isSurgery(r) ? "Surgery" : "Clinic visit"}</span></span> : r.customer_name },
+    ...(!isContractor ? [{ header: "Salesman", render: (r: InvoiceListRow) => r.salesman_name ?? "—" }] : []),
+    { header: "Customer", className: isContractor ? "!whitespace-normal [overflow-wrap:anywhere]" : undefined, render: (r) => isServiceBill(r) ? <span>{r.customer_name} <span className="ml-1 rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-medium text-violet-700">{isSurgery(r) ? "Surgery" : "Clinic visit"}</span></span> : r.customer_name },
     { header: "Total Bill", render: (r) => r.total.toFixed(2) },
     { header: "Paid", render: (r) => r.paid.toFixed(2) },
     { header: "Balance", render: (r) => r.balance.toFixed(2) },
@@ -218,8 +234,16 @@ export default function InvoicesPage() {
     }] : []),
     {
       header: "Actions",
+      className: isContractor ? "w-24 !whitespace-normal" : undefined,
       render: (r) => (
-        <div className="flex items-center gap-2.5 text-neutral-500">
+        <div className={`flex items-center text-neutral-500 ${isContractor ? "flex-wrap gap-x-2 gap-y-1.5" : "gap-2.5"}`}>
+          {canOpenChallan(r) && (
+            <button type="button" title="Delivery Challan" aria-label="Delivery Challan"
+              className="hover:text-amber-700"
+              onClick={(e) => { e.stopPropagation(); void openChallan(r); }}>
+              <Truck size={16} />
+            </button>
+          )}
           <button
             type="button"
             title="View"
@@ -334,6 +358,8 @@ export default function InvoicesPage() {
         </p>
       ) : (
         <DataTable
+          fit={isContractor}
+          compactBelow={isContractor ? "lg" : "sm"}
           columns={columns}
           rows={rows}
           onRowClick={(r) => void openView(r)}
@@ -350,6 +376,7 @@ export default function InvoicesPage() {
             ),
             value: `Rs ${r.total.toFixed(2)}`,
             actions: [
+              ...(canOpenChallan(r) ? [{ label: "Delivery Challan", onClick: () => void openChallan(r) }] : []),
               { label: "View", onClick: () => void openView(r) },
               ...(canEdit && !isServiceBill(r) ? [{ label: "Edit", onClick: () => void openEdit(r) }] : []),
               ...(isContractor && !isServiceBill(r) ? [{ label: "Clone", onClick: () => void openClone(r) }] : []),
@@ -365,6 +392,7 @@ export default function InvoicesPage() {
 
       {tauriReady && isHospital && <HospitalReceipts />}
 
+      {challanView && <InvoiceViewModal key={challanView.invoice.id} row={challanView} deliveryChallan onClose={() => setChallanView(null)} />}
       {printing && <InvoiceViewModal key={printing.invoice.id} row={printing} autoPrint onClose={() => setPrinting(null)} />}
       {shareError && <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{shareError}</p>}
       {waFor && <WhatsAppShareDialog invoiceId={waFor} onClose={() => setWaFor(null)} />}

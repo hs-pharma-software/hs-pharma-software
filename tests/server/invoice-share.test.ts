@@ -108,3 +108,21 @@ test("WhatsApp: short message without products; phone check for Pakistan and oth
   assert.match(ok("12345"), /does not look/);
   assert.match(ok("+92 42 1234567"), /03xx/, "a Pakistani landline is not a WhatsApp mobile");
 });
+
+test("Contractor WhatsApp shares the issued challan using its own saved date", async () => {
+  allowA(["+invoice.whatsapp"]);
+  const contractor = { ...owner(), businessType: "contractor" };
+  await assert.rejects(authorizeInvoice(sql, contractor, "ia", "whatsapp", null, true), /Issued delivery challan not found/);
+  run(`UPDATE invoices SET delivery_challan_date = '2026-10-22' WHERE id = 'ia'`);
+  await assert.rejects(authorizeInvoice(sql, owner(), "ia", "whatsapp", null, true), /contractor businesses/);
+  const inv = await authorizeInvoice(sql, contractor, "ia", "whatsapp", null, true);
+  assert.equal(inv.date, "2026-11-07");
+  assert.equal(inv.deliveryChallanDate, "2026-10-22");
+  assert.equal(pdfFileName(inv), "Delivery-Challan-101.pdf");
+  const message = shareMessage(inv);
+  assert.match(message, /delivery challan #101 dated 2026-10-22/);
+  assert.doesNotMatch(message, /PKR|950/);
+  const pdf = await PDFDocument.load(await buildInvoicePdf(sql, inv, NO_ORIGIN));
+  assert.equal(pdf.getTitle(), "Delivery Challan 101");
+  assert.equal(pdf.getPageCount(), 1);
+});

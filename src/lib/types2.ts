@@ -194,6 +194,7 @@ export interface PurchaseItem extends TenantRow {
 }
 
 export interface Invoice extends TenantRow {
+  delivery_challan_date?: string | null;
   invoice_no: number | null;
   /** A sale made offline on the desktop app: its reference (the number comes when it is sent). */
   offline_ref?: string | null;

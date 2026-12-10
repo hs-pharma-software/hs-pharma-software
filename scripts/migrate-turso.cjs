@@ -414,6 +414,7 @@ const MIGRATIONS = [
   { version: 118, label: 'Pre-installed suppliers: suppliers.directory_id, town, licence_no', statements: rustSchemaStatements(118) },
   { version: 119, label: 'Supplier directory (Super Admin): licensed distributors by district, districts of a business, trigger that collects new suppliers', statements: rustSchemaStatementsWithTriggers(119) },
   { version: 120, label: 'Distributor: state of the on-duty stationary alert', statements: rustSchemaStatements(120) },
+  { version: 121, label: 'Invoice delivery challan date', statements: rustSchemaStatements(121) },
 
   { version: 22, label: 'products.fbr_qty_factor + reclassify 4 non-medicines', statements: [
     `ALTER TABLE products ADD COLUMN fbr_qty_factor REAL DEFAULT 1`,

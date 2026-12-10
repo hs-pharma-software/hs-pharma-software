@@ -6294,3 +6294,7 @@
     CREATE INDEX IF NOT EXISTS idx_catalog_change_requests_product ON catalog_change_requests (product_id)
     
 ;
+-- schema_sql_v121
+
+    ALTER TABLE invoices ADD COLUMN delivery_challan_date TEXT;
+;

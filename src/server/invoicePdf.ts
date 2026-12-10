@@ -13,6 +13,7 @@
 import { randomUUID } from "node:crypto";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import qrcode from "qrcode-generator";
+import { businessType } from "@/config/businessTypes";
 import { isPraInvoice } from "@/lib/pra/services";
 import { praVerifyUrl } from "@/lib/restaurant/praModel";
 import type { Sql } from "./subSupers";
@@ -30,20 +31,23 @@ const DENIED: Record<ShareAction, string> = {
 
 export interface InvoiceForShare {
   id: string; tenantId: string; branchId: string | null; no: number | null; date: string; isReturn: boolean;
+  deliveryChallanDate?: string;
   payable: number; customerName: string; customerPhone: string | null; businessName: string;
 }
 
 /** Permission, ownership and branch checks; the invoice's basic details. */
-export async function authorizeInvoice(sql: Sql, caller: Caller, invoiceId: string, action: ShareAction, branchHeader: string | null): Promise<InvoiceForShare> {
+export async function authorizeInvoice(sql: Sql, caller: Caller, invoiceId: string, action: ShareAction, branchHeader: string | null, deliveryChallan = false): Promise<InvoiceForShare> {
   if (caller.role === "super_admin" || !caller.tenantId) throw new HttpError(403, "Open the invoice from the business's login.");
   if (!callerCan(caller, ACTION[action])) throw new HttpError(403, DENIED[action]);
   if (caller.role === "staff" && Array.isArray(caller.permissions) && !caller.permissions.includes("invoices")) {
     throw new HttpError(403, "Your login does not have the Invoices section.");
   }
   if (!invoiceId) throw new HttpError(400, "Which invoice?");
+  if (deliveryChallan && businessType(caller.businessType).id !== "contractor") throw new HttpError(403, "Delivery challans are available to contractor businesses.");
   const r = (await sql.execute(
-    `SELECT i.id, i.tenant_id, i.branch_id, i.invoice_no, i.date, i.is_return, i.payable, i.customer_phone,
+    `SELECT i.id, i.tenant_id, i.branch_id, i.invoice_no, i.date, i.is_return, i.payable, ${deliveryChallan ? "COALESCE(NULLIF(i.customer_phone, ''), c.phone)" : "i.customer_phone"} AS customer_phone,
             COALESCE(NULLIF(i.customer_name, ''), c.name, 'Walk-in') AS customer_name, t.name AS tenant_name
+            ${deliveryChallan ? ", i.delivery_challan_date, i.is_memorized, i.invoice_type" : ""}
      FROM invoices i JOIN tenants t ON t.id = i.tenant_id LEFT JOIN customers c ON c.id = i.customer_id
      WHERE i.id = ? AND i.tenant_id = ? AND i.deleted_at IS NULL AND COALESCE(i.is_quotation, 0) = 0`,
     [invoiceId, caller.tenantId],
@@ -55,11 +59,16 @@ export async function authorizeInvoice(sql: Sql, caller: Caller, invoiceId: stri
     const b = r.branch_id == null ? scope.mainId : String(r.branch_id);
     if (!scope.accessible.includes(b)) throw new HttpError(404, "Invoice not found.");
   }
+  if (deliveryChallan && (!r.delivery_challan_date || Number(r.is_return) || Number(r.is_memorized)
+    || ["hospital_surgery", "clinic_visit"].includes(String(r.invoice_type)))) {
+    throw new HttpError(404, "Issued delivery challan not found.");
+  }
   const printName = await setting(sql, caller.tenantId, "company_print_name");
   const showName = (await setting(sql, caller.tenantId, "company_show_name")) !== "false";
   return {
     id: String(r.id), tenantId: String(r.tenant_id), branchId: r.branch_id == null ? null : String(r.branch_id),
     no: r.invoice_no == null ? null : Number(r.invoice_no), date: String(r.date), isReturn: Number(r.is_return) === 1,
+    ...(deliveryChallan ? { deliveryChallanDate: String(r.delivery_challan_date) } : {}),
     payable: Number(r.payable) || 0, customerName: String(r.customer_name), customerPhone: (r.customer_phone as string | null) || null,
     businessName: (showName && printName?.trim()) || String(r.tenant_name),
   };
@@ -80,12 +89,13 @@ export async function auditShare(sql: Sql, caller: Caller, inv: InvoiceForShare,
 
 /** The short default WhatsApp text: no products, medicines or other details. */
 export function shareMessage(inv: InvoiceForShare): string {
+  if (inv.deliveryChallanDate) return `Dear customer, your delivery challan #${inv.no ?? ""} dated ${inv.deliveryChallanDate} from ${inv.businessName} is ready.`;
   const total = inv.payable.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `Dear customer, your ${inv.isReturn ? "return invoice" : "invoice"} #${inv.no ?? ""} from ${inv.businessName} is ready. Total: PKR ${total}. Thank you.`;
 }
 
 /** "Invoice-123.pdf" (only safe characters). */
-export const pdfFileName = (inv: Pick<InvoiceForShare, "no" | "id">) => `Invoice-${String(inv.no ?? inv.id.slice(0, 8)).replace(/[^\w-]/g, "")}.pdf`;
+export const pdfFileName = (inv: Pick<InvoiceForShare, "no" | "id" | "deliveryChallanDate">) => `${inv.deliveryChallanDate ? "Delivery-Challan" : "Invoice"}-${String(inv.no ?? inv.id.slice(0, 8)).replace(/[^\w-]/g, "")}.pdf`;
 
 // ── The PDF ───────────────────────────────────────────────────────────────
 
@@ -138,6 +148,8 @@ async function embedUrl(doc: PDFDocument, url: string): Promise<PDFImage | null>
 /** The invoice as a real A4 PDF. `origin` serves the MAVIN.pk footer images. */
 export async function buildInvoicePdf(sql: Sql, inv: InvoiceForShare, origin: string): Promise<Uint8Array> {
   const t = inv.tenantId;
+  const challan = Boolean(inv.deliveryChallanDate);
+  const documentTitle = challan ? "Delivery Challan" : inv.isReturn ? "Return invoice" : "Invoice";
   const head = (await sql.execute(
     `SELECT i.*, s.name AS salesman_name, o.invoice_no AS original_no FROM invoices i
      LEFT JOIN salesmen s ON s.id = i.salesman_id LEFT JOIN invoices o ON o.id = i.original_invoice_id
@@ -158,7 +170,7 @@ export async function buildInvoicePdf(sql: Sql, inv: InvoiceForShare, origin: st
   } catch { /* before multi-branch */ }
 
   const doc = await PDFDocument.create();
-  doc.setTitle(`Invoice ${inv.no ?? ""}`);
+  doc.setTitle(`${documentTitle} ${inv.no ?? ""}`);
   doc.setProducer("MAVIN.pk");
   doc.setCreator("MAVIN.pk");
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -177,7 +189,7 @@ export async function buildInvoicePdf(sql: Sql, inv: InvoiceForShare, origin: st
     y = H - M;
     // Later pages say whose invoice they continue.
     if (pages.length > 1) {
-      text(`${inv.businessName} - ${inv.isReturn ? "Return invoice" : "Invoice"} No. ${inv.no ?? "-"} (continued)`, M, y - 2, 8.5, bold, grey);
+      text(`${inv.businessName} - ${documentTitle} No. ${inv.no ?? "-"} (continued)`, M, y - 2, 8.5, bold, grey);
       y -= 16;
     }
   };
@@ -204,22 +216,22 @@ export async function buildInvoicePdf(sql: Sql, inv: InvoiceForShare, origin: st
   if (regLine) { for (const l of wrap(regLine, font, 8, 300)) { text(l, left, hy, 8, font, grey); hy -= 10; } }
   if (branch) { text(`Branch: ${branch.name} (${branch.code})${branch.address ? `, ${branch.address}` : ""}`, left, hy, 8, font, grey); hy -= 10; }
   const isPra = isPraInvoice(head.invoice_type as string | null);
-  const title = `${isPra ? "PRA " : ""}${inv.isReturn ? "RETURN INVOICE" : "INVOICE"}`;
+  const title = challan ? "DELIVERY CHALLAN" : `${isPra ? "PRA " : ""}${inv.isReturn ? "RETURN INVOICE" : "INVOICE"}`;
   right(title, W - M, y - 14, 16, bold);
   right(`No. ${inv.no ?? "-"}`, W - M, y - 30, 10, bold);
-  right(`Date: ${String(head.date).slice(0, 10)}`, W - M, y - 43, 9);
-  right(`Payment: ${head.inv_on === "credit" ? "Credit" : "Cash"}`, W - M, y - 55, 9);
+  right(`Date: ${inv.deliveryChallanDate ?? String(head.date).slice(0, 10)}`, W - M, y - 43, 9);
+  if (!challan) right(`Payment: ${head.inv_on === "credit" ? "Credit" : "Cash"}`, W - M, y - 55, 9);
   if (inv.isReturn && head.original_no != null) right(`Return of #${head.original_no}`, W - M, y - 67, 9);
   y = Math.min(hy, y - 72) - 6;
   page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1, color: ink });
   y -= 14;
 
   // Customer.
-  text("Bill to", M, y, 8, bold, grey);
-  if (head.salesman_name) right(`Salesman: ${head.salesman_name}`, W - M, y, 8.5, font, grey);
+  text(challan ? "Customer" : "Bill to", M, y, 8, bold, grey);
+  if (!challan && head.salesman_name) right(`Salesman: ${head.salesman_name}`, W - M, y, 8.5, font, grey);
   y -= 12;
   text(inv.customerName, M, y, 10, bold); y -= 11;
-  const cust = [head.customer_phone, head.buyer_ntn_cnic && `NTN/CNIC: ${head.buyer_ntn_cnic}`].filter(Boolean).join("   ");
+  const cust = [challan ? inv.customerPhone : head.customer_phone, head.buyer_ntn_cnic && `NTN/CNIC: ${head.buyer_ntn_cnic}`].filter(Boolean).join("   ");
   if (cust) { text(String(cust), M, y, 8.5, font, grey); y -= 10; }
   if (head.buyer_address) { for (const l of wrap(`${head.buyer_address}${head.buyer_province ? `, ${head.buyer_province}` : ""}`, font, 8.5, W - 2 * M)) { text(l, M, y, 8.5, font, grey); y -= 10; } }
   y -= 8;
@@ -233,18 +245,21 @@ export async function buildInvoicePdf(sql: Sql, inv: InvoiceForShare, origin: st
     const qty = frac ? q * packing : q, bq = frac ? bonus * packing : bonus;
     return {
       n: String(i + 1),
-      name: `${String(it.product_name ?? "Item")}${isPra && it.pct_code ? ` (PCT ${String(it.pct_code)})` : ""}`,
+      name: `${String(it.product_name ?? "Item")}${!challan && isPra && it.pct_code ? ` (PCT ${String(it.pct_code)})` : ""}`,
       batch: head.invoice_type === "general" || isPra ? "" : String(it.line_batch || it.batch_no || ""),
-      qty: `${qtyText(qty)}${unit}${bq > 0 ? ` +${qtyText(bq)}` : ""}`,
+      qty: `${qtyText(qty)}${unit}${!challan && bq > 0 ? ` +${qtyText(bq)}` : ""}`,
       price: money(frac ? Number(it.sale_price) / packing : Number(it.sale_price)),
       disc: Number(it.discount_pct) ? `${qtyText(Number(it.discount_pct))}%` : "",
       tax: Number(it.tax_rs) ? money(Number(it.tax_rs)) : "",
       total: money(Number(it.total)),
     };
   });
-  const showBatch = rows.some((r) => r.batch);
+  const showBatch = !challan && rows.some((r) => r.batch);
   type Col = { key: keyof (typeof rows)[number]; label: string; w: number; align: "l" | "r" };
-  const fixed: Col[] = [
+  const fixed: Col[] = challan ? [
+    { key: "n", label: "Sr No", w: 42, align: "l" },
+    { key: "qty", label: "Qty", w: 70, align: "r" },
+  ] : [
     { key: "n", label: "#", w: 20, align: "l" },
     ...(showBatch ? [{ key: "batch", label: "Batch", w: 62, align: "l" } as Col] : []),
     { key: "qty", label: "Qty", w: 58, align: "r" },
@@ -254,7 +269,7 @@ export async function buildInvoicePdf(sql: Sql, inv: InvoiceForShare, origin: st
     { key: "total", label: "Amount", w: 70, align: "r" },
   ];
   const itemW = W - 2 * M - fixed.reduce((s, c) => s + c.w, 0);
-  const cols: Col[] = [fixed[0], { key: "name", label: "Item", w: itemW, align: "l" }, ...fixed.slice(1)];
+  const cols: Col[] = [fixed[0], { key: "name", label: challan ? "Product Name" : "Item", w: itemW, align: "l" }, ...fixed.slice(1)];
   const drawHead = () => {
     page.drawRectangle({ x: M, y: y - 5, width: W - 2 * M, height: 16, color: band });
     let x = M;
@@ -280,48 +295,57 @@ export async function buildInvoicePdf(sql: Sql, inv: InvoiceForShare, origin: st
   }
   if (!rows.length) { text("No items.", M + 3, y, 9, font, grey); y -= 14; }
 
-  // Totals (as saved): payable = total - discounts + tax + charges.
-  const lineDisc = items.reduce((s, i) => s + (Number(i.discount_rs) || 0), 0);
-  const tax = items.reduce((s, i) => s + (Number(i.tax_rs) || 0), 0);
-  const totals: [string, number, boolean][] = [
-    ["Total", Number(head.total) || 0, false],
-    ...(lineDisc + (Number(head.discount_rs) || 0) ? [["Discount", lineDisc + (Number(head.discount_rs) || 0), false] as [string, number, boolean]] : []),
-    ...(tax ? [[isPra ? "PST" : "Sales tax", tax, false] as [string, number, boolean]] : []),
-    ...(Number(head.charges) ? [["Charges", Number(head.charges), false] as [string, number, boolean]] : []),
-    ["Payable", Number(head.payable) || 0, true],
-    ["Paid", Number(head.paid) || 0, false],
-    ["Balance", Number(head.balance) || 0, true],
-  ];
-  const fbrNo = head.fbr_invoice_no ? String(head.fbr_invoice_no) : null;
-  const need = totals.length * 14 + 10 + (fbrNo ? 0 : 0);
-  if (y - need < M + FOOT + 10) newPage();
-  y -= 4;
-  const ty = y;
-  for (const [label, value, strong] of totals) {
-    text(label, W - M - 190, y, 9.5, strong ? bold : font);
-    right(`Rs ${money(value)}`, W - M, y, 9.5, strong ? bold : font);
-    y -= 14;
-  }
-  // The fiscal number and QR: FBR's when reported to FBR, PRA's once PRA accepted the invoice.
-  const praNo = isPra
-    ? ((await sql.execute(`SELECT fiscal_invoice_no FROM pra_submissions WHERE tenant_id = ? AND source_type = 'invoice' AND source_id = ? AND status = 'accepted' ORDER BY (environment = 'production') DESC LIMIT 1`, [t, inv.id])).rows[0]?.fiscal_invoice_no as string | undefined) ?? null
-    : null;
-  const fiscalNo = fbrNo ?? praNo;
-  if (fiscalNo) {
-    const qr = qrcode(0, "M");
-    qr.addData(fbrNo ?? praVerifyUrl(fiscalNo));
-    qr.make();
-    const n = qr.getModuleCount(), size = 72, cell = size / n, qx = M, qy = ty - size + 8;
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) page.drawRectangle({ x: qx + c * cell, y: qy + (n - 1 - r) * cell, width: cell + 0.05, height: cell + 0.05, color: ink });
-    text(fbrNo ? "FBR Invoice No." : "PRA Fiscal Invoice No.", qx + size + 8, ty, 8, bold, grey);
-    for (const [i, l] of wrap(fiscalNo, font, 8.5, 170).entries()) text(l, qx + size + 8, ty - 11 - i * 10, 8.5);
-    y = Math.min(y, qy - 8);
-  }
-  if (head.description) {
-    const ls = wrap(`Note: ${head.description}`, font, 8.5, W - 2 * M);
-    if (y - ls.length * 10 < M + FOOT + 10) newPage();
-    y -= 6;
-    for (const l of ls) { text(l, M, y, 8.5, font, grey); y -= 10; }
+  if (challan) {
+    if (y - 42 < M + FOOT) newPage();
+    y -= 28;
+    for (const [x, label] of [[M, "Sender Signature"], [W - M - 150, "Receiver Signature"]] as const) {
+      page.drawLine({ start: { x, y }, end: { x: x + 150, y }, thickness: 0.6, color: grey });
+      text(label, x, y - 12, 8.5);
+    }
+  } else {
+    // Totals (as saved): payable = total - discounts + tax + charges.
+    const lineDisc = items.reduce((s, i) => s + (Number(i.discount_rs) || 0), 0);
+    const tax = items.reduce((s, i) => s + (Number(i.tax_rs) || 0), 0);
+    const totals: [string, number, boolean][] = [
+      ["Total", Number(head.total) || 0, false],
+      ...(lineDisc + (Number(head.discount_rs) || 0) ? [["Discount", lineDisc + (Number(head.discount_rs) || 0), false] as [string, number, boolean]] : []),
+      ...(tax ? [[isPra ? "PST" : "Sales tax", tax, false] as [string, number, boolean]] : []),
+      ...(Number(head.charges) ? [["Charges", Number(head.charges), false] as [string, number, boolean]] : []),
+      ["Payable", Number(head.payable) || 0, true],
+      ["Paid", Number(head.paid) || 0, false],
+      ["Balance", Number(head.balance) || 0, true],
+    ];
+    const fbrNo = head.fbr_invoice_no ? String(head.fbr_invoice_no) : null;
+    const need = totals.length * 14 + 10 + (fbrNo ? 0 : 0);
+    if (y - need < M + FOOT + 10) newPage();
+    y -= 4;
+    const ty = y;
+    for (const [label, value, strong] of totals) {
+      text(label, W - M - 190, y, 9.5, strong ? bold : font);
+      right(`Rs ${money(value)}`, W - M, y, 9.5, strong ? bold : font);
+      y -= 14;
+    }
+    // The fiscal number and QR: FBR's when reported to FBR, PRA's once PRA accepted the invoice.
+    const praNo = isPra
+      ? ((await sql.execute(`SELECT fiscal_invoice_no FROM pra_submissions WHERE tenant_id = ? AND source_type = 'invoice' AND source_id = ? AND status = 'accepted' ORDER BY (environment = 'production') DESC LIMIT 1`, [t, inv.id])).rows[0]?.fiscal_invoice_no as string | undefined) ?? null
+      : null;
+    const fiscalNo = fbrNo ?? praNo;
+    if (fiscalNo) {
+      const qr = qrcode(0, "M");
+      qr.addData(fbrNo ?? praVerifyUrl(fiscalNo));
+      qr.make();
+      const n = qr.getModuleCount(), size = 72, cell = size / n, qx = M, qy = ty - size + 8;
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) page.drawRectangle({ x: qx + c * cell, y: qy + (n - 1 - r) * cell, width: cell + 0.05, height: cell + 0.05, color: ink });
+      text(fbrNo ? "FBR Invoice No." : "PRA Fiscal Invoice No.", qx + size + 8, ty, 8, bold, grey);
+      for (const [i, l] of wrap(fiscalNo, font, 8.5, 170).entries()) text(l, qx + size + 8, ty - 11 - i * 10, 8.5);
+      y = Math.min(y, qy - 8);
+    }
+    if (head.description) {
+      const ls = wrap(`Note: ${head.description}`, font, 8.5, W - 2 * M);
+      if (y - ls.length * 10 < M + FOOT + 10) newPage();
+      y -= 6;
+      for (const l of ls) { text(l, M, y, 8.5, font, grey); y -= 10; }
+    }
   }
 
   // Every page: MAVIN.pk line and page number.

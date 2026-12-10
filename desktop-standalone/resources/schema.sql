@@ -6170,3 +6170,7 @@
     ALTER TABLE vendor_portal_logins ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1;
     
 ;
+-- schema_sql_v121
+
+    ALTER TABLE invoices ADD COLUMN delivery_challan_date TEXT;
+;

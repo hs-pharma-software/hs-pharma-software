@@ -9,13 +9,13 @@ function tabBranch(): string | null {
 }
 
 /** The invoice PDF from the server (checks permission, business and branch there). */
-export async function fetchInvoicePdf(invoiceId: string, purpose: "download" | "share"): Promise<{ blob: Blob; fileName: string }> {
+export async function fetchInvoicePdf(invoiceId: string, purpose: "download" | "share", deliveryChallan = false): Promise<{ blob: Blob; fileName: string }> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const b = tabBranch();
   if (b) headers["X-Branch"] = b;
   let res: Response;
   try {
-    res = await fetch("/api/invoices/share/", { method: "POST", credentials: "same-origin", headers, body: JSON.stringify({ action: "pdf", invoiceId, purpose }) });
+    res = await fetch("/api/invoices/share/", { method: "POST", credentials: "same-origin", headers, body: JSON.stringify({ action: "pdf", invoiceId, purpose, ...(deliveryChallan ? { deliveryChallan } : {}) }) });
   } catch {
     throw new Error("No connection. Check the internet and try again.");
   }
@@ -42,8 +42,8 @@ export function saveBlob(blob: Blob, fileName: string) {
 export interface WhatsAppInfo { message: string; phone: string | null; invoiceNo: number | null; fileName: string }
 
 /** The short message and saved phone (checks the WhatsApp permission). `log` records that WhatsApp was opened. */
-export function whatsappInfo(invoiceId: string, log?: { channel: "link" | "share-sheet" }) {
-  return serverJson<{ result: WhatsAppInfo }>("/api/invoices/share/", { action: "whatsapp", invoiceId, ...(log ? { log: "open", channel: log.channel } : {}) }).then((r) => r.result);
+export function whatsappInfo(invoiceId: string, log?: { channel: "link" | "share-sheet" }, deliveryChallan = false) {
+  return serverJson<{ result: WhatsAppInfo }>("/api/invoices/share/", { action: "whatsapp", invoiceId, ...(deliveryChallan ? { deliveryChallan } : {}), ...(log ? { log: "open", channel: log.channel } : {}) }).then((r) => r.result);
 }
 
 /** Pakistan-first phone check: 03xx-xxxxxxx, +92 3xx..., 92 3xx... or another country's +number. */

@@ -19,14 +19,16 @@ export async function POST(req: Request): Promise<Response> {
     const invoiceId = typeof b.invoiceId === "string" ? b.invoiceId : "";
     const branch = req.headers.get("x-branch");
     const ip = clientIp(req);
+    const deliveryChallan = b.deliveryChallan === true;
+    const document = deliveryChallan ? "delivery_challan" : "invoice";
     if (b.action === "pdf") {
       const share = b.purpose === "share";
-      const inv = await authorizeInvoice(sql, caller, invoiceId, share ? "whatsapp" : "pdf", branch);
+      const inv = await authorizeInvoice(sql, caller, invoiceId, share ? "whatsapp" : "pdf", branch, deliveryChallan);
       const bytes = await buildInvoicePdf(sql, inv, new URL(req.url).origin).catch((e) => {
         if (e instanceof HttpError) throw e;
         throw new HttpError(500, "The PDF could not be made. Try again.");
       });
-      await auditShare(sql, caller, inv, share ? "invoice.pdf.share" : "invoice.pdf.download", ip);
+      await auditShare(sql, caller, inv, `${document}.pdf.${share ? "share" : "download"}`, ip);
       return new Response(Buffer.from(bytes), {
         headers: {
           "Content-Type": "application/pdf",
@@ -37,8 +39,8 @@ export async function POST(req: Request): Promise<Response> {
       });
     }
     if (b.action === "whatsapp") {
-      const inv = await authorizeInvoice(sql, caller, invoiceId, "whatsapp", branch);
-      if (b.log === "open") await auditShare(sql, caller, inv, `invoice.whatsapp.${b.channel === "share-sheet" ? "share" : "open"}`, ip);
+      const inv = await authorizeInvoice(sql, caller, invoiceId, "whatsapp", branch, deliveryChallan);
+      if (b.log === "open") await auditShare(sql, caller, inv, `${document}.whatsapp.${b.channel === "share-sheet" ? "share" : "open"}`, ip);
       return Response.json({ result: { message: shareMessage(inv), phone: inv.customerPhone, invoiceNo: inv.no, fileName: pdfFileName(inv) } });
     }
     throw new HttpError(400, "Unknown action.");

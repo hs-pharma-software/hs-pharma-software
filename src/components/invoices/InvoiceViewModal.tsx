@@ -26,12 +26,13 @@ import { measurementsRepo, measurementSummary } from "@/lib/cloth";
 import { fillWarranty, loadCompanyProfile, printedBusinessName, type CompanyProfile } from "@/lib/companyProfile";
 import { BranchPrintLine } from "@/components/branches/BranchSwitcher";
 import { PrintFooterFrame } from "@/components/brand/PageFooterLine";
-import { InvoiceShareButtons } from "./InvoiceShare";
+import { InvoiceShareButtons, useInvoiceShare, WhatsAppShareDialog } from "./InvoiceShare";
 import { invoiceLabel } from "@/lib/invoiceLabel";
 import { invoicePrintItems } from "@/lib/invoicePrintItems";
 import { invoiceAuthority, praPrint, praRecord, type PraRecord } from "@/lib/praClient";
 import { isPraInvoice } from "@/lib/pra/services";
 import { notify } from "@/lib/notify";
+import { localDate } from "@/lib/localDate";
 
 interface InvoiceViewRow {
   invoice: Invoice;
@@ -55,11 +56,21 @@ export function InvoiceViewModal({
   row,
   onClose,
   autoPrint = false,
+  deliveryChallan = false,
 }: {
   row: InvoiceViewRow;
   onClose: () => void;
   autoPrint?: boolean;
+  deliveryChallan?: boolean;
 }) {
+  const [challanDate, setChallanDate] = useState(row.invoice.delivery_challan_date ?? "");
+  const [dateDraft, setDateDraft] = useState(row.invoice.delivery_challan_date ?? localDate());
+  const [editingDate, setEditingDate] = useState(deliveryChallan && !row.invoice.delivery_challan_date);
+  const [savingDate, setSavingDate] = useState(false);
+  const [dateError, setDateError] = useState<string | null>(null);
+  const [waOpen, setWaOpen] = useState(false);
+  const canEdit = useCan("invoice.edit");
+  const share = useInvoiceShare();
   const [items, setItems] = useState<InvoiceItemWithProduct[]>([]);
   const [originalInvoiceNo, setOriginalInvoiceNo] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -83,9 +94,10 @@ export function InvoiceViewModal({
   const [praRec, setPraRec] = useState<PraRecord | null>(null);
   useEffect(() => {
     let live = true;
+    if (deliveryChallan) return;
     void praRecord("invoice", row.invoice.id).then((r) => { if (live) setPraRec(r); });
     return () => { live = false; };
-  }, [row.invoice.id]);
+  }, [row.invoice.id, deliveryChallan]);
   const [printing, setPrinting] = useState(false);
   const [printError, setPrintError] = useState<string | null>(null);
   const areaRef = useRef<HTMLDivElement>(null);
@@ -109,8 +121,11 @@ export function InvoiceViewModal({
       tauri ? loadDefaultPaper().then(loadTemplate).then(setTemplate) : setTemplate(structuredClone(DEFAULT_TEMPLATES.a4)),
       tauri ? loadLogo().then(setLogo) : null,
       tauri ? loadCompanyProfile().then(setCompanyProfile) : null,
-    ]).finally(() => setLoading(false));
-  }, [row.invoice.id, row.invoice.original_invoice_id, sessionTenant?.id]);
+    ]).catch((e) => {
+      setPrintError(e instanceof Error ? e.message : String(e));
+      if (deliveryChallan) setTemplate(null);
+    }).finally(() => setLoading(false));
+  }, [row.invoice.id, row.invoice.original_invoice_id, sessionTenant?.id, deliveryChallan]);
 
   async function handlePrint() {
     if (!template) return;
@@ -154,6 +169,26 @@ export function InvoiceViewModal({
 
   const inv = row.invoice;
 
+  async function saveChallanDate() {
+    if (!can("invoice.edit") || savingDate) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateDraft) || dateDraft < "0001-01-01" || dateDraft > localDate()) {
+      setDateError("Choose today or an earlier date.");
+      return;
+    }
+    setSavingDate(true);
+    setDateError(null);
+    try {
+      const updated = await invoicesRepo.update(inv.id, { delivery_challan_date: dateDraft });
+      if (!updated) throw new Error("Invoice not found.");
+      setChallanDate(dateDraft);
+      setEditingDate(false);
+    } catch (e) {
+      setDateError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSavingDate(false);
+    }
+  }
+
   const accountName = tenantInfo?.name ?? sessionTenant?.name ?? "Business";
   const noteBlock = template?.blocks.find((b) => b.id === "note");
   // Medicine invoices (contractor) carry the drug-sale warranty.
@@ -178,13 +213,14 @@ export function InvoiceViewModal({
       numbers: companyProfile?.numbers ?? [],
     },
     logo,
-    title: inv.is_return ? "RETURN" : template?.paper === "thermal" ? "RECEIPT" : "INVOICE",
+    deliveryChallan,
+    title: deliveryChallan ? "DELIVERY CHALLAN" : inv.is_return ? "RETURN" : template?.paper === "thermal" ? "RECEIPT" : "INVOICE",
     number: inv.invoice_no == null && inv.offline_ref ? inv.offline_ref : `#${inv.invoice_no ?? "-"}`,
     returnOf: inv.is_return && originalInvoiceNo ? `#${originalInvoiceNo}` : null,
-    date: inv.date,
-    payment: inv.inv_on === "credit" ? "Credit" : "Cash",
-    invoiceType: inv.invoice_type === "medicine" ? "Medicine" : inv.invoice_type === "general" ? "General" : isPra ? "PRA Invoice" : inv.invoice_type ?? null,
-    salesman: row.salesmanName,
+    date: deliveryChallan ? challanDate : inv.date,
+    payment: deliveryChallan ? "" : inv.inv_on === "credit" ? "Credit" : "Cash",
+    invoiceType: deliveryChallan ? null : inv.invoice_type === "medicine" ? "Medicine" : inv.invoice_type === "general" ? "General" : isPra ? "PRA Invoice" : inv.invoice_type ?? null,
+    salesman: deliveryChallan ? null : row.salesmanName,
     customer: {
       name: inv.customer_name || row.customerName,
       phone: inv.customer_phone ?? null,
@@ -196,7 +232,7 @@ export function InvoiceViewModal({
     items: invoicePrintItems(items.map((item) => ({
         id: item.id,
         productId: item.product_id,
-        name: item.product_name,
+        name: deliveryChallan ? item.product_name || "Item" : item.product_name,
         hsCode: (isPra ? item.pct_code : item.hs_code) ?? null,
         batch: inv.invoice_type === "general" || isPra ? null : item.line_batch || item.batch_no || null,
         qty: item.qty,
@@ -210,7 +246,7 @@ export function InvoiceViewModal({
         taxPct: item.tax_pct || 0,
         taxRs: item.tax_rs || 0,
         total: item.total,
-      })), isContractorGeneral),
+      })), !deliveryChallan && isContractorGeneral),
     // Same arithmetic as the invoice form: payable = total - line discounts
     // - bill discount + sales tax + charges.
     totals: {
@@ -226,11 +262,11 @@ export function InvoiceViewModal({
     warranty,
     fbrInvoiceNo,
     pra: praPrint(praRec, companyProfile?.pra || null),
-    authority: isContractor ? invoiceAuthority({ isPra, fbrInvoiceNo, fbrEnabled: Boolean(fbrSettings), pra: praRec }) : null,
+    authority: !deliveryChallan && isContractor ? invoiceAuthority({ isPra, fbrInvoiceNo, fbrEnabled: Boolean(fbrSettings), pra: praRec }) : null,
   };
 
   const printArea =
-    template && !loading ? (
+    template && !loading && (!deliveryChallan || challanDate) ? (
       <div ref={areaRef} id="invoice-print-area" className="print-area mx-auto w-fit bg-white p-3 print:p-0">
         <PrintFooterFrame thermal={template.paper === "thermal"}>
         <BranchPrintLine />
@@ -238,6 +274,40 @@ export function InvoiceViewModal({
         </PrintFooterFrame>
       </div>
     ) : null;
+
+  if (deliveryChallan) {
+    return (
+      <>
+        <Modal title={`Delivery Challan · ${invoiceLabel(inv)}`} onClose={onClose} width="max-w-3xl">
+          <div className="mb-3 flex flex-wrap items-end gap-2">
+            {editingDate && canEdit ? (
+              <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void saveChallanDate(); }}>
+                <label className="flex flex-col gap-1 text-sm">
+                  Challan date
+                  <input type="date" className="rounded-lg border border-neutral-300 px-3 py-2" required
+                    min="0001-01-01" max={localDate()} value={dateDraft} onChange={(e) => setDateDraft(e.target.value)} />
+                </label>
+                <Button type="submit" variant="primary" loading={savingDate} disabled={loading || !template || savingDate}>
+                  {challanDate ? "Save Date" : "Issue Delivery Challan"}
+                </Button>
+                {challanDate && <Button type="button" disabled={savingDate} onClick={() => { setEditingDate(false); setDateError(null); }}>Cancel</Button>}
+              </form>
+            ) : challanDate ? (
+              <>
+                {canEdit && <Button onClick={() => { setDateDraft(challanDate); setEditingDate(true); }}>Change Date</Button>}
+                <Button loading={printing} disabled={!printArea || printing} onClick={() => void handlePrint()}>Print</Button>
+                {share.whatsapp && <Button disabled={!printArea} onClick={() => setWaOpen(true)}>Send on WhatsApp</Button>}
+              </>
+            ) : <p className="text-sm text-neutral-500">Invoice edit permission is required to issue a delivery challan.</p>}
+          </div>
+          {(dateError || printError) && <p role="alert" className="mb-3 text-sm text-rose-700">{dateError ?? printError}</p>}
+          {loading && <p className="py-10 text-center text-sm text-neutral-400">Loading...</p>}
+          {printArea && <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-neutral-50 p-3">{printArea}</div>}
+        </Modal>
+        {waOpen && <WhatsAppShareDialog invoiceId={inv.id} deliveryChallan onClose={() => setWaOpen(false)} />}
+      </>
+    );
+  }
 
   // Direct print: render off-screen (still visible to print CSS) instead of the modal.
   if (autoPrint) {

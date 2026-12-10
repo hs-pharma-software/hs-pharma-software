@@ -31,6 +31,7 @@ export interface PrintData {
   /** name "" = the business chose to leave its name off. */
   business: { name: string; address: string | null; phone: string | null; ntn: string | null; stn: string | null; pra: string | null; numbers?: RegNumber[] };
   logo: string | null;
+  deliveryChallan?: boolean;
   /** "INVOICE", "RECEIPT", "RETURN"... */
   title: string;
   number: string;
@@ -159,8 +160,8 @@ export function InvoicePrintLayout({
   const P = colored ? template.theme.primary : "#111111";
   const A = colored ? template.theme.accent : "#999999";
   const gradient = `linear-gradient(90deg, ${P}, ${A})`;
-  const showHs = !thermal && template.columns.hsCode;
-  const showTax = !thermal && template.columns.tax;
+  const showHs = !data.deliveryChallan && !thermal && template.columns.hsCode;
+  const showTax = !data.deliveryChallan && !thermal && template.columns.tax;
 
   const font = (blk: BlockConfig) => ({ fontSize: `${(base * SIZE_SCALE[blk.size]).toFixed(1)}px` });
   const justify = (a: BlockConfig["align"]) => (a === "center" ? "center" : a === "right" ? "flex-end" : "flex-start");
@@ -309,7 +310,7 @@ export function InvoicePrintLayout({
   }
 
   function renderTitle(blk: BlockConfig) {
-    const title = tx(blk, "title") || data.title;
+    const title = data.deliveryChallan ? data.title : tx(blk, "title") || data.title;
     const number = <span style={colored ? { color: P, fontWeight: 600 } : undefined}>{data.number}</span>;
     const returnOf = data.returnOf && <div style={{ fontSize: "0.85em" }}>Return of Bill {data.returnOf}</div>;
     if (colored && skin.title === "ribbon") {
@@ -336,7 +337,11 @@ export function InvoicePrintLayout({
   }
 
   function renderItems(blk: BlockConfig) {
-    if (thermal) {
+    const billing = !data.deliveryChallan;
+    const batch = billing && template.columns.batch;
+    const bonus = billing && template.columns.bonus;
+    const discount = billing && template.columns.discount;
+    if (thermal && billing) {
       return (
         <div style={{ ...font(blk), borderTop: "1px solid #999" }}>
           {data.items.map((it) => (
@@ -392,22 +397,23 @@ export function InvoicePrintLayout({
       <table style={{ width: "100%", borderCollapse: "collapse", ...font(blk) }}>
         <thead>
           <tr style={headRow}>
-            <th style={{ ...headCell(), ...(skin.thead === "gradient" ? { background: "transparent" } : {}) }}>{tx(blk, "product")}</th>
+            {data.deliveryChallan && <th style={headCell()}>Sr No</th>}
+            <th style={{ ...headCell(), ...(skin.thead === "gradient" ? { background: "transparent" } : {}) }}>{billing ? tx(blk, "product") : "Product Name"}</th>
             {showHs && <th style={{ ...headCell(), ...(skin.thead === "gradient" ? { background: "transparent" } : {}) }}>{data.authority?.kind === "pra" ? "PCT Code" : tx(blk, "hsCode")}</th>}
-            {template.columns.batch && <th style={{ ...headCell(), ...(skin.thead === "gradient" ? { background: "transparent" } : {}) }}>{tx(blk, "batch")}</th>}
+            {batch && <th style={{ ...headCell(), ...(skin.thead === "gradient" ? { background: "transparent" } : {}) }}>{tx(blk, "batch")}</th>}
             {[
               ["qty", true],
-              ["bonus", template.columns.bonus],
-              ["price", true],
-              ["disc", template.columns.discount],
+              ["bonus", bonus],
+              ["price", billing],
+              ["disc", discount],
               ["taxPct", showTax],
               ["taxRs", showTax],
-              ["total", true],
+              ["total", billing],
             ]
               .filter(([, show]) => show)
               .map(([h]) => (
                 <th key={h as string} style={{ ...headCell("right"), ...(skin.thead === "gradient" ? { background: "transparent" } : {}) }}>
-                  {tx(blk, h as string)}
+                  {billing ? tx(blk, h as string) : "Qty"}
                 </th>
               ))}
           </tr>
@@ -421,16 +427,17 @@ export function InvoicePrintLayout({
                 background: colored && skin.zebra && i % 2 === 1 ? tint(P, skin.thead === "tint" ? 0.05 : 0.06) : undefined,
               }}
             >
+              {data.deliveryChallan && <td style={cell()}>{i + 1}</td>}
               <td style={cell()}>{it.name}</td>
               {showHs && <td style={{ ...cell(), whiteSpace: "nowrap" }}>{it.hsCode ?? "-"}</td>}
-              {template.columns.batch && <td style={cell()}>{it.batch ?? "-"}</td>}
+              {batch && <td style={cell()}>{it.batch ?? "-"}</td>}
               <td style={cell("right")}>{it.qty}</td>
-              {template.columns.bonus && <td style={cell("right")}>{it.bonus ?? "-"}</td>}
-              <td style={cell("right")}>{money(it.price)}</td>
-              {template.columns.discount && <td style={cell("right")}>{it.discountPct ? `${it.discountPct}%` : "-"}</td>}
+              {bonus && <td style={cell("right")}>{it.bonus ?? "-"}</td>}
+              {billing && <td style={cell("right")}>{money(it.price)}</td>}
+              {discount && <td style={cell("right")}>{it.discountPct ? `${it.discountPct}%` : "-"}</td>}
               {showTax && <td style={cell("right")}>{it.taxPct ? `${it.taxPct}%` : "-"}</td>}
               {showTax && <td style={cell("right")}>{it.taxRs ? money(it.taxRs) : "-"}</td>}
-              <td style={{ ...cell("right"), fontWeight: colored ? 600 : undefined }}>{money(it.total)}</td>
+              {billing && <td style={{ ...cell("right"), fontWeight: colored ? 600 : undefined }}>{money(it.total)}</td>}
             </tr>
           ))}
         </tbody>
@@ -527,10 +534,10 @@ export function InvoicePrintLayout({
             <div>
               <span style={label}>{tx(blk, "date")}</span> {data.date}
             </div>
-            <div>
+            {!data.deliveryChallan && <div>
               {data.payment}
               {data.invoiceType ? ` · ${data.invoiceType}` : ""}
-            </div>
+            </div>}
             {data.salesman && (
               <div>
                 <span style={label}>{tx(blk, "salesman")}</span> {data.salesman}
@@ -666,7 +673,12 @@ export function InvoicePrintLayout({
 
   // A4 / A5 print: what comes after the items and totals (note / warranty,
   // FBR, thank-you, credit line) sits at the foot of the page.
-  const visible = template.blocks.filter((blk) => blk.visible);
+  const visible = data.deliveryChallan
+    ? [
+        ...template.blocks.filter((blk) => blk.visible && ["logo", "business"].includes(blk.id)),
+        ...["title", "meta", "customer", "items"].flatMap((id) => template.blocks.filter((blk) => blk.id === id)),
+      ]
+    : template.blocks.filter((blk) => blk.visible);
   const pinFooter = !editor && !thermal;
   const lastBody = Math.max(visible.findIndex((b) => b.id === "items"), visible.map((b) => b.id).lastIndexOf("totals"));
   const splitAt = pinFooter && lastBody >= 0 ? lastBody + 1 : visible.length;
@@ -718,6 +730,13 @@ export function InvoicePrintLayout({
       <style>{`@media print { @page { size: ${paper.css}; margin: ${paper.marginMm}mm; } }`}</style>
       {decor(skin.top)}
       {visible.slice(0, splitAt).map(blockView)}
+      {data.deliveryChallan && (
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginTop: 30, breakInside: "avoid", fontSize: "0.85em" }}>
+          {["Sender Signature", "Receiver Signature"].map((label) => (
+            <div key={label} style={{ width: "42%", borderTop: "1px solid #555", paddingTop: 4, textAlign: "center" }}>{label}</div>
+          ))}
+        </div>
+      )}
       <div style={pinFooter ? { marginTop: "auto", paddingTop: 8 } : undefined}>
       {visible.slice(splitAt).map(blockView)}
       {decor(skin.bottom, true)}

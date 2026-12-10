@@ -59,8 +59,9 @@ export function InvoiceShareButtons({ invoiceId, size = "md" }: { invoiceId: str
 /** Send on WhatsApp: the person checks the number and message, then shares the
  * PDF through the phone's share sheet (where supported) or opens WhatsApp with
  * the message (WhatsApp links cannot carry a file). Nothing is sent by the app. */
-export function WhatsAppShareDialog({ invoiceId, onClose }: { invoiceId: string; onClose: () => void }) {
+export function WhatsAppShareDialog({ invoiceId, onClose, deliveryChallan = false }: { invoiceId: string; onClose: () => void; deliveryChallan?: boolean }) {
   const { pdf } = useInvoiceShare();
+  const documentName = deliveryChallan ? "delivery challan" : "invoice";
   const [info, setInfo] = useState<WhatsAppInfo | null>(null);
   const [phone, setPhone] = useState("");
   const [message, setMessage] = useState("");
@@ -75,15 +76,15 @@ export function WhatsAppShareDialog({ invoiceId, onClose }: { invoiceId: string;
   useEffect(() => {
     const files = canShareFiles();
     setFileShare(files);
-    whatsappInfo(invoiceId)
+    whatsappInfo(invoiceId, undefined, deliveryChallan)
       .then((i) => { setInfo(i); setPhone(i.phone ?? ""); setMessage(i.message); })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
     if (files) {
-      fetchInvoicePdf(invoiceId, "share")
+      fetchInvoicePdf(invoiceId, "share", deliveryChallan)
         .then(({ blob, fileName }) => setFile(new File([blob], fileName, { type: "application/pdf" })))
         .catch((e) => setError(e instanceof Error ? e.message : String(e)));
     }
-  }, [invoiceId]);
+  }, [invoiceId, deliveryChallan]);
 
   async function sharePdf() {
     if (busy || !file) return;
@@ -94,7 +95,7 @@ export function WhatsAppShareDialog({ invoiceId, onClose }: { invoiceId: string;
       // Share first (still inside the tap), then log; nothing is awaited before it.
       const sharing = navigator.share({ files: [file], text: message });
       setBusy("share");
-      void whatsappInfo(invoiceId, { channel: "share-sheet" }).catch(() => undefined);
+      void whatsappInfo(invoiceId, { channel: "share-sheet" }, deliveryChallan).catch(() => undefined);
       await sharing;
       setStatus("The share sheet closed. If you picked WhatsApp, check there that the message went to the right person.");
     } catch (e) {
@@ -112,9 +113,9 @@ export function WhatsAppShareDialog({ invoiceId, onClose }: { invoiceId: string;
     setBusy("open");
     setError(null);
     try {
-      await whatsappInfo(invoiceId, { channel: "link" });
+      await whatsappInfo(invoiceId, { channel: "link" }, deliveryChallan);
       window.open(`https://wa.me/${p.intl}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
-      setStatus(`WhatsApp opened for ${p.display} with the message. Press send there yourself${pdf || fileShare ? "; to include the invoice, attach the saved PDF" : ""}.`);
+      setStatus(`WhatsApp opened for ${p.display} with the message. Press send there yourself${pdf || fileShare || deliveryChallan ? ` Attach the saved ${documentName} PDF to include it.` : ""}.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -127,7 +128,7 @@ export function WhatsAppShareDialog({ invoiceId, onClose }: { invoiceId: string;
     setBusy("save");
     setError(null);
     try {
-      const { blob, fileName } = await fetchInvoicePdf(invoiceId, "share");
+      const { blob, fileName } = await fetchInvoicePdf(invoiceId, "share", deliveryChallan);
       saveBlob(blob, fileName);
       setStatus(`${fileName} saved to your downloads. Open WhatsApp, then attach it in the chat (📎 › Document).`);
     } catch (e) {
@@ -139,7 +140,7 @@ export function WhatsAppShareDialog({ invoiceId, onClose }: { invoiceId: string;
 
   const check = phone ? normalizePhone(phone) : null;
   return (
-    <Modal title={`Send invoice ${info?.invoiceNo != null ? `#${info.invoiceNo} ` : ""}on WhatsApp`} onClose={onClose} width="max-w-md">
+    <Modal title={`Send ${documentName} ${info?.invoiceNo != null ? `#${info.invoiceNo} ` : ""}on WhatsApp`} onClose={onClose} width="max-w-md">
       {!info && !error ? <p className="py-6 text-center text-sm text-neutral-500">Loading…</p> : (
         <div className="flex flex-col gap-3 text-sm">
           <label className="flex flex-col gap-1">
@@ -159,7 +160,7 @@ export function WhatsAppShareDialog({ invoiceId, onClose }: { invoiceId: string;
           <div className="flex flex-col gap-2">
             {fileShare && (
               <Button type="button" variant="primary" disabled={!!busy || !info || !file} onClick={() => void sharePdf()}>
-                <Share2 size={15} /> {!file ? "Preparing PDF…" : busy === "share" ? "Sharing…" : "Share invoice PDF…"}
+                <Share2 size={15} /> {!file ? "Preparing PDF…" : busy === "share" ? "Sharing…" : `Share ${documentName} PDF…`}
               </Button>
             )}
             <Button type="button" variant={fileShare ? "secondary" : "primary"} disabled={!!busy || !info} onClick={() => void openWhatsApp()}>
@@ -173,7 +174,7 @@ export function WhatsAppShareDialog({ invoiceId, onClose }: { invoiceId: string;
           </div>
           <p className="text-xs text-neutral-500">
             {fileShare
-              ? "Share invoice PDF opens your phone's share sheet: pick WhatsApp and the chat. Open WhatsApp message sends text only (WhatsApp links cannot carry a file)."
+              ? `Share ${documentName} PDF opens your phone's share sheet. Pick WhatsApp and the chat.`
               : "WhatsApp links carry text only. Save the PDF first, then attach it in the WhatsApp chat."}
           </p>
         </div>

@@ -1908,6 +1908,12 @@ fn schema_sql_v113() -> &'static str {
 }
 
 // Where each on-duty session stands for the stationary alert (written by the server only).
+fn schema_sql_v121() -> &'static str {
+    r#"
+    ALTER TABLE invoices ADD COLUMN delivery_challan_date TEXT;
+    "#
+}
+
 fn schema_sql_v120() -> &'static str {
     r#"
     CREATE TABLE IF NOT EXISTS dist_stay_state (
@@ -7570,6 +7576,12 @@ fn all_migrations() -> Vec<Migration> {
             version: 120,
             description: "dist_stay_state",
             sql: schema_sql_v120(),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 121,
+            description: "invoice delivery challan date",
+            sql: schema_sql_v121(),
             kind: MigrationKind::Up,
         },
     ]

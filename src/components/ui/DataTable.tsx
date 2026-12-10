@@ -29,6 +29,7 @@ export function DataTable<T extends { id: string }>({
   emptyMessage = "No content in table",
   loading = false,
   mobile,
+  compactBelow = "sm",
   fit = false,
 }: {
   columns: Column<T>[];
@@ -39,6 +40,7 @@ export function DataTable<T extends { id: string }>({
   loading?: boolean;
   /** Phones: a compact row per record instead of a card of every column. */
   mobile?: (row: T) => MobileRow;
+  compactBelow?: "sm" | "lg";
   /** Keep every column on one screen: long text wraps (give those cells
    * "!whitespace-normal") instead of the table scrolling sideways. */
   fit?: boolean;
@@ -46,7 +48,7 @@ export function DataTable<T extends { id: string }>({
   return (
     <>
       {mobile && (
-        <div className="rounded-xl bg-white ring-1 ring-black/[0.06] sm:hidden">
+        <div className={`rounded-xl bg-white ring-1 ring-black/[0.06] ${compactBelow === "lg" ? "lg:hidden" : "sm:hidden"}`}>
           {rows.length === 0 ? (
             loading ? (
               <ul aria-hidden="true" className="divide-y divide-neutral-100">
@@ -70,7 +72,7 @@ export function DataTable<T extends { id: string }>({
         aria-label="Table"
         aria-busy={loading || undefined}
         tabIndex={0}
-        className={`overflow-x-auto rounded-2xl bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:bg-white sm:shadow-[0_1px_4px_rgba(0,0,0,0.07)] sm:ring-1 sm:ring-black/[0.04] ${mobile ? "max-sm:hidden" : ""}`}
+        className={`overflow-x-auto rounded-2xl bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:bg-white sm:shadow-[0_1px_4px_rgba(0,0,0,0.07)] sm:ring-1 sm:ring-black/[0.04] ${mobile ? (compactBelow === "lg" ? "max-lg:hidden" : "max-sm:hidden") : ""}`}
       >
         <table className={`rt w-full border-collapse text-sm ${fit ? "" : "min-w-max"}`}>
           <thead>
