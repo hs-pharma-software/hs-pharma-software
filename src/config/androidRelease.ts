@@ -6,21 +6,21 @@
 export const ANDROID_RELEASE = {
   appName: "MAVIN Business",
   packageId: "pk.mavin.business",
-  versionName: "3.9.0",
-  versionCode: 19,
+  versionName: "3.10.0",
+  versionCode: 20,
   /** Release date shown on the website (the day this build was published). */
-  releaseDate: "2026-12-09",
-  sizeBytes: 50_876_737,
-  sha256: "6B7ABFBC92ABDEF1676E692BFC5DE9A5670FB9126830F30BCD462A89CECE290A",
+  releaseDate: "2026-12-10",
+  sizeBytes: 53_499_818,
+  sha256: "BA7E9D31002E40156DA46B3D69286DA7BB28BEA67C21366C6599F8EBF504CD25",
   /** SHA-256 of the release signing certificate (the same key signs every update). */
   signingCertSha256: "C5:69:1E:42:58:81:42:10:37:E9:5C:DA:67:FF:CC:C3:5D:4F:A4:90:DD:03:F3:A2:D9:7F:93:40:B0:FB:7D:46",
   minAndroid: "Android 7.0 or newer",
-  path: "/downloads/android/Mavin-Business-v3.9.0.apk",
+  path: "/downloads/android/Mavin-Business-v3.10.0.apk",
   notes: [
-    "Restaurants and distributors: every page now opens inside the app, not in a web view.",
-    "Hospitals, clinics, labs and radiology centres: patients, visits, episodes, admissions, surgery, reports and more are drawn natively.",
-    "Restaurant: tables, orders, kitchen, payments and receipts on the phone.",
-    "Pages drawn by the server need internet; a saved record is never made twice if the connection drops.",
+    "Invoices: mark paid, edit, delete, print, PDF and WhatsApp from the phone.",
+    "Contractors: clone an invoice, issue a delivery challan and a product warranty.",
+    "New invoice screens with All, Unpaid and Paid filters.",
+    "A new More menu with large tiles for every section.",
     "Install it over the old app.",
   ],
 } as const;
