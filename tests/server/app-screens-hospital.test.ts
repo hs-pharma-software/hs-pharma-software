@@ -675,6 +675,22 @@ test("a brand is chosen once for a generic by the administrator and can be remov
   await assert.rejects(view(hospital, "/hospital/finance/pharmacy-payments"), /pharmacy/i);
 });
 
+test("the profit reports and the purchase cell open, and a service bill is saved once and deleted while unpaid", async () => {
+  for (const tab of ["opd", "lab", "radiology", "insurance", "episode", "doctor"]) assert.ok((await view(hospital, "/hospital/finance/reports", { tab })).sections.length >= 1);
+  assert.ok((await view(hospital, "/hospital/purchase-cell")).sections.length >= 4);
+  run(`INSERT INTO suppliers (id, tenant_id, name, vendor_no, created_at, updated_at) VALUES ('v1', 't1', 'Al Noor Traders', 'V-1', ?, ?)`, T, T);
+  let page = await view(hospital, "/hospital/purchase-cell/services");
+  const id = randomUUID();
+  const typed = { vendor: "v1", description: "Tent for the camp", amount: "5000", tax: "0", discount: "500" };
+  assert.match((await send(hospital, "/hospital/purchase-cell/services", action(page, "New service bill"), typed, id)).message!, /saved/);
+  assert.equal((await send(hospital, "/hospital/purchase-cell/services", action(page, "New service bill"), typed, id)).message, "Already saved.");
+  assert.equal(count("hospital_service_bills"), 1);
+  page = await view(hospital, "/hospital/purchase-cell/services");
+  assert.equal(rows(page)[0].amount, "Rs 4,500");
+  await send(hospital, "/hospital/purchase-cell/services", action(page, "Delete"), {});
+  assert.equal(rows(await view(hospital, "/hospital/purchase-cell/services")).length, 0);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
