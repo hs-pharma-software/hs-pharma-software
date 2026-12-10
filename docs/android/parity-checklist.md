@@ -38,7 +38,7 @@ Not yet published. For these business types the app draws pages the server descr
 |---|---|---|
 | Restaurant | 9 of 49 | 12, besides the native floor, order, kitchen, bill and invoice screens |
 | Distributor | 14 of 48 | 21, besides the native sale, purchase, booking and delivery screens |
-| Hospital | 96 of 103 | Nearly every daily and set-up page: patients and medical record, reception, Doctor Desk, OPD, episodes, IPD, emergency, admissions, surgery, lab, radiology (with set-up and technologist), blood bank, medicines, pharmacy brands and payments, quality, IPC, CSSD, records, facility, finance, purchase cell, e-procurement, stores, indents, HR, trainees, profile and linked pharmacy |
+| Hospital | 97 of 103 | Nearly every daily and set-up page: patients and medical record, reception, Doctor Desk, OPD, episodes, IPD, emergency, admissions, surgery, lab, radiology (with set-up and technologist), blood bank, medicines, pharmacy brands and payments, quality, IPC, CSSD, records, facility, finance, purchase cell, e-procurement, stores, indents, HR, trainees, profile and linked pharmacy |
 | Clinic | 8 of 49 | 9: dashboard, appointments, consultations (notes, tests, prescription, send to pharmacy, bill), patients, doctors, lab, radiology, services |
 | Diagnostic Lab | 8 of 34 | 9: dashboard, reception, visit, samples and results, pathologist, reports, bills, patients, tests and rates |
 | Radiology Centre | 5 of 42 | 6: patients, reception, reporting, reports, dashboard, studies |
@@ -145,7 +145,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
 | Settings | Online Payments | `/settings/payments` | Web view | |
@@ -223,7 +223,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
 | Settings | Online Payments | `/settings/payments` | Web view | |
@@ -301,7 +301,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | Rx Inbox | Rx Inbox | `/clinic/rx-inbox` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
@@ -376,7 +376,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
 | Settings | Online Payments | `/settings/payments` | Web view | |
@@ -451,7 +451,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
 | Settings | Online Payments | `/settings/payments` | Web view | |
@@ -489,7 +489,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | Restaurant POS | Tables & Orders | `/restaurant` | Web view | |
 | Restaurant POS | Invoices & Refunds | `/restaurant/orders` | Web view | |
 | Restaurant POS | Payment Reminders | `/restaurant/reminders` | Web view | |
@@ -536,7 +536,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | Products | Product List | `/electric/products` | Web view | |
 | Products | Product Categories | `/electric/categories` | Web view | |
 | Sales | New Sales Invoice | `/electric/sales/new` | Web view | |
@@ -604,7 +604,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
 | Settings | Online Payments | `/settings/payments` | Web view | |
@@ -702,7 +702,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Purchase Cell | Utilities > Generate Barcode | `/utilities/barcode` | Web view | |
 | Purchase Cell | Utilities > Financial Closing | `/utilities/financial-closing` | Native | |
 | Purchase Cell | Utilities > View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Purchase Cell | Utilities > Audit Detail | `/utilities/audit` | Web view | |
+| Purchase Cell | Utilities > Audit Detail | `/utilities/audit` | Native | |
 | Store | Stationery & Printing Store | `/hospital/store/stationery` | Native | |
 | Store | General Store | `/hospital/store/general` | Native | |
 | Store | Lab Store | `/hospital/store/lab` | Native | |
@@ -769,7 +769,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | Settings | Clinic Profile | `/clinic/settings/profile` | Native | |
 | Settings | Users | `/clinic/settings/users` | Web view | |
 
@@ -838,7 +838,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | IMEI Register | IMEI Register | `/mobile/imei` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
@@ -914,7 +914,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | Measurements | Measurements | `/cloth/measurements` | Web view | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
@@ -953,7 +953,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
 | Settings | Online Payments | `/settings/payments` | Web view | |
@@ -999,7 +999,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
 | Settings | Online Payments | `/settings/payments` | Web view | |
@@ -1037,7 +1037,7 @@ Not in the app yet (hospital): user logins and e-procurement vendor logins (they
 | Utilities | Generate Barcode | `/utilities/barcode` | Web view | |
 | Utilities | Financial Closing | `/utilities/financial-closing` | Native | |
 | Utilities | View Financial Closing | `/utilities/financial-closing/history` | Native | |
-| Utilities | Audit Detail | `/utilities/audit` | Web view | |
+| Utilities | Audit Detail | `/utilities/audit` | Native | |
 | Settings | General Settings | `/settings` | Web view | |
 | Settings | Website | `/settings/website` | Web view | |
 | Settings | Online Payments | `/settings/payments` | Web view | |

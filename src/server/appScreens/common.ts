@@ -9,6 +9,7 @@ import { localDate } from "../../lib/localDate.ts";
 import { BUSINESS_TYPES } from "../../config/businessTypes.ts";
 import { join, ONCE_AUDIT, websiteModule, type S } from "./website-module";
 import { moreCommonPages } from "./common-more";
+import { auditPages } from "./common-audit";
 import { dmy, more, num, pick, rs, shown, str, strOrNull, type Page, type Row, type Screen } from "./types";
 
 const matches = (q: string | undefined, ...texts: (string | null | undefined)[]) => {
@@ -210,6 +211,7 @@ export const commonPages: Record<string, Page<S>> = {
   "/banks/statement": statement,
   "/banks/summary": summary,
   ...moreCommonPages,
+  ...auditPages,
 };
 
 /** Business types whose menu has Products > Assign To Supplier and Flat Discounts. */

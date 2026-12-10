@@ -139,3 +139,43 @@ test("a flat discount is set and removed, and a product is assigned to a supplie
   assert.equal(figure(await view(shop, "/products/assign-supplier", { supplier: "sp1" }), "Assigned products"), "0");
   await assert.rejects(view(other, "/products/assign-supplier", { supplier: "sp1" }), /./);
 });
+
+test("a stock audit is started once, counted, closed with its report, and deleted with a reason", async () => {
+  run(`INSERT INTO products (id, tenant_id, name, created_at, updated_at) VALUES ('p1', 't1', 'Panadol', ?, ?)`, T, T);
+  run(`INSERT INTO product_batches (id, tenant_id, product_id, qty, purchase_price, created_at, updated_at) VALUES ('ba1', 't1', 'p1', 10, 20, ?, ?)`, T, T);
+  const start = action(await view(shop, "/utilities/audit"), "Start stock audit");
+  const id = randomUUID();
+  await send(shop, "/utilities/audit", start, {}, id);
+  await send(shop, "/utilities/audit", start, {}, id);
+  assert.equal(count("audits"), 1);
+  const open = rows(await view(shop, "/utilities/audit"))[0].open!;
+  let audit = await view(shop, open.page, open.params);
+  assert.equal(figure(audit, "Counted"), "0 of 1");
+  await assert.rejects(send(shop, "/utilities/audit", action(audit, "Close audit")), /not counted/);
+  await assert.rejects(send(shop, "/utilities/audit", action(audit, "Enter count"), { qty: "-1" }), /negative/);
+  await send(shop, "/utilities/audit", action(audit, "Enter count"), { qty: "7" });
+  audit = await view(shop, open.page, open.params);
+  await send(shop, "/utilities/audit", action(audit, "Close audit"));
+  const report = await view(shop, open.page, open.params);
+  assert.equal(figure(report, "Short"), "Rs 60");
+  assert.equal(rows(report)[0].pill?.text, "-3");
+  await assert.rejects(view(other, open.page, open.params), /not found/);
+});
+
+test("an audit made by hand takes products, changes a count and removes it", async () => {
+  run(`INSERT INTO products (id, tenant_id, name, created_at, updated_at) VALUES ('p1', 't1', 'Panadol', ?, ?)`, T, T);
+  await send(shop, "/utilities/audit", action(await view(shop, "/utilities/audit"), "New audit by hand"), { name: "Shelf A" });
+  const params = rows(await view(shop, "/utilities/audit"))[0].open!.params;
+  const found = await view(shop, "/utilities/audit", { ...params, add: "1", q: "Pana" });
+  await send(shop, "/utilities/audit", action(found, "Add"), { qty: "4" });
+  let audit = await view(shop, "/utilities/audit", params);
+  assert.equal(rows(audit)[0].pill?.text, "+4");
+  await send(shop, "/utilities/audit", action(audit, "Enter count"), { qty: "0" });
+  audit = await view(shop, "/utilities/audit", params);
+  assert.equal(rows(audit)[0].pill?.text, "Matched");
+  await send(shop, "/utilities/audit", action(audit, "Remove"));
+  audit = await view(shop, "/utilities/audit", params);
+  assert.equal(rows(audit).length, 0);
+  await send(shop, "/utilities/audit", action(audit, "Delete"), { reason: "Test" });
+  assert.equal(rows(await view(shop, "/utilities/audit")).length, 0);
+});
