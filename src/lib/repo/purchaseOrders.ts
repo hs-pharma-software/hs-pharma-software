@@ -20,6 +20,7 @@ import { useAuthStore } from "../../store/authStore";
 import { productsRepo } from "./products";
 import { uomsRepo } from "./uoms";
 import { SERVER_DB, desktopViaServer, serverJson } from "../serverMode";
+import { serverHere } from "../serverHere";
 import type { ItemOption, VendorOption } from "../../server/vendorPortal";
 
 export type { ItemOption, VendorOption } from "../../server/vendorPortal";
@@ -145,7 +146,7 @@ export async function createRfq(x: RfqInput): Promise<Rfq> {
   }
   for (const v of vendorIds) await rfqVendorsRepo.create({ rfq_id: rfq.id, vendor_id: v, status: "requested" });
   // The items join the shared list every hospital searches (a failure here never stops the request).
-  if (eprocurementOnline()) {
+  if (eprocurementOnline() && !serverHere()) {
     await ep({ action: "recordItems", items: items.map((i) => ({ name: i.productName, uom: i.uom, specification: i.specification })) }).catch(() => undefined);
   }
   return rfq;

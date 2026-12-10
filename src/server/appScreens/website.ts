@@ -32,7 +32,7 @@ async function session(env: ScreenEnv): Promise<{ user: SessionUser; tenant: Ses
   const c = env.caller;
   if (!c.tenantId) throw new HttpError(403, "This login is not attached to a business.");
   const u = (await env.sql.execute(`SELECT username, display_name FROM users WHERE id = ? AND tenant_id = ?`, [c.userId, c.tenantId])).rows[0];
-  const t = (await env.sql.execute(`SELECT name FROM tenants WHERE id = ?`, [c.tenantId])).rows[0];
+  const t = (await env.sql.execute(`SELECT name, eprocurement_allowed FROM tenants WHERE id = ?`, [c.tenantId])).rows[0];
   return {
     user: {
       id: c.userId, username: String(u?.username ?? ""), displayName: u?.display_name == null ? null : String(u.display_name), role: c.role,
@@ -40,7 +40,7 @@ async function session(env: ScreenEnv): Promise<{ user: SessionUser; tenant: Ses
     },
     tenant: {
       id: c.tenantId, name: String(t?.name ?? ""), subscriptionStatus: "active", subscriptionExpiresAt: null, allowedModules: [], maxStaffLogins: 0,
-      maxInvoicesPerMonth: null, mrpDiscountPct: 0, sourceTenantId: null, deniedActions: c.tenantDeniedActions ?? [], businessType: c.businessType ?? null,
+      maxInvoicesPerMonth: null, mrpDiscountPct: 0, sourceTenantId: null, deniedActions: c.tenantDeniedActions ?? [], businessType: c.businessType ?? null, eprocurementAllowed: Number(t?.eprocurement_allowed) === 1,
     },
   };
 }

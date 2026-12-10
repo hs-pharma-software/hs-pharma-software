@@ -691,6 +691,34 @@ test("the profit reports and the purchase cell open, and a service bill is saved
   assert.equal(rows(await view(hospital, "/hospital/purchase-cell/services")).length, 0);
 });
 
+test("a request for rates is sent once, the lowest quote is ordered, and the order can be cancelled", async () => {
+  await assert.rejects(view(hospital, "/hospital/purchase-cell/eprocurement"), /does not have/);
+  run(`UPDATE tenants SET eprocurement_allowed = 1 WHERE id = 't1'`);
+  run(`INSERT INTO suppliers (id, tenant_id, name, vendor_no, created_at, updated_at) VALUES ('v1', 't1', 'Al Noor Traders', 'V-1', ?, ?)`, T, T);
+  run(`INSERT INTO suppliers (id, tenant_id, name, vendor_no, created_at, updated_at) VALUES ('v2', 't1', 'Bismillah Stationers', 'V-2', ?, ?)`, T, T);
+  let page = await view(hospital, "/hospital/purchase-cell/eprocurement");
+  const id = randomUUID();
+  const typed = { vendors: ["v1", "v2"], title: "Stationery", lines: "A4 paper, 20, Ream" };
+  assert.match((await send(hospital, "/hospital/purchase-cell/eprocurement", action(page, "New order"), typed, id)).message!, /^RFQ-0001 sent/);
+  assert.equal((await send(hospital, "/hospital/purchase-cell/eprocurement", action(page, "New order"), typed, id)).message, "Already saved.");
+  assert.equal(count("hospital_rfqs"), 1);
+  const rfq = get(`SELECT id FROM hospital_rfqs`).id as string;
+  const item = get(`SELECT id FROM hospital_rfq_items`).id as string;
+  for (const [v, rate] of [["v1", 900], ["v2", 850]] as const) {
+    run(`INSERT INTO hospital_rfq_quotes (id, tenant_id, rfq_id, rfq_item_id, vendor_id, rate, available, created_at, updated_at) VALUES (?, 't1', ?, ?, ?, ?, 1, ?, ?)`, randomUUID(), rfq, item, v, rate, T, T);
+    run(`UPDATE hospital_rfq_vendors SET status = 'quoted' WHERE rfq_id = ? AND vendor_id = ?`, rfq, v);
+  }
+  let detail = await view(hospital, "/hospital/purchase-cell/eprocurement", { rfq });
+  assert.match(rows(detail)[0].detail!, /850/);
+  await send(hospital, "/hospital/purchase-cell/eprocurement", action(detail, "Issue purchase orders"), { [`a_${item}`]: "v2" }, randomUUID());
+  assert.equal(get(`SELECT total FROM hospital_purchase_orders`).total, 17000);
+  detail = await view(hospital, "/hospital/purchase-cell/eprocurement", { tab: "orders" });
+  const po = rows(detail)[0].open!;
+  const order = await view(hospital, po.page, po.params);
+  await send(hospital, po.page, action(order, "Cancel order"), { reason: "Not needed" });
+  assert.equal(get(`SELECT status FROM hospital_purchase_orders`).status, "cancelled");
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);

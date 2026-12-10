@@ -26,7 +26,7 @@ export async function appMenu(sql: Sql, caller: Caller): Promise<Set<string>> {
     ? ((await sql.execute(`SELECT allowed_modules FROM subscription_plans WHERE id = ?`, [tenant.subscription_plan_id])).rows[0] as Row | undefined)
     : undefined;
   const pra = (await sql.execute(`SELECT value FROM settings WHERE key = ?`, [`${T}::pra_server_managed`])).rows[0]?.value === "true";
-  const nav = visibleNavFor(businessType(String(tenant.business_type ?? "")).id, allowedModules(tenant, plan), caller.role === "staff" ? caller.permissions ?? null : null, { pra });
+  const nav = visibleNavFor(businessType(String(tenant.business_type ?? "")).id, allowedModules(tenant, plan), caller.role === "staff" ? caller.permissions ?? null : null, { pra, eprocurement: Number(tenant.eprocurement_allowed) === 1 });
   const paths = new Set<string>();
   const add = (items: { href: string; children?: unknown }[]) => {
     for (const i of items) {

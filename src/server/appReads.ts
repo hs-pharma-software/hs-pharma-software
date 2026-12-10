@@ -79,7 +79,7 @@ export async function appBootstrap(sql: Sql, caller: Caller, requestedBranch: st
   const user = (await sql.execute(`SELECT display_name, username FROM users WHERE id = ?`, [caller.userId])).rows[0] as Row | undefined;
 
   const type = businessType(strOrNull(tenant.business_type));
-  const nav = visibleNavFor(type.id, allowedModules(tenant, plan), caller.role === "staff" ? caller.permissions ?? null : null, { pra: settings.get("pra_server_managed") === "true" });
+  const nav = visibleNavFor(type.id, allowedModules(tenant, plan), caller.role === "staff" ? caller.permissions ?? null : null, { pra: settings.get("pra_server_managed") === "true", eprocurement: Number(tenant.eprocurement_allowed) === 1 });
   const native = new Set<string>(NATIVE_SECTIONS);
   const sections: AppSection[] = nav.map((n) => ({
     key: n.moduleKey, label: n.label, path: n.href, native: native.has(n.moduleKey),
