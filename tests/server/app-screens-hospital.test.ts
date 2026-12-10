@@ -595,6 +595,37 @@ test("radiology set-up is kept, and a technologist starts an examination, is sto
   assert.equal(get(`SELECT status FROM hospital_imaging_orders`).status, "performed");
 });
 
+test("a trainee is placed once, moved and ended, and a record release is requested, approved and handed over", async () => {
+  let page = await view(hospital, "/hospital/hr/trainees");
+  const id = randomUUID();
+  const typed = { name: "Ayesha", program: "MLT (Medical Lab Technology)", institute: "Punjab College", place: "Laboratory › Haematology", start: "2026-12-01" };
+  assert.match((await send(hospital, "/hospital/hr/trainees", action(page, "Add trainee"), typed, id)).message!, /added/);
+  assert.equal((await send(hospital, "/hospital/hr/trainees", action(page, "Add trainee"), typed, id)).message, "Already saved.");
+  page = await view(hospital, "/hospital/hr/trainees");
+  assert.equal(figure(page, "In training now"), "1");
+  await send(hospital, "/hospital/hr/trainees", action(page, "Move to another section"), { place: "Laboratory › Microbiology", from: "2026-12-05" });
+  page = await view(hospital, "/hospital/hr/trainees");
+  assert.match(rows(page).find((r) => r.title === "Ayesha")!.detail!, /Microbiology/);
+  await send(hospital, "/hospital/hr/trainees", action(page, "End training"), { outcome: "completed", on: "2026-12-09" });
+  assert.equal(figure(await view(hospital, "/hospital/hr/trainees"), "In training now"), "0");
+
+  await send(hospital, "/hospital/patients", action(await view(hospital, "/hospital/patients"), "Register patient"), { name: "Zahid", gender: "Male", age_years: "60" });
+  const patient = get(`SELECT id FROM hospital_patients`).id as string;
+  let rec = await view(hospital, "/hospital/records", { tab: "release" });
+  const rid = randomUUID();
+  const ask = { patient, name: "Zahid", type: "Patient", idNo: "35202-1", purpose: "Insurance claim", records: "Discharge summary", authority: "patient" };
+  assert.match((await send(hospital, "/hospital/records", action(rec, "New request"), ask, rid)).message!, /recorded/);
+  assert.equal((await send(hospital, "/hospital/records", action(rec, "New request"), ask, rid)).message, "Already saved.");
+  rec = await view(hospital, "/hospital/records", { tab: "release" });
+  assert.equal(rows(rec)[0].pill!.text, "Waiting for decision");
+  await send(hospital, "/hospital/records", action(rec, "Approve"), { note: "ok" });
+  rec = await view(hospital, "/hospital/records", { tab: "release" });
+  await assert.rejects(send(hospital, "/hospital/records", action(rec, "Record release"), { released: "Discharge summary", copies: "1", idChecked: false }), /identity/);
+  await send(hospital, "/hospital/records", action(rec, "Record release"), { released: "Discharge summary", copies: "1", idChecked: true });
+  assert.equal(get(`SELECT status FROM hospital_record_releases`).status, "released");
+  assert.ok((await view(hospital, "/hospital/records")).sections.length >= 2);
+});
+
 test("another hospital's episode is never reached", async () => {
   run(`INSERT INTO hospital_patients (id, tenant_id, mr_no, name, gender, created_at, updated_at) VALUES ('p2', 't2', 'MR-1', 'Other', 'Male', ?, ?)`, T, T);
   run(`INSERT INTO hospital_episodes (id, tenant_id, episode_no, type, patient_id, date, status, created_at, updated_at) VALUES ('e2', 't2', 'OPD-1', 'opd', 'p2', '2026-12-08', 'open', ?, ?)`, T, T);
