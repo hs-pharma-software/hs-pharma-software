@@ -10,7 +10,7 @@ const PX_PER_MM = 96 / 25.4;
  * straight to the default Windows printer, with no print dialog. Falls back
  * to the browser dialog outside the desktop app or if WebView2 can't print
  * silently. `area` is measured so thermal rolls get an exact page length. */
-export async function printDirect(paper: PaperSize, area?: HTMLElement | null): Promise<void> {
+export async function printDirect(paper: PaperSize, area?: HTMLElement | null, printer?: string): Promise<void> {
   const p = PAPERS.find((x) => x.id === paper)!;
   // Logos (pharmacy, FBR) must be loaded or they print blank.
   if (area) {
@@ -26,17 +26,27 @@ export async function printDirect(paper: PaperSize, area?: HTMLElement | null): 
   }
   const heightMm =
     paper === "a4" ? 297 : paper === "a5" ? 210 : Math.ceil((area?.scrollHeight ?? 600) / PX_PER_MM) + p.marginMm * 2 + 5;
+  await printSize(p.widthMm, heightMm, p.marginMm, printer);
+}
+
+/** Prints the page's `.print-area` at a paper size in millimetres (such as a
+ * small label): the default printer in the apps (or `printer`, a name from
+ * listPrinters), the browser's dialog on the web. */
+export async function printSize(widthMm: number, heightMm: number, marginMm: number, printer?: string): Promise<void> {
+  const to = printer ? { printer } : {};
   // The MAVIN Windows app: straight to Windows' default printer, without a dialog.
   const desktop = desktopBridge();
   if (desktop?.printPage) {
-    const r = await desktop.printPage({ widthMm: p.widthMm, heightMm, marginMm: p.marginMm });
-    if (!r.ok) throw new Error(`${r.error} Check the default printer in Windows.`);
+    const r = await desktop.printPage({ widthMm, heightMm, marginMm, ...to });
+    if (!r.ok) throw new Error(`${r.error} Check ${printer ? `the printer "${printer}"` : "the default printer"} in Windows.`);
     return;
   }
   // Mavin Pharmacy Offline: Windows printing through the desktop (default printer, no dialog).
   const local = localBridge();
   if (local) {
-    const r = await local.print({ widthMm: p.widthMm, heightMm, marginMm: p.marginMm, silent: true });
+    const r = await local.print({ widthMm, heightMm, marginMm, silent: true, ...to });
+    // A chosen printer that fails is reported: the dialog would not say which one.
+    if (!r.ok && printer) throw new Error(`${r.error} Check the printer "${printer}" in Windows.`);
     if (!r.ok) { console.warn("silent print failed, falling back to the print dialog", r.error); window.print(); }
     return;
   }
@@ -45,7 +55,7 @@ export async function printDirect(paper: PaperSize, area?: HTMLElement | null): 
     return;
   }
   try {
-    await invoke("print_silent", { widthMm: p.widthMm, heightMm, marginMm: p.marginMm });
+    await invoke("print_silent", { widthMm, heightMm, marginMm });
   } catch (e) {
     console.warn("silent print failed, falling back to the print dialog", e);
     window.print();
@@ -71,4 +81,16 @@ export function fitToA4Page(area: HTMLElement | null): () => void {
   const scale = height > pageHeight * 0.98 ? Math.max(0.75, (pageHeight * 0.97) / height) : 1;
   area.style.zoom = scale < 1 ? String(scale) : prev.zoom;
   return () => { area.style.zoom = prev.zoom; };
+}
+
+export interface PrinterChoice { name: string; label: string }
+
+/** The printers Windows has on this computer, or null where one can't be chosen
+ * (a web browser, or an app from before printers could be picked). */
+export async function listPrinters(): Promise<PrinterChoice[] | null> {
+  const ask = desktopBridge()?.printers ?? localBridge()?.printers;
+  if (!ask) return null;
+  const r = await ask();
+  if (!r.ok) throw new Error(r.error);
+  return r.value;
 }

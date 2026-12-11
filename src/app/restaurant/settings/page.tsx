@@ -8,6 +8,7 @@ import { restaurant } from "@/lib/restaurant";
 import { REST_SETTINGS } from "@/lib/restaurant/store";
 import { useCan } from "@/lib/actionPermissions";
 import { Note, RestGuard, useAction, useLoad } from "@/components/restaurant/ui";
+import { PrinterSettings } from "@/components/restaurant/PrinterSettings";
 
 export default function RestaurantSettingsPage() {
   return (
@@ -33,6 +34,7 @@ function Settings() {
   return (
     <div className="max-w-3xl space-y-4">
       <PageHeader title="Billing & Tax" />
+      <PrinterSettings />
       {!canEdit && <Note tone="amber">You can view these settings; changing them needs the &quot;Tax and PRA settings&quot; permission.</Note>}
       <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/[0.05]">
         <h2 className="mb-1 text-base font-semibold">Sales tax</h2>

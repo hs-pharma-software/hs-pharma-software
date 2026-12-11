@@ -10,6 +10,7 @@ import { restaurant, errorText, fiscalize } from "@/lib/restaurant";
 import { tableDisplayStatus, type KitchenStatus, type PayMethod, type TableStatus } from "@/lib/restaurant/engine";
 import type { OrderItemRow, OrderRow } from "@/lib/restaurant/store";
 import { useCan } from "@/lib/actionPermissions";
+import { restPrinters } from "@/lib/restaurant/printers";
 import { Badge, KITCHEN_BADGE, Note, ORDER_TYPE_LABEL, RestGuard, money, useAction, useLoad, usePrinter, useReceiptBusiness, type ReceiptData } from "@/components/restaurant/ui";
 
 const STATUS_STYLE: Record<string, { label: string; cls: string }> = {
@@ -201,6 +202,10 @@ function OrderScreen({ orderId, onClose, onSwitch, printer, business, praTexts }
       const mark = await restaurant.markKotPrinted(t.kot.id);
       const full = await restaurant.kotWithItems(t.kot.id);
       printer.print({ kind: "kot", data: { ...full, reprint: mark.reprint, copy: mark.copy } });
+    }
+    if (restPrinters().customerSlip) {
+      const full = await restaurant.getOrder(orderId);
+      printer.print({ kind: "slip", data: { order: full.order, items: full.items, business, tableName } });
     }
     refresh();
   }

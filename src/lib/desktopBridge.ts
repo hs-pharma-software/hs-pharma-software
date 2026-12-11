@@ -79,8 +79,10 @@ interface Bridge {
   moduleCall?(a: { module: string; fn: string; args: unknown[] }): Promise<Res<{ result: unknown; offlineRef: string; callId: string }>>;
   syncNow(): Promise<Res<DesktopStatus>>;
   printText(text: string): Promise<Res<boolean>>;
-  /** The page's print area on the default printer, without a dialog (desktop 0.3.10+). */
-  printPage?(a: { widthMm: number; heightMm: number; marginMm: number }): Promise<Res<boolean>>;
+  /** The page's print area on the default printer, without a dialog (desktop 0.3.10+), or on `printer` (desktop 0.5.1+). */
+  printPage?(a: { widthMm: number; heightMm: number; marginMm: number; printer?: string }): Promise<Res<boolean>>;
+  /** The printers Windows has on this computer (desktop 0.5.1+). */
+  printers?(): Promise<Res<{ name: string; label: string }[]>>;
   /** Four ruler slips on the default printer, each with another page setup, to find where blank space at the top comes from (desktop 0.4.12+). */
   printTest?(): Promise<Res<boolean>>;
   /** The session of the login last signed in on this computer (opened without a password), or null (desktop 0.3.8+). */

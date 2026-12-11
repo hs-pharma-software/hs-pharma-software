@@ -1315,6 +1315,7 @@ const handlers: Record<string, Handler> = {
   },
   printText: (a) => printReceipt(str(a, 20000, "receipt")),
   printPage: (a) => printPage(a),
+  printers: () => printerList(),
   printTest: () => printRulerTest(),
 };
 
@@ -1338,14 +1339,22 @@ function silentPrint(target: BrowserWindow, options: Electron.WebContentsPrintOp
   return new Promise((resolve, reject) => target.webContents.print({ ...options, silent: true }, (ok, why) => (ok ? resolve(true) : reject(new Error(why === "cancelled" ? "Printing was cancelled." : `The printer did not take the job (${why || "no default printer"}).`)))));
 }
 
-/** The page's print area (an invoice) on the default printer, at the paper size the page asks. */
+async function printerList() {
+  if (!win || win.isDestroyed()) throw new Error("No window.");
+  return (await win.webContents.getPrintersAsync()).map((p) => ({ name: p.name, label: p.displayName || p.name }));
+}
+
+/** The page's print area (an invoice) at the paper size the page asks, on the default printer or the one it names. */
 async function printPage(a: unknown) {
-  const o = a as { widthMm?: unknown; heightMm?: unknown };
+  const o = a as { widthMm?: unknown; heightMm?: unknown; printer?: unknown };
+  const printer = typeof o?.printer === "string" ? o.printer : "";
   const mm = (v: unknown, d: number) => (typeof v === "number" && v > 0 && v < 2000 ? v : d);
   if (!win || win.isDestroyed()) throw new Error("No window.");
   const width = mm(o?.widthMm, 210), height = mm(o?.heightMm, 297);
-  if (!app.isPackaged && process.env.MAVIN_NO_PRINT === "1") { console.log(`[print] page ${width}x${height} mm`); return true; }
-  return silentPrint(win, { printBackground: true, pageSize: { width: Math.round(width * 1000), height: Math.round(height * 1000) }, margins: { marginType: "custom", top: 0, bottom: 0, left: 0, right: 0 } });
+  if (!app.isPackaged && process.env.MAVIN_NO_PRINT === "1") { console.log(`[print] page ${width}x${height} mm${printer ? ` on ${printer}` : ""}`); return true; }
+  // Only a printer Windows lists is used.
+  if (printer && !(await printerList()).some((p) => p.name === printer)) throw new Error(`The printer "${printer}" is not on this computer.`);
+  return silentPrint(win, { ...(printer ? { deviceName: printer } : {}), printBackground: true, pageSize: { width: Math.round(width * 1000), height: Math.round(height * 1000) }, margins: { marginType: "custom", top: 0, bottom: 0, left: 0, right: 0 } });
 }
 
 /** Four short ruler slips on the default printer, each with another page setup (the ways receipts are sent), so a photo

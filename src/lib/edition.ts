@@ -60,7 +60,8 @@ export interface LocalBridge {
   requestCode(): Promise<BridgeResult<{ code: string }>>;
   backup(a: { session: string | null }): Promise<BridgeResult<{ path: string } | null>>;
   restore(a: { session: string | null }): Promise<BridgeResult<{ path: string } | null>>;
-  print(a: { widthMm: number; heightMm: number; marginMm: number; silent: boolean }): Promise<BridgeResult<null>>;
+  print(a: { widthMm: number; heightMm: number; marginMm: number; silent: boolean; printer?: string }): Promise<BridgeResult<null>>;
+  printers?(): Promise<BridgeResult<{ name: string; label: string }[]>>;
   catalogueStatus(): Promise<BridgeResult<CatalogueStatus>>;
   catalogueSync(): Promise<BridgeResult<CatalogueStatus>>;
   audit(a: { session: string | null; limit?: number }): Promise<BridgeResult<Row[]>>;

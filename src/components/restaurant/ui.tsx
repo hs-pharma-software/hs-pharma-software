@@ -10,6 +10,7 @@ import { tenantsRepo } from "@/lib/repo/tenants";
 import { serverJson } from "@/lib/serverMode";
 import { praVerifyUrl } from "@/lib/restaurant/praModel";
 import { printDirect } from "@/lib/print";
+import { restPrinters } from "@/lib/restaurant/printers";
 import type { KotRow, OrderItemRow, OrderRow } from "@/lib/restaurant/store";
 import { BranchPrintLine } from "@/components/branches/BranchSwitcher";
 import { PoweredByFooter } from "@/components/brand/PoweredByFooter";
@@ -271,11 +272,64 @@ export function KotView({ data }: { data: KotData }) {
   );
 }
 
-/** Prints receipts / kitchen tickets one after another on the thermal printer. */
+export interface SlipData {
+  order: OrderRow;
+  items: OrderItemRow[];
+  business: ReceiptData["business"];
+  tableName: string | null;
+}
+
+/** The customer's copy of an order that has just gone to the kitchen. Not a bill:
+ * discount, tax and the PRA number come on the receipt at payment. */
+export function SlipView({ data }: { data: SlipData }) {
+  const { order, items, business, tableName } = data;
+  const lines = items.filter((i) => !i.parent_item_id && i.kitchen_status !== "cancelled");
+  const line = { borderTop: "1px dashed #000", margin: "4px 0" };
+  const row = { display: "flex", justifyContent: "space-between" } as const;
+  return (
+    <div style={{ width: "74mm", fontFamily: "Arial, sans-serif", fontSize: 11, color: "#000", lineHeight: 1.35 }}>
+      <div style={{ textAlign: "center" }}>
+        <div style={{ fontWeight: 700, fontSize: 14 }}>{business.name}</div>
+        {business.phone && <div>Ph: {business.phone}</div>}
+        <div style={{ marginTop: 4, fontWeight: 700, letterSpacing: 1 }}>CUSTOMER ORDER SLIP</div>
+        <div style={{ fontWeight: 700, fontSize: 18 }}>Order #{order.order_no}</div>
+        <div style={{ fontWeight: 700 }}>{tableName ? (/^table/i.test(tableName) ? tableName : `Table ${tableName}`) : ORDER_TYPE_LABEL[order.order_type]}</div>
+        <div>{fmtTime(new Date().toISOString())}</div>
+        {order.customer_name && <div>{order.customer_name}</div>}
+      </div>
+      <div style={line} />
+      {lines.map((i) => (
+        <div key={i.id} style={{ marginBottom: 2 }}>
+          <div style={{ ...row, gap: 6 }}>
+            <span>{i.qty} x {i.name}</span>
+            <span>{i.line_total.toFixed(2)}</span>
+          </div>
+          {mods(i).length > 0 && <div style={{ paddingLeft: 8 }}>+ {mods(i).join(", ")}</div>}
+        </div>
+      ))}
+      <div style={line} />
+      <div style={{ ...row, fontWeight: 700 }}>
+        <span>Total before tax</span>
+        <span>{lines.reduce((s, i) => s + i.line_total, 0).toFixed(2)}</span>
+      </div>
+      <div style={{ textAlign: "center", marginTop: 6, fontSize: 9 }}>This is not a tax invoice. Your receipt is given at payment.</div>
+    </div>
+  );
+}
+
+type PrintJob =
+  | { kind: "receipt"; data: ReceiptData }
+  | { kind: "kot"; data: KotData }
+  | { kind: "slip"; data: SlipData }
+  | { kind: "test"; to: "counter" | "kitchen" };
+
+/** Prints one after another: kitchen tickets on this computer's kitchen printer,
+ * receipts and customer slips on its counter printer. */
 export function usePrinter() {
-  const [job, setJob] = useState<{ kind: "receipt"; data: ReceiptData } | { kind: "kot"; data: KotData } | null>(null);
+  const [job, setJob] = useState<PrintJob | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
-  const queue = useRef<NonNullable<typeof job>[]>([]);
+  const queue = useRef<PrintJob[]>([]);
   const busy = useRef(false);
 
   const next = useCallback(() => {
@@ -292,28 +346,51 @@ export function usePrinter() {
   useEffect(() => {
     if (!job) return;
     const handle = requestAnimationFrame(() => {
-      void printDirect("thermal", area.current).finally(next);
+      const chosen = restPrinters();
+      const toKitchen = job.kind === "kot" || (job.kind === "test" && job.to === "kitchen");
+      void printDirect("thermal", area.current, toKitchen ? chosen.kitchen : chosen.counter)
+        .catch((e) => setError(`${toKitchen ? "The kitchen ticket" : "The counter slip"} did not print. ${errorText(e)}`))
+        .finally(next);
     });
     return () => cancelAnimationFrame(handle);
   }, [job, next]);
 
   const print = useCallback(
-    (j: NonNullable<typeof job>) => {
+    (j: PrintJob) => {
+      setError(null);
       queue.current.push(j);
       if (!busy.current) next();
     },
     [next]
   );
 
-  const view = job ? (
-    <div className="pointer-events-none fixed inset-0 -z-10 opacity-0 print:z-auto print:opacity-100">
-      <div ref={area} className="print-area bg-white">
-        <BranchPrintLine />
-        {job.kind === "receipt" ? <ReceiptView data={job.data} /> : <KotView data={job.data} />}
-        {job.kind === "receipt" && <PoweredByFooter />}
-      </div>
-    </div>
-  ) : null;
+  const view = (
+    <>
+      {error && (
+        <button type="button" onClick={() => setError(null)} className="fixed bottom-4 left-1/2 z-50 w-[min(92vw,32rem)] -translate-x-1/2 text-left shadow-lg print:hidden">
+          <Note tone="rose">{error} (tap to close)</Note>
+        </button>
+      )}
+      {job && (
+        <div className="pointer-events-none fixed inset-0 -z-10 opacity-0 print:z-auto print:opacity-100">
+          <div ref={area} className="print-area bg-white">
+            <BranchPrintLine />
+            {job.kind === "receipt" && <ReceiptView data={job.data} />}
+            {job.kind === "kot" && <KotView data={job.data} />}
+            {job.kind === "slip" && <SlipView data={job.data} />}
+            {job.kind === "test" && (
+              <div style={{ width: "74mm", fontFamily: "Arial, sans-serif", fontSize: 14, fontWeight: 700, color: "#000", textAlign: "center", padding: "6mm 0" }}>
+                TEST PRINT
+                <br />
+                {job.to === "kitchen" ? "Kitchen printer" : "Counter printer"}
+              </div>
+            )}
+            {(job.kind === "receipt" || job.kind === "slip") && <PoweredByFooter />}
+          </div>
+        </div>
+      )}
+    </>
+  );
 
   return { print, view };
 }

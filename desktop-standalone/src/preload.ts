@@ -4,7 +4,7 @@ import { contextBridge, ipcRenderer } from "electron";
 
 const CALLS = [
   "info", "select", "execute", "batch", "setup", "login", "checkSession", "logout", "setPassword", "recover", "newRecoveryKey",
-  "saveText", "license", "importLicense", "requestCode", "backup", "restore", "print", "catalogueStatus", "catalogueSync", "audit",
+  "saveText", "license", "importLicense", "requestCode", "backup", "restore", "print", "printers", "catalogueStatus", "catalogueSync", "audit",
 ] as const;
 
 contextBridge.exposeInMainWorld("mavinLocal", Object.fromEntries(CALLS.map((c) => [c, (arg?: unknown) => ipcRenderer.invoke(`mp:${c}`, arg)])));

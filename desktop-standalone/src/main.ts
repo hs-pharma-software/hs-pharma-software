@@ -227,16 +227,23 @@ const handlers: Record<string, Handler> = {
     return { path: file };
   },
   print: async (a) => {
-    const o = a as { widthMm?: unknown; heightMm?: unknown; marginMm?: unknown; silent?: unknown };
+    const o = a as { widthMm?: unknown; heightMm?: unknown; marginMm?: unknown; silent?: unknown; printer?: unknown };
+    const printer = typeof o?.printer === "string" ? o.printer : "";
     const mm = (v: unknown, d: number) => (typeof v === "number" && v > 0 && v < 2000 ? v : d);
     if (!win) throw new Error("No window.");
     if (TEST.pdf) { writeFileSync(TEST.pdf, await win.webContents.printToPDF({ printBackground: true, pageSize: { width: mm(o?.widthMm, 210) / 25.4, height: mm(o?.heightMm, 297) / 25.4 } })); return null; }
+    // Only a printer Windows lists is used.
+    if (printer && !(await win.webContents.getPrintersAsync()).some((p) => p.name === printer)) throw new Error(`The printer "${printer}" is not on this computer.`);
     await new Promise<void>((resolve, reject) => win!.webContents.print({
-      silent: o?.silent !== false, printBackground: true,
+      silent: o?.silent !== false, printBackground: true, ...(printer ? { deviceName: printer } : {}),
       pageSize: { width: Math.round(mm(o?.widthMm, 210) * 1000), height: Math.round(mm(o?.heightMm, 297) * 1000) },
       margins: { marginType: "custom", top: 0, bottom: 0, left: 0, right: 0 },
     }, (ok, why) => (ok || why === "cancelled" ? resolve() : reject(new Error(why || "Printing failed.")))));
     return null;
+  },
+  printers: async () => {
+    if (!win) throw new Error("No window.");
+    return (await win.webContents.getPrintersAsync()).map((p) => ({ name: p.name, label: p.displayName || p.name }));
   },
   catalogueStatus: () => catalogue.status(),
   catalogueSync: () => catalogue.sync(true),
