@@ -38,9 +38,45 @@ const GROUP_COLOR: Record<ProductGroup, string> = {
   Pharmacy: "#0b2a6b", Retail: "#1e88e5", Distribution: "#7c3aed", Healthcare: "#0d9488", "Food & Events": "#ea580c", "Contractor Billing": "#475569",
 };
 
+/** PrintLey by Mavin is a separate service with its own website, so its card
+ * leaves mavin.pk instead of opening a product page here. */
+const PRINTLEY_URL = "https://printley.mavin.pk";
+const PRINT_SHOPS = "Print Shops";
+
+function PrintLeyCard() {
+  return (
+    <li>
+      <a href={PRINTLEY_URL} className="sol-card">
+        <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:12}}>
+          <span aria-hidden style={{
+            width:46,height:46,flexShrink:0,borderRadius:12,
+            display:"flex",alignItems:"center",justifyContent:"center",
+            background:"#7405bc12",border:"1.5px solid #7405bc30",
+          }}><img src="/printley-mark.png" alt="" width={30} height={29} /></span>
+          <div style={{minWidth:0}}>
+            <p style={{fontSize:11,fontWeight:700,letterSpacing:".06em",textTransform:"uppercase",color:"#7405bc"}}>{PRINT_SHOPS}</p>
+            <h3 style={{fontSize:16,fontWeight:700,letterSpacing:"-.01em",color:"#0f172a"}}>PrintLey by Mavin</h3>
+          </div>
+        </div>
+        <p style={{fontSize:13.5,color:"#475569",lineHeight:1.55,marginBottom:12}}>Scan, Pay, Print: customers send their files from their phone and your printer does the rest.</p>
+        <ul style={{listStyle:"none",padding:0,margin:"0 0 14px",display:"flex",flexDirection:"column",gap:6}}>
+          {["One QR code for your counter", "Customers see the price before paying", "Separate printers for black & white and colour", "Android app and Windows shop program", "Files deleted after printing"].map((f) => (
+            <li key={f} style={{display:"flex",gap:8,fontSize:13,color:"#334155",lineHeight:1.4}}>
+              <span aria-hidden style={{color:"#16a34a",fontWeight:800}}>✓</span>{f}
+            </li>
+          ))}
+        </ul>
+        <div style={{marginTop:"auto"}}>
+          <span style={{fontSize:13,fontWeight:700,color:"#7405bc"}}>Open PrintLey →</span>
+        </div>
+      </a>
+    </li>
+  );
+}
+
 /** The landing page (www.mavin.pk and the app's address); src/app/page.tsx adds its metadata. */
 export function LandingPage() {
-  const [group, setGroup] = useState<ProductGroup | "All">("All");
+  const [group, setGroup] = useState<ProductGroup | typeof PRINT_SHOPS | "All">("All");
   const link = useLinks();
   const solutions = SITE_PRODUCTS.filter((p) => group === "All" || p.group === group);
   return (
@@ -197,14 +233,15 @@ export function LandingPage() {
             </div>
 
             <div role="group" aria-label="Filter by sector" style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"center",marginBottom:28}}>
-              {(["All", ...PRODUCT_GROUPS] as const).map((g) => (
+              {(["All", ...PRODUCT_GROUPS, PRINT_SHOPS] as const).map((g) => (
                 <button key={g} type="button" className="sol-tab" aria-pressed={group === g} onClick={() => setGroup(g)}>
-                  {g}{g !== "All" && <span style={{opacity:.6,marginLeft:6}}>{SITE_PRODUCTS.filter((p) => p.group === g).length}</span>}
+                  {g}{g !== "All" && <span style={{opacity:.6,marginLeft:6}}>{g === PRINT_SHOPS ? 1 : SITE_PRODUCTS.filter((p) => p.group === g).length}</span>}
                 </button>
               ))}
             </div>
 
             <ul style={{listStyle:"none",padding:0,margin:0,display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,300px),1fr))",gap:18}}>
+              {(group === "All" || group === PRINT_SHOPS) && <PrintLeyCard />}
               {solutions.map((p) => {
                 const facts = productFacts(p);
                 const color = GROUP_COLOR[p.group];
