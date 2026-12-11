@@ -1,0 +1,10 @@
+This folder holds SumatraPDF 3.6.1, an unmodified copy of the free PDF reader
+by Krzysztof Kowalczyk and contributors. PrintLey Shop runs it as a separate
+program to send pages to the printer.
+
+SumatraPDF is licensed under the GNU General Public License version 3
+(COPYING.txt); some of its parts use other free licences.
+
+Source code of this version:
+https://github.com/sumatrapdfreader/sumatrapdf/tree/3.6.1rel
+Website: https://www.sumatrapdfreader.org

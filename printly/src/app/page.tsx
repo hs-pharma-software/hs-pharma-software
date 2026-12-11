@@ -31,7 +31,7 @@ const WHO = [
 
 const FAQ = [
   { q: "Do customers have to install the app?", a: "No. Scanning the shop's QR with the phone camera opens the page in the browser. The Android app is there for people who print often, and for shop owners who want to confirm payments on the move." },
-  { q: "What does a shop need?", a: "A Windows computer, the printer you already own, internet, and the free PrintLey Shop program. The program uses SumatraPDF, a free PDF printer, which it asks you to install once." },
+  { q: "What does a shop need?", a: "A Windows computer, the printer you already own, internet, and the free PrintLey Shop program. Everything it needs to print is included." },
   { q: "How does the money reach me?", a: "Cash is paid at your counter. For online transfers, customers pay your own JazzCash, Easypaisa or bank account and you confirm it before printing." },
   { q: "What happens to a customer's file?", a: "It is deleted as soon as it has printed. Uploads that are never paid for are deleted after 30 minutes." },
   { q: "What if the printer or the computer is off?", a: "The paid job waits in the queue and your dashboard shows the printer is offline. A job that cannot be printed within 24 hours is marked for refund." },

@@ -10,5 +10,6 @@ agent/vendor/
 agent/dist/
 desktop/dist/
 desktop/release/
+desktop/vendor/SumatraPDF/SumatraPDF.exe
 public/downloads/
 deploy/downloads/

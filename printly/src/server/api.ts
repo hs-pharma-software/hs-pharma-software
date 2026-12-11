@@ -115,6 +115,7 @@ route("POST", "/auth/logout", async (c) => {
   return Response.json(ok, { headers: { "Set-Cookie": `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0` } });
 });
 route("GET", "/auth/me", (c) => c.session());
+route("POST", "/auth/password", async (c) => (await auth.changePassword(c.db, await c.session(), sessionToken(c.req), await c.body()), ok));
 
 // Shop
 const branchOf = (c: Ctx) => c.url.searchParams.get("branch") || undefined;
@@ -197,7 +198,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     for (const [method, pattern, handler] of routes) {
       const match = req.method === method && pattern.exec(path);
       if (!match) continue;
-      if (path.startsWith("/shop/") || path.startsWith("/admin/") || path === "/auth/logout") checkOrigin(req);
+      if (path.startsWith("/shop/") || path.startsWith("/admin/") || path === "/auth/logout" || path === "/auth/password") checkOrigin(req);
       const ctx: Ctx = {
         ...deps,
         req,
@@ -215,7 +216,11 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
             throw bad("That request couldn't be read.");
           }
         },
-        session: () => auth.sessionFor(deps.db, sessionToken(req)),
+        async session() {
+          const s = await auth.sessionFor(deps.db, sessionToken(req));
+          if (s.mustChangePassword && path !== "/auth/me" && path !== "/auth/password") throw new AppError(403, "must_change_password", "Set your own password first. Sign in again.");
+          return s;
+        },
         agent: () => printing.agentFromToken(deps.db, bearer(req)),
       };
       const out = await handler(ctx);

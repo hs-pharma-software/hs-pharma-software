@@ -14,6 +14,9 @@ import { client, createAgent } from "../../agent/src/agent.ts";
 import type { Client } from "../../agent/src/agent.ts";
 import { protect, sumatraPath, unprotect, windowsDriver } from "../../agent/src/windows.ts";
 
+// The PDF printer that comes inside the installer, used before any copy already on the computer.
+process.env.PRINTLY_SUMATRA ||= join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "vendor"), "SumatraPDF", "SumatraPDF.exe");
+
 const root = join(import.meta.dirname, "..");
 const dir = process.env.PRINTLY_AGENT_DIR || join(process.env.LOCALAPPDATA || app.getPath("userData"), "PrintLeyAgent");
 const configFile = join(dir, "config.json");

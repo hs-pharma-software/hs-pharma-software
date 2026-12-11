@@ -136,7 +136,7 @@ scanning.
 2. First deployment with Docker, then a Word file through the converter.
 3. Terms, privacy and refund pages (need the business's own decisions).
 4. A security review of the deployed system.
-5. SumatraPDF on each shop computer (or bundled with the installer, after checking its licence).
+5. SumatraPDF is bundled with the installer (GPLv3; licence and source link in `desktop/vendor/SumatraPDF`).
 6. A code-signing certificate for the installer.
 7. Legal advice about the wallet.
 

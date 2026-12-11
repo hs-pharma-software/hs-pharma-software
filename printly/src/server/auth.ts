@@ -20,6 +20,8 @@ export interface Session {
   role: ShopRole | null;
   /** Set when the login is tied to one branch. */
   branchId: string | null;
+  /** Signed in with a one-time password: nothing else works until they set their own. */
+  mustChangePassword: boolean;
 }
 
 export const SESSION_HOURS = 12;
@@ -34,6 +36,14 @@ export function checkEmail(value: unknown): string {
   const email = text(value, "Email").toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad("Enter a valid email address.");
   return email;
+}
+
+/** What is typed to sign in: an email address, or a username the platform gave out. */
+function checkLogin(value: unknown): string {
+  const login = text(value, "Email or username").toLowerCase();
+  if (login.includes("@")) return checkEmail(login);
+  if (!/^[a-z0-9._-]{3,40}$/.test(login)) throw bad("Enter your email address or username.");
+  return login;
 }
 
 const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "shop";
@@ -85,13 +95,13 @@ export async function createInvoice(q: Q, tenantId: string, subscriptionId: stri
 }
 
 export async function login(db: Db, input: Record<string, unknown>, ip: string) {
-  const email = checkEmail(input.email);
+  const email = checkLogin(input.email);
   const password = typeof input.password === "string" ? input.password : "";
   await rateLimit(db, `login:${sha256(`${ip}|${email}`)}`, 8, 900);
   const [user] = await db.query("SELECT * FROM users WHERE email=$1 AND active", [email]);
   // Hash even when there is no such account, so the two cases take the same time.
   const ok = await checkPassword(password, user?.password_hash ?? `scrypt$00$${"0".repeat(128)}`);
-  if (!user || !ok) throw new AppError(401, "bad_login", "Wrong email or password.");
+  if (!user || !ok) throw new AppError(401, "bad_login", "Wrong email, username or password.");
   const token = newToken();
   await db.query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2, now() + make_interval(hours => $3))", [sha256(token), user.id, SESSION_HOURS]);
   return { token };
@@ -102,7 +112,7 @@ export const logout = (db: Db, token: string) => db.query("DELETE FROM sessions 
 export async function sessionFor(db: Db, token: string): Promise<Session> {
   const [row] = token
     ? await db.query(
-        `SELECT u.id, u.name, u.email, u.platform_role, m.tenant_id, m.role, m.branch_id
+        `SELECT u.id, u.name, u.email, u.platform_role, u.must_change_password, m.tenant_id, m.role, m.branch_id
          FROM sessions s JOIN users u ON u.id = s.user_id AND u.active
          LEFT JOIN memberships m ON m.user_id = u.id AND m.active
          WHERE s.token_hash=$1 AND s.expires_at > now() LIMIT 1`,
@@ -110,7 +120,20 @@ export async function sessionFor(db: Db, token: string): Promise<Session> {
       )
     : [];
   if (!row) throw new AppError(401, "signed_out", "Please sign in.");
-  return { userId: row.id, name: row.name, email: row.email, platformRole: row.platform_role, tenantId: row.tenant_id, role: row.role, branchId: row.branch_id };
+  return { userId: row.id, name: row.name, email: row.email, platformRole: row.platform_role, tenantId: row.tenant_id, role: row.role, branchId: row.branch_id, mustChangePassword: row.must_change_password };
+}
+
+/** Sets a password of one's own. Other places signed in with the old one are signed out. */
+export async function changePassword(db: Db, s: Session, token: string, input: Record<string, unknown>) {
+  await rateLimit(db, `password:${s.userId}`, 8, 900);
+  const next = checkNewPassword(input.password);
+  const current = typeof input.current === "string" ? input.current : "";
+  const [user] = await db.query("SELECT password_hash FROM users WHERE id=$1", [s.userId]);
+  if (!(await checkPassword(current, user.password_hash))) throw bad("Your current password isn't right.", "bad_password");
+  if (next === current) throw bad("Choose a password different from the one you were given.", "same_password");
+  await db.query("UPDATE users SET password_hash=$2, must_change_password=false WHERE id=$1", [s.userId, await hashPassword(next)]);
+  await db.query("DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2", [s.userId, sha256(token)]);
+  await audit(db, s.tenantId, s.userId, "user.password_changed", s.userId);
 }
 
 export const can = (s: Session, permission: Permission) => !!s.role && ROLE_PERMISSIONS[s.role].includes(permission);
