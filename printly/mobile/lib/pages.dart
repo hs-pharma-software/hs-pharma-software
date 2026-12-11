@@ -11,9 +11,10 @@ const cardWidthMm = 85.6;
 const cardHeightMm = 53.98;
 const mm = PdfPageFormat.mm;
 
-/// Front and back side by side at real size, [sets] times down an A4 page.
+/// One CNIC copy at real size on A4: front and back side by side on one side of
+/// the paper, or [doubleSided] with the front on page 1 and the back on page 2.
 /// A [purpose] is written across each card so the copy can't be used elsewhere.
-Future<Uint8List> cardCopyPdf(Uint8List front, Uint8List? back, {String purpose = '', int sets = 1, DateTime? date}) {
+Future<Uint8List> cardCopyPdf(Uint8List front, Uint8List? back, {String purpose = '', bool doubleSided = false, DateTime? date}) {
   final images = [pw.MemoryImage(front), if (back != null) pw.MemoryImage(back)];
   final d = date ?? DateTime.now();
   // The PDF's built-in font has Latin letters only.
@@ -43,20 +44,40 @@ Future<Uint8List> cardCopyPdf(Uint8List front, Uint8List? back, {String purpose 
       );
 
   final doc = pw.Document();
-  doc.addPage(pw.Page(
-    pageFormat: PdfPageFormat.a4,
-    margin: pw.EdgeInsets.all(12 * mm),
-    build: (_) => pw.Column(children: [
-      for (var i = 0; i < sets.clamp(1, 4); i++)
-        pw.Padding(
-          padding: pw.EdgeInsets.only(bottom: 10 * mm),
-          child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
-            for (final (n, image) in images.indexed) ...[if (n > 0) pw.SizedBox(width: 6 * mm), card(image)],
+  // Both layouts put the cards in the same place, centred, so the two pages
+  // line up back to back when printed double sided.
+  void page(List<pw.ImageProvider> cards) => doc.addPage(pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: pw.EdgeInsets.all(12 * mm),
+        build: (_) => pw.Column(children: [
+          pw.SizedBox(height: 10 * mm),
+          pw.Row(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
+            for (final (n, image) in cards.indexed) ...[if (n > 0) pw.SizedBox(width: 6 * mm), card(image)],
           ]),
-        ),
-    ]),
-  ));
+        ]),
+      ));
+
+  if (doubleSided) {
+    for (final image in images) {
+      page([image]);
+    }
+  } else {
+    page(images);
+  }
   return doc.save();
+}
+
+/// The names the app gives the files it lays out. The shop's CNIC and photo
+/// sheet prices are found by them, also when the file is printed another day.
+const cardCopyName = 'CNIC copy';
+const cardCopyTwoSidedName = 'CNIC 2-sided';
+String photoSheetName(int count) => 'Photos x$count';
+
+/// What to tell the server a file is: `cnic`, `photos:8`, or nothing.
+String productTag(String name) {
+  if (name.startsWith('$cardCopyName ') || name.startsWith('$cardCopyTwoSidedName ')) return 'cnic';
+  final photos = RegExp(r'^Photos x(\d{1,3}) ').firstMatch(name);
+  return photos == null ? '' : 'photos:${photos.group(1)}';
 }
 
 enum PhotoSize {
@@ -72,6 +93,12 @@ enum PhotoSize {
 
 const _gapMm = 3.0;
 const _marginMm = 8.0;
+
+/// The sheet sizes shops usually price, plus a full page of this size.
+List<int> photoCounts(PhotoSize size) {
+  final full = photosPerPage(size);
+  return [...const [4, 8, 16, 25].where((n) => n < full), full];
+}
 
 /// How many of this size fit on one A4 page.
 int photosPerPage(PhotoSize size) {

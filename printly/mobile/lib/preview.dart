@@ -11,10 +11,12 @@ const _most = 30;
 /// The pages exactly as they will print. For a converted Office file the customer
 /// answers: `false` print it like this, `true` let the shop print the original.
 class PreviewScreen extends StatefulWidget {
-  const PreviewScreen({super.key, required this.api, required this.session, required this.documentId, required this.name, required this.ask});
+  const PreviewScreen({super.key, required this.api, required this.path, required this.headers, required this.name, this.ask = false});
   final Api api;
-  final String session;
-  final String documentId;
+
+  /// Where the PDF is, and the sign-in that may read it.
+  final String path;
+  final Map<String, String> headers;
   final String name;
   final bool ask;
 
@@ -35,7 +37,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
 
   Future<void> _load() async {
     try {
-      final pdf = await widget.api.download('/public/documents/${widget.documentId}/preview', headers: {'x-upload-token': widget.session});
+      final pdf = await widget.api.download(widget.path, headers: widget.headers);
       await for (final page in Printing.raster(pdf, dpi: 90)) {
         final png = await page.toPng();
         if (!mounted) return;

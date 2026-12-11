@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'account.dart';
 import 'api.dart';
 import 'main.dart';
+import 'pages.dart';
 import 'preview.dart';
 import 'shelf.dart';
 import 'store.dart';
@@ -123,6 +124,13 @@ class PrintFile {
   String error;
   bool colour = false;
   bool bothSides = false;
+
+  /// `plain` or `photo` paper, and `normal` or `high` quality.
+  String media = 'plain';
+  String quality = 'normal';
+
+  /// `cnic` or `photos` when the app laid the file out, otherwise empty.
+  String product = '';
   int copies = 1;
   String range = '';
   String kind = '';
@@ -134,9 +142,48 @@ class PrintFile {
   bool get isOffice => const ['docx', 'xlsx', 'pptx'].contains(kind);
   bool get needsCheck => status == 'ready' && isOffice && !checked;
 
-  Map<String, dynamic> item(String paper) => {
+  /// What the shop's printers can do on the chosen paper.
+  Map _can(Map services) => media == 'photo' ? (services['photoPaper'] as Map? ?? const {}) : services;
+
+  bool offersColour(Map services) => _can(services)['colour'] == true;
+  bool offersBothSides(Map services) => _can(services)['duplex'] == true;
+  bool offersHigh(Map services) => (services['highQuality'] as Map?)?[media] == true;
+
+  /// Turns off whatever the shop can't do after a choice is changed.
+  void fit(Map services) {
+    if (media == 'photo' && services['photoPaper'] == null) media = 'plain';
+    if (!offersColour(services)) colour = false;
+    if (!offersBothSides(services)) bothSides = false;
+    if (!offersHigh(services)) quality = 'normal';
+  }
+
+  /// The choices that suit what the file is, when it has just been added.
+  void suggest(Map services, String localName) {
+    if (product == 'photos') {
+      if (services['photoPaper'] != null) media = 'photo';
+      colour = true;
+    }
+    if (product == 'cnic') bothSides = localName.startsWith(cardCopyTwoSidedName);
+    fit(services);
+  }
+
+  /// A4 when the shop has it, otherwise the first size it does have.
+  String paperFor(Map services) {
+    final list = (_can(services)['paper'] as List?) ?? const [];
+    return list.isEmpty || list.contains('A4') ? 'A4' : '${list.first}';
+  }
+
+  Map<String, dynamic> item(Map services) => {
         'documentId': id,
-        'options': {'paper': paper, 'colour': colour, 'duplex': bothSides && pages > 1 ? 'long' : 'none', 'copies': copies, 'pages': range.trim().isEmpty ? 'all' : range.trim()},
+        'options': {
+          'paper': paperFor(services),
+          'media': media,
+          'quality': quality,
+          'colour': colour,
+          'duplex': bothSides && pages > 1 ? 'long' : 'none',
+          'copies': copies,
+          'pages': range.trim().isEmpty ? 'all' : range.trim(),
+        },
       };
 }
 
@@ -222,15 +269,16 @@ class _ShopScreenState extends State<ShopScreen> {
 
   Map<String, String> get _auth => {'x-upload-token': _session ?? ''};
 
-  String get _paper {
-    final list = ((_shop?['services'] as Map?)?['paper'] as List?) ?? const [];
-    return list.isEmpty || list.contains('A4') ? 'A4' : '${list.first}';
-  }
+  Map get _services => (_shop?['services'] as Map?) ?? const {};
 
   Future<void> _upload(String name, Uint8List bytes) async {
     _session ??= (await widget.api.call('/public/shops/${widget.slug}/sessions', method: 'POST') as Map)['token'] as String;
-    final doc = await widget.api.call('/public/documents', bytes: bytes, headers: {..._auth, 'x-file-name': Uri.encodeComponent(name)}) as Map;
-    _files.add(PrintFile('${doc['id']}', '${doc['fileName']}', (doc['pages'] as num?)?.toInt() ?? 0, '${doc['status']}', '')..kind = '${doc['kind']}');
+    final tag = productTag(name);
+    final doc = await widget.api.call('/public/documents', bytes: bytes, headers: {..._auth, 'x-file-name': Uri.encodeComponent(name), if (tag.isNotEmpty) 'x-product': tag}) as Map;
+    _files.add(PrintFile('${doc['id']}', '${doc['fileName']}', (doc['pages'] as num?)?.toInt() ?? 0, '${doc['status']}', '')
+      ..kind = '${doc['kind']}'
+      ..product = '${doc['product'] ?? ''}'
+      ..suggest(_services, name));
     if (doc['status'] == 'converting') _converting ??= Timer.periodic(const Duration(seconds: 3), (_) => _checkConversion());
   }
 
@@ -270,7 +318,7 @@ class _ShopScreenState extends State<ShopScreen> {
         await _price();
       });
 
-  List<Map<String, dynamic>> get _items => [for (final f in _files.where((f) => f.status == 'ready')) f.item(_paper)];
+  List<Map<String, dynamic>> get _items => [for (final f in _files.where((f) => f.status == 'ready')) f.item(_services)];
 
   /// The server's price. An older answer arriving late is ignored.
   Future<void> _price() async {
@@ -303,7 +351,7 @@ class _ShopScreenState extends State<ShopScreen> {
 
   Future<void> _preview(PrintFile file) async {
     final shopPrints = await Navigator.of(context)
-        .push<bool>(MaterialPageRoute(builder: (_) => PreviewScreen(api: widget.api, session: _session ?? '', documentId: file.id, name: file.name, ask: file.isOffice)));
+        .push<bool>(MaterialPageRoute(builder: (_) => PreviewScreen(api: widget.api, path: '/public/documents/${file.id}/preview', headers: _auth, name: file.name, ask: file.isOffice)));
     if (shopPrints == null || !mounted) return;
     await _run(() async {
       if (shopPrints != file.shopPrints) {
@@ -356,6 +404,8 @@ class _ShopScreenState extends State<ShopScreen> {
           for (final file in _files) _fileCard(file, services),
           if (_items.isNotEmpty) ...[
             const SizedBox(height: 8),
+            Text(t('The shop can view your file to check it before printing.'), style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 8),
             Text('How will you pay?', style: Theme.of(context).textTheme.titleMedium),
             Wrap(spacing: 8, children: [
               if (payments['cash'] == true) ChoiceChip(label: const Text('Cash at the counter'), selected: _method == 'cash', onSelected: (_) => setState(() => _method = 'cash')),
@@ -392,6 +442,15 @@ class _ShopScreenState extends State<ShopScreen> {
     );
   }
 
+  /// One setting, with its choices side by side.
+  Widget _choice(String label, List<(String, String)> options, String chosen, ValueChanged<String> pick) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t(label), style: const TextStyle(fontWeight: FontWeight.w600)),
+          Wrap(spacing: 8, children: [for (final (value, name) in options) ChoiceChip(label: Text(t(name)), selected: chosen == value, onSelected: (_) => pick(value))]),
+        ]),
+      );
+
   Widget _fileCard(PrintFile file, Map services) => Card(
         key: ValueKey(file.id),
         child: Padding(
@@ -413,10 +472,17 @@ class _ShopScreenState extends State<ShopScreen> {
                 if (file.shopPrints) Text(t('The shop will print this file for you.')),
                 TextButton.icon(onPressed: _busy ? null : () => _preview(file), icon: const Icon(Icons.visibility_outlined), label: Text(t('Preview'))),
               ],
-              Wrap(spacing: 8, children: [
-                if (services['colour'] == true) FilterChip(label: const Text('Colour'), selected: file.colour, onSelected: (v) => _change(() => file.colour = v)),
-                if (services['duplex'] == true && file.pages > 1) FilterChip(label: const Text('Both sides'), selected: file.bothSides, onSelected: (v) => _change(() => file.bothSides = v)),
-              ]),
+              if (services['photoPaper'] != null)
+                _choice('Paper type', const [('plain', 'Plain paper'), ('photo', 'Photo paper')], file.media, (v) => _change(() {
+                  file.media = v;
+                  file.fit(services);
+                })),
+              if (file.offersColour(services)) _choice('Colour', const [('bw', 'Black & white'), ('colour', 'Colour')], file.colour ? 'colour' : 'bw', (v) => _change(() => file.colour = v == 'colour')),
+              if (file.offersBothSides(services) && file.pages > 1)
+                _choice('Sides', const [('one', 'Single side'), ('both', 'Double sided')], file.bothSides ? 'both' : 'one', (v) => _change(() => file.bothSides = v == 'both')),
+              if (file.product == 'cnic' && file.pages > 1 && !file.offersBothSides(services))
+                Text(t('This shop can’t print double sided, so the front and back come on two sheets.')),
+              if (file.offersHigh(services)) _choice('Print quality', const [('normal', 'Normal'), ('high', 'High')], file.quality, (v) => _change(() => file.quality = v)),
               Row(children: [
                 const Text('Copies'),
                 IconButton(tooltip: 'One copy less', onPressed: file.copies > 1 ? () => _change(() => file.copies--) : null, icon: const Icon(Icons.remove_circle_outline)),

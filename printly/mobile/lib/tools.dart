@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_document_scanner/google_mlkit_document_scanner.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
@@ -11,6 +12,7 @@ import 'api.dart';
 import 'files.dart';
 import 'main.dart';
 import 'pages.dart';
+import 'photo.dart';
 import 'shelf.dart';
 import 'store.dart';
 import 'words.dart';
@@ -72,7 +74,7 @@ class ReadyScreen extends StatelessWidget {
       );
 }
 
-/// Both sides of a CNIC on one page, at real size.
+/// Both sides of a CNIC at real size: on one side of the paper, or back to back.
 class CardCopyScreen extends StatefulWidget {
   const CardCopyScreen({super.key, required this.api, required this.store, required this.shelf});
   final Api api;
@@ -87,7 +89,7 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
   Uint8List? _front;
   Uint8List? _back;
   final _purpose = TextEditingController();
-  int _sets = 1;
+  bool _twoSided = false;
   bool _busy = false;
 
   Future<void> _capture(bool front) async {
@@ -100,10 +102,10 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
 
   Future<void> _make() async {
     setState(() => _busy = true);
-    final bytes = await cardCopyPdf(_front!, _back, purpose: _purpose.text, sets: _sets);
+    final bytes = await cardCopyPdf(_front!, _back, purpose: _purpose.text, doubleSided: _twoSided);
     if (!mounted) return;
     setState(() => _busy = false);
-    await _finish(context, widget.api, widget.store, widget.shelf, '${stamp('CNIC copy')}.pdf', bytes);
+    await _finish(context, widget.api, widget.store, widget.shelf, '${stamp(_twoSided ? cardCopyTwoSidedName : cardCopyName)}.pdf', bytes);
   }
 
   Widget _slot(String label, Uint8List? image, VoidCallback tap) => Card(
@@ -145,10 +147,17 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          Text(t('Copies on one page')),
-          Wrap(spacing: 8, children: [for (var n = 1; n <= 4; n++) ChoiceChip(label: Text('$n'), selected: _sets == n, onSelected: (_) => setState(() => _sets = n))]),
+          Text(t('Front and back')),
+          Wrap(spacing: 8, children: [
+            ChoiceChip(label: Text(t('Both on one side')), selected: !_twoSided, onSelected: (_) => setState(() => _twoSided = false)),
+            ChoiceChip(label: Text(t('Double sided')), selected: _twoSided, onSelected: (_) => setState(() => _twoSided = true)),
+          ]),
+          const SizedBox(height: 4),
+          Text(t(_twoSided ? 'Front on one side of the paper, back on the other.' : 'Front and back next to each other on one side of the paper.'), style: Theme.of(context).textTheme.bodySmall),
+          Text(t('You choose the number of copies when you print.'), style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 12),
-          FilledButton.icon(onPressed: _front == null || _busy ? null : _make, icon: const Icon(Icons.check), label: Text(t('Make PDF'))),
+          if (_twoSided && _back == null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t('Scan the back of the card too.'))),
+          FilledButton.icon(onPressed: _front == null || (_twoSided && _back == null) || _busy ? null : _make, icon: const Icon(Icons.check), label: Text(t('Make PDF'))),
           const SizedBox(height: 8),
           Text(t('Prints at the real card size when the shop prints at 100%.'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
         ]),
@@ -165,65 +174,171 @@ class PassportScreen extends StatefulWidget {
   State<PassportScreen> createState() => _PassportScreenState();
 }
 
+/// The backgrounds photo studios offer.
+const _backgrounds = [('White', 0xFFFFFF), ('Light blue', 0xBFDDF5), ('Blue', 0x2F6FC4), ('Grey', 0xD9D9D9), ('Red', 0xB22222)];
+
 class _PassportScreenState extends State<PassportScreen> {
+  /// The photo as taken, upright, and the one shown after editing.
+  Uint8List? _original;
   Uint8List? _photo;
+  PersonMask? _person;
+  int? _background;
+  bool _auto = false;
+  bool _sharpen = false;
+  double _brightness = 0;
+  double _contrast = 0;
   PhotoSize _size = PhotoSize.passport;
   int _count = 8;
   bool _busy = false;
+  bool _editing = false;
+  int _editNo = 0;
+
+  void _say(String message) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t(message))));
+  }
 
   Future<void> _pick(ImageSource source) async {
     try {
       final picked = await ImagePicker().pickImage(source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 92);
-      if (picked == null) return;
-      final bytes = await picked.readAsBytes();
-      if (mounted) setState(() => _photo = bytes);
+      if (picked == null || !mounted) return;
+      setState(() => _editing = true);
+      final prepared = await compute(preparePhoto, await picked.readAsBytes());
+      if (!mounted) return;
+      setState(() {
+        _original = prepared;
+        _photo = prepared;
+        _person = null;
+      });
+      await _apply();
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('That did not work. Please try again.'))));
+      if (mounted) setState(() => _editing = false);
+      _say('That did not work. Please try again.');
     }
   }
 
-  Future<void> _make() async {
-    setState(() => _busy = true);
-    final bytes = await passportPdf(_photo!, _size, _count);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    await _finish(context, widget.api, widget.store, widget.shelf, '${stamp('Photos')}.pdf', bytes);
+  /// Redraws the photo from the original. A slower, older redraw is ignored.
+  Future<void> _apply() async {
+    final original = _original;
+    if (original == null) return;
+    final mine = ++_editNo;
+    setState(() => _editing = true);
+    try {
+      if (_background != null && _person == null) {
+        PersonMask? found;
+        try {
+          found = await findPerson(original);
+        } catch (_) {
+          found = null;
+        }
+        if (mine != _editNo || !mounted) return;
+        if (found == null) {
+          _background = null;
+          _say('The background could not be removed from this photo. Try another one.');
+        }
+        _person = found;
+      }
+      final edited = await editPhoto(original, _person, PhotoEdit(background: _background, auto: _auto, sharpen: _sharpen, brightness: _brightness, contrast: _contrast));
+      if (mine != _editNo || !mounted) return;
+      setState(() => _photo = edited);
+    } catch (_) {
+      if (mine == _editNo) _say('That did not work. Please try again.');
+    }
+    if (mine == _editNo && mounted) setState(() => _editing = false);
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(t('Passport photos'))),
-        body: ListView(padding: const EdgeInsets.all(16), children: [
-          Center(
-            child: Container(
-              width: 180,
-              height: 180 * _size.height / _size.width,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: Theme.of(context).colorScheme.primary, width: 2)),
-              child: _photo == null ? const Center(child: IconChip(Icons.portrait_outlined, size: 72)) : Image.memory(_photo!, fit: BoxFit.cover),
+  void _edit(VoidCallback change) {
+    setState(change);
+    _apply();
+  }
+
+  Future<void> _make(int count) async {
+    setState(() => _busy = true);
+    final bytes = await passportPdf(_photo!, _size, count);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    await _finish(context, widget.api, widget.store, widget.shelf, '${stamp(photoSheetName(count))}.pdf', bytes);
+  }
+
+  Widget _slider(String label, double value, ValueChanged<double> move) => Row(children: [
+        SizedBox(width: 96, child: Text(t(label))),
+        Expanded(child: Slider(value: value, min: -1, max: 1, divisions: 20, label: '${(value * 100).round()}', onChanged: (v) => setState(() => move(v)), onChangeEnd: (_) => _apply())),
+      ]);
+
+  List<Widget> _editor() => [
+        const SizedBox(height: 16),
+        Text(t('Background'), style: const TextStyle(fontWeight: FontWeight.w700)),
+        Wrap(spacing: 8, children: [
+          ChoiceChip(label: Text(t('Keep as it is')), selected: _background == null, onSelected: (_) => _edit(() => _background = null)),
+          for (final (name, colour) in _backgrounds)
+            ChoiceChip(
+              avatar: CircleAvatar(backgroundColor: Color(0xFF000000 | colour), foregroundColor: Colors.grey, child: colour == 0xFFFFFF ? const Icon(Icons.circle_outlined, size: 20) : null),
+              label: Text(t(name)),
+              showCheckmark: false,
+              selected: _background == colour,
+              onSelected: (_) => _edit(() => _background = colour),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(t('Use a photo with a plain, light background.'), textAlign: TextAlign.center),
-          const SizedBox(height: 12),
-          Row(children: [
-            Expanded(child: OutlinedButton.icon(onPressed: () => _pick(ImageSource.camera), icon: const Icon(Icons.photo_camera_outlined), label: Text(t('Take photo')))),
-            const SizedBox(width: 8),
-            Expanded(child: OutlinedButton.icon(onPressed: () => _pick(ImageSource.gallery), icon: const Icon(Icons.photo_library_outlined), label: Text(t('From gallery')))),
-          ]),
-          const SizedBox(height: 16),
-          Text(t('Photo size')),
-          Wrap(spacing: 8, children: [for (final s in PhotoSize.values) ChoiceChip(label: Text(s.label), selected: _size == s, onSelected: (_) => setState(() => _size = s))]),
-          const SizedBox(height: 8),
-          Text(t('Number of photos')),
-          Wrap(spacing: 8, children: [
-            for (final n in [...[4, 8, 16].where((n) => n < photosPerPage(_size)), photosPerPage(_size)])
-              ChoiceChip(label: Text('$n'), selected: _count.clamp(1, photosPerPage(_size)) == n, onSelected: (_) => setState(() => _count = n)),
-          ]),
-          const SizedBox(height: 16),
-          FilledButton.icon(onPressed: _photo == null || _busy ? null : _make, icon: const Icon(Icons.check), label: Text(t('Make PDF'))),
         ]),
-      );
+        const SizedBox(height: 8),
+        Text(t('Enhance'), style: const TextStyle(fontWeight: FontWeight.w700)),
+        Wrap(spacing: 8, children: [
+          FilterChip(avatar: const Icon(Icons.auto_fix_high, size: 18), label: Text(t('Auto light')), showCheckmark: false, selected: _auto, onSelected: (v) => _edit(() => _auto = v)),
+          FilterChip(avatar: const Icon(Icons.deblur, size: 18), label: Text(t('Sharpen')), showCheckmark: false, selected: _sharpen, onSelected: (v) => _edit(() => _sharpen = v)),
+        ]),
+        _slider('Brightness', _brightness, (v) => _brightness = v),
+        _slider('Contrast', _contrast, (v) => _contrast = v),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: TextButton.icon(
+            onPressed: () => _edit(() {
+              _background = null;
+              _auto = false;
+              _sharpen = false;
+              _brightness = 0;
+              _contrast = 0;
+            }),
+            icon: const Icon(Icons.restart_alt),
+            label: Text(t('Undo all changes')),
+          ),
+        ),
+      ];
+
+  @override
+  Widget build(BuildContext context) {
+    final counts = photoCounts(_size);
+    final count = counts.contains(_count) ? _count : counts.last;
+    return Scaffold(
+      appBar: AppBar(title: Text(t('Passport photos'))),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Center(
+          child: Container(
+            width: 180,
+            height: 180 * _size.height / _size.width,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: Theme.of(context).colorScheme.primary, width: 2)),
+            child: Stack(fit: StackFit.expand, children: [
+              _photo == null ? const Center(child: IconChip(Icons.portrait_outlined, size: 72)) : Image.memory(_photo!, fit: BoxFit.cover, gaplessPlayback: true),
+              if (_editing) const Center(child: CircularProgressIndicator()),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: OutlinedButton.icon(onPressed: () => _pick(ImageSource.camera), icon: const Icon(Icons.photo_camera_outlined), label: Text(t('Take photo')))),
+          const SizedBox(width: 8),
+          Expanded(child: OutlinedButton.icon(onPressed: () => _pick(ImageSource.gallery), icon: const Icon(Icons.photo_library_outlined), label: Text(t('From gallery')))),
+        ]),
+        if (_original != null) ..._editor(),
+        const SizedBox(height: 16),
+        Text(t('Photo size')),
+        Wrap(spacing: 8, children: [for (final s in PhotoSize.values) ChoiceChip(label: Text(s.label), selected: _size == s, onSelected: (_) => setState(() => _size = s))]),
+        const SizedBox(height: 8),
+        Text(t('Photos on one page')),
+        Wrap(spacing: 8, children: [for (final n in counts) ChoiceChip(label: Text('$n'), selected: count == n, onSelected: (_) => setState(() => _count = n))]),
+        const SizedBox(height: 16),
+        FilledButton.icon(onPressed: _photo == null || _busy || _editing ? null : () => _make(count), icon: const Icon(Icons.check), label: Text(t('Make PDF'))),
+      ]),
+    );
+  }
 }
 
 /// Reads the words in a photo, on the phone itself.

@@ -19,6 +19,8 @@ interface Doc {
 const isOffice = (kind: string) => ["docx", "xlsx", "pptx"].includes(kind);
 interface Options {
   paper: string;
+  media: "plain" | "photo";
+  quality: "normal" | "high";
   colour: boolean;
   duplex: "none" | "long" | "short";
   copies: number;
@@ -26,15 +28,18 @@ interface Options {
   scaling: "fit" | "actual";
   orientation: "auto";
 }
-const DEFAULTS: Options = { paper: "A4", colour: false, duplex: "none", copies: 1, pages: "all", scaling: "fit", orientation: "auto" };
+const DEFAULTS: Options = { paper: "A4", media: "plain", quality: "normal", colour: false, duplex: "none", copies: 1, pages: "all", scaling: "fit", orientation: "auto" };
 
 function Choice<T>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: [T, string][] }) {
   return (
-    <div className="choices" role="group" aria-label={label}>
-      {options.map(([v, text]) => (
-        <button key={text} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>{text}</button>
-      ))}
-    </div>
+    <>
+      <span className="field-label">{label}</span>
+      <div className="choices" role="group" aria-label={label}>
+        {options.map(([v, text]) => (
+          <button key={text} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>{text}</button>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -112,7 +117,19 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
     };
   }, [itemsKey, token]);
 
-  const change = (id: string, patch: Partial<Options>) => setOptions((o) => ({ ...o, [id]: { ...(o[id] ?? DEFAULTS), ...patch } }));
+  /** Settings the chosen paper can't do are put back, so the price always has an answer. */
+  const change = (id: string, patch: Partial<Options>) =>
+    setOptions((o) => {
+      const next = { ...(o[id] ?? DEFAULTS), ...patch };
+      const services = shop.data?.services;
+      if (next.media === "photo" && services?.photoPaper) {
+        if (!services.photoPaper.colour) next.colour = false;
+        if (!services.photoPaper.duplex) next.duplex = "none";
+        if (!services.photoPaper.paper.includes(next.paper)) next.paper = services.photoPaper.paper[0] ?? "A4";
+      }
+      if (!services?.highQuality[next.media]) next.quality = "normal";
+      return { ...o, [id]: next };
+    });
 
   const previewBytes = async (id: string) => {
     const res = await fetch(`/api/public/documents/${id}/preview`, { headers: headers() });
@@ -192,6 +209,8 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
 
           {docs.map((d) => {
             const o = options[d.id] ?? DEFAULTS;
+            // What the shop can do on the paper this file will print on.
+            const can = o.media === "photo" && s.services.photoPaper ? s.services.photoPaper : s.services;
             const line = quote?.lines.find((l) => l.documentId === d.id);
             const Icon = d.kind === "jpg" || d.kind === "png" ? FileImage : FileText;
             return (
@@ -217,10 +236,12 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
                     {isOffice(d.kind) && checked[d.id] && (
                       <div className="note" role="status"><CheckCircle2 size={20} aria-hidden /><span>{d.shopPrints ? `${t.shopPrints} ${t.letShopNote}` : t.checked}</span></div>
                     )}
-                    {s.services.colour && <Choice label={t.colour} value={o.colour} onChange={(colour) => change(d.id, { colour })} options={[[false, t.bw], [true, t.colour]]} />}
-                    {s.services.duplex && d.pages! > 1 && (
-                      <Choice<Options["duplex"]> label={t.bothLong} value={o.duplex} onChange={(duplex) => change(d.id, { duplex })} options={[["none", t.oneSide], ["long", t.bothLong], ["short", t.bothShort]]} />
+                    {s.services.photoPaper && <Choice<Options["media"]> label={t.paperType} value={o.media} onChange={(media) => change(d.id, media === "photo" && s.services.photoPaper.colour ? { media, colour: true } : { media })} options={[["plain", t.plainPaper], ["photo", t.photoPaper]]} />}
+                    {can.colour && <Choice label={t.colourChoice} value={o.colour} onChange={(colour) => change(d.id, { colour })} options={[[false, t.bw], [true, t.colour]]} />}
+                    {can.duplex && d.pages! > 1 && (
+                      <Choice<Options["duplex"]> label={t.sides} value={o.duplex} onChange={(duplex) => change(d.id, { duplex })} options={[["none", t.oneSide], ["long", t.bothLong], ["short", t.bothShort]]} />
                     )}
+                    {s.services.highQuality[o.media] && <Choice<Options["quality"]> label={t.quality} value={o.quality} onChange={(quality) => change(d.id, { quality })} options={[["normal", t.normal], ["high", t.high]]} />}
                     <div className="row between" style={{ marginBottom: ".85rem" }}>
                       <span className="field-label">{t.copies}</span>
                       <span className="stepper">
@@ -235,10 +256,10 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
                           <input dir="ltr" inputMode="text" placeholder={`1-${d.pages}`} value={o.pages === "all" ? "" : o.pages} onChange={(e) => change(d.id, { pages: e.target.value || "all" })} />
                         </label>
                       )}
-                      {s.services.paper.length > 1 && (
+                      {can.paper.length > 1 && (
                         <label>{t.paper}
                           <select value={o.paper} onChange={(e) => change(d.id, { paper: e.target.value })}>
-                            {s.services.paper.map((p: string) => <option key={p}>{p}</option>)}
+                            {can.paper.map((p: string) => <option key={p}>{p}</option>)}
                           </select>
                         </label>
                       )}
@@ -271,6 +292,7 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
                   </button>
                 ))}
               </div>
+              <p className="muted">{t.shopCanView}</p>
               <Problem text={quoteProblem || order.error} />
               {unchecked && <div className="note warn" role="status"><TriangleAlert size={20} aria-hidden /><span>{t.mustCheck}</span></div>}
               <div className="row between total">

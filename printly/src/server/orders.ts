@@ -6,14 +6,19 @@ import { demoPaymentsOn, limits } from "./config.ts";
 import type { Db, Q } from "./db.ts";
 import { uploadSession } from "./documents.ts";
 import { priceOf, readOptions } from "./pricing.ts";
-import { canPrint, kioskState, onlinePrinters, qrKinds, rates } from "./shop.ts";
+import type { Product } from "./pricing.ts";
+import { canPrint, extraPrices, kioskState, onlinePresets, onlinePrinters, qrKinds, rates } from "./shop.ts";
 import * as wallet from "./wallet.ts";
 import { AppError, audit, bad, conflict, missing, newToken, sha256, shortCode, text, uuid } from "./util.ts";
+
+const productOf = (doc: any): Product | null => (doc.product ? { kind: doc.product, count: doc.product_count ?? 1 } : null);
 
 async function priceItems(q: Q, branchId: string, sessionId: string, items: unknown) {
   if (!Array.isArray(items) || !items.length || items.length > limits.maxFiles) throw bad("Add at least one file.");
   const card = await rates(q, branchId);
   const printers = await onlinePrinters(q, branchId);
+  const presets = await onlinePresets(q, branchId);
+  const extra = await extraPrices(q, branchId);
   const lines = [];
   for (const item of items as any[]) {
     const [doc] = await q.query("SELECT * FROM documents WHERE id=$1 AND session_id=$2 AND deleted_at IS NULL", [uuid(item?.documentId, "File"), sessionId]);
@@ -21,8 +26,8 @@ async function priceItems(q: Q, branchId: string, sessionId: string, items: unkn
     if (doc.status !== "ready") throw conflict("A file is still being prepared. Wait a moment.", "not_ready");
     const options = readOptions(item.options, doc.pages);
     // A file the shop prints by hand doesn't depend on what the automatic printers can do.
-    if (!doc.shop_prints && !canPrint(printers, options)) throw conflict(`The shop's printer can't print ${doc.file_name} with those settings right now.`, "unsupported");
-    lines.push({ documentId: doc.id as string, fileName: doc.file_name as string, byHand: !!doc.shop_prints, options, ...priceOf(options, doc.pages, card) });
+    if (!doc.shop_prints && !canPrint(printers, options, presets)) throw conflict(`The shop's printer can't print ${doc.file_name} with those settings right now.`, "unsupported");
+    lines.push({ documentId: doc.id as string, fileName: doc.file_name as string, byHand: !!doc.shop_prints, options, ...priceOf(options, doc.pages, card, extra, productOf(doc)) });
   }
   return { lines, totalPaisa: lines.reduce((sum, l) => sum + l.pricePaisa, 0) };
 }
@@ -240,6 +245,38 @@ export async function printNow(db: Db, s: Session, orderId: string) {
     const sent = await q.query("UPDATE print_jobs SET state='queued', not_before=now() WHERE order_id=$1 AND state='held' AND NOT by_hand RETURNING id", [order.id]);
     if (!sent.length) throw conflict("This order has already been sent to print.");
     await audit(q, s.tenantId, s.userId, "order.print", order.id);
+  });
+}
+
+const CHANGEABLE = ["paper", "media", "quality", "colour", "duplex", "copies"] as const;
+
+/**
+ * The shop corrects a job's settings before it prints. While the cash is still
+ * to be collected the price follows; once paid, only a change that costs the same.
+ */
+export async function changeJob(db: Db, s: Session, jobId: string, input: any) {
+  requireShop(s, "queue");
+  return db.tx(async (q) => {
+    const [found] = await q.query("SELECT order_id FROM print_jobs WHERE id=$1", [uuid(jobId, "Job")]);
+    if (!found) throw missing("That job");
+    const order = await shopOrder(q, s, found.order_id);
+    const [job] = await q.query("SELECT * FROM print_jobs WHERE id=$1 FOR UPDATE", [jobId]);
+    if (job.state !== "held" || job.by_hand || (order.pay_state !== "awaiting_cash" && order.pay_state !== "paid")) {
+      throw conflict("These settings can't be changed now.");
+    }
+    const [doc] = await q.query("SELECT * FROM documents WHERE id=$1 AND deleted_at IS NULL", [job.document_id]);
+    if (!doc) throw missing("The file");
+    const wanted = { ...job.options };
+    for (const key of CHANGEABLE) if (input?.[key] !== undefined) wanted[key] = input[key];
+    const options = readOptions(wanted, doc.pages);
+    if (!canPrint(await onlinePrinters(q, order.branch_id), options, await onlinePresets(q, order.branch_id))) throw conflict("No printer that is online can print it with those settings.", "unsupported");
+    const priced = priceOf(options, doc.pages, await rates(q, order.branch_id), await extraPrices(q, order.branch_id), productOf(doc));
+    if (order.pay_state === "paid" && priced.pricePaisa !== Number(job.price_paisa)) throw conflict("The customer has already paid, and this change has a different price.", "price_changed");
+    await q.query("UPDATE print_jobs SET options=$2::jsonb, printed_pages=$3, sheets=$4, price_paisa=$5 WHERE id=$1", [job.id, JSON.stringify(options), priced.printedPages, priced.sheets, priced.pricePaisa]);
+    const [{ total }] = await q.query("SELECT sum(price_paisa)::bigint AS total FROM print_jobs WHERE order_id=$1", [order.id]);
+    if (order.pay_state !== "paid") await q.query("UPDATE orders SET total_paisa=$2 WHERE id=$1", [order.id, total]);
+    await audit(q, s.tenantId, s.userId, "job.settings_changed", job.id);
+    return { totalPaisa: Number(total) };
   });
 }
 

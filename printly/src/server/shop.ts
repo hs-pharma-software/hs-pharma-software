@@ -5,8 +5,8 @@ import type { Session } from "./auth.ts";
 import { limits } from "./config.ts";
 import type { Db, Q } from "./db.ts";
 import { liveGateways } from "./gateways.ts";
-import { PAPER_SIZES, supports } from "./pricing.ts";
-import type { Capabilities, PrintOptions, Rate } from "./pricing.ts";
+import { PAPER_SIZES, PHOTO_COUNTS, supports } from "./pricing.ts";
+import type { Capabilities, ExtraPrices, PrintOptions, Rate } from "./pricing.ts";
 import { owedTo, walletSettings } from "./wallet.ts";
 import { audit, bad, conflict, hashPassword, missing, sha256, shortCode, text, uuid, whole } from "./util.ts";
 
@@ -19,11 +19,55 @@ export async function onlinePrinters(q: Q, branchId: string) {
   );
 }
 
-export const canPrint = (printers: { capabilities: Capabilities }[], options: PrintOptions) => printers.some((p) => supports(normalise(p.capabilities), options));
+/** Which ready-made printer setting a job needs; null means ordinary printing. */
+export const presetKey = (o: Pick<PrintOptions, "media" | "quality">) => {
+  const key = `${o.media ?? "plain"}_${o.quality ?? "normal"}`;
+  return key === "plain_normal" ? null : key;
+};
+export const PRESET_KEYS = ["plain_high", "photo_normal", "photo_high"];
+
+/** The shop's ready-made settings whose printer is online right now. They needn't be switched on for ordinary prints. */
+export async function onlinePresets(q: Q, branchId: string) {
+  const [b] = await q.query<{ presets: Record<string, string> }>("SELECT presets FROM branches WHERE id=$1", [branchId]);
+  const online = await q.query<{ id: string; capabilities: Capabilities }>(
+    `SELECT p.id, p.capabilities FROM printers p JOIN agents a ON a.id = p.agent_id
+     WHERE p.branch_id=$1 AND p.health IN ('ready','unknown') AND a.revoked_at IS NULL AND a.last_seen_at > now() - make_interval(secs => $2)`,
+    [branchId, limits.agentOfflineSeconds],
+  );
+  const found: Record<string, { capabilities: Capabilities }> = {};
+  for (const key of PRESET_KEYS) {
+    const printer = online.find((p) => p.id === b?.presets?.[key]);
+    if (printer) found[key] = printer;
+  }
+  return found;
+}
+
+export function canPrint(printers: { capabilities: Capabilities }[], options: PrintOptions, presets: Record<string, { capabilities: Capabilities }> = {}) {
+  const key = presetKey(options);
+  const able = key ? (presets[key] ? [presets[key]] : []) : printers;
+  return able.some((p) => supports(normalise(p.capabilities), options));
+}
 
 const normalise = (c: Partial<Capabilities>): Capabilities => ({ colour: !!c.colour, duplex: !!c.duplex, paper: Array.isArray(c.paper) ? c.paper : [] });
 
-export const rates = (q: Q, branchId: string) => q.query<Rate>("SELECT paper, colour, duplex, per_page_paisa FROM rate_cards WHERE branch_id=$1 ORDER BY paper, colour, duplex", [branchId]);
+export const rates = (q: Q, branchId: string) => q.query<Rate>("SELECT paper, colour, duplex, media, per_page_paisa FROM rate_cards WHERE branch_id=$1 ORDER BY media DESC, paper, colour, duplex", [branchId]);
+
+export const extraPrices = async (q: Q, branchId: string): Promise<ExtraPrices> => (await q.query<{ extra_prices: ExtraPrices }>("SELECT extra_prices FROM branches WHERE id=$1", [branchId]))[0]?.extra_prices ?? {};
+
+/** Keeps only the figures we know, each a sensible amount; an empty box means "not offered". */
+function readExtraPrices(raw: any): ExtraPrices {
+  const money = (v: unknown, label: string, min = 1) => (v === undefined || v === null || v === "" ? undefined : whole(v, label, min, 10_000_000));
+  const clean = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+  const photos = (m: any) => clean(Object.fromEntries(PHOTO_COUNTS.map((n) => [String(n), money(m?.[n], `${n} photos`)]))) as Record<string, number>;
+  return {
+    high: clean({ plain: money(raw?.high?.plain, "High quality extra", 0), photo: money(raw?.high?.photo, "High quality extra", 0) }),
+    cnic: clean({
+      bw: money(raw?.cnic?.bw, "CNIC copy price"), bwBulk: money(raw?.cnic?.bwBulk, "CNIC copy price"),
+      colour: money(raw?.cnic?.colour, "CNIC copy price"), colourBulk: money(raw?.cnic?.colourBulk, "CNIC copy price"),
+    }),
+    photos: { plain: photos(raw?.photos?.plain), photo: photos(raw?.photos?.photo) },
+  };
+}
 
 /** "09:00" → "21:00", in Pakistan time. */
 export function withinHours(hours: { open: string; close: string; closedDays?: number[] } | null, now = new Date()) {
@@ -83,6 +127,11 @@ export async function publicShop(db: Db, slug: string) {
   const printers = await onlinePrinters(db, b.id);
   const caps = printers.map((p) => normalise(p.capabilities));
   const qr = await qrKinds(db, b.id);
+  const card = await rates(db, b.id);
+  const extra = await extraPrices(db, b.id);
+  const presets = await onlinePresets(db, b.id);
+  // Photo paper is offered when the shop has a printer ready for it and a price for it.
+  const photoCaps = presets.photo_normal && (card.some((r) => r.media === "photo") || Object.keys(extra.photos?.photo ?? {}).length) ? normalise(presets.photo_normal.capabilities) : null;
   return {
     name: b.name,
     slug: b.slug,
@@ -90,11 +139,17 @@ export async function publicShop(db: Db, slug: string) {
     address: b.address,
     open: state.open,
     reason: state.reason,
-    rates: await rates(db, b.id),
+    rates: card,
+    extraPrices: extra,
     services: {
       colour: caps.some((c) => c.colour),
       duplex: caps.some((c) => c.duplex),
       paper: PAPER_SIZES.filter((s) => caps.some((c) => c.paper.includes(s))),
+      photoPaper: photoCaps ? { colour: photoCaps.colour, duplex: photoCaps.duplex, paper: PAPER_SIZES.filter((s) => photoCaps.paper.includes(s)) } : null,
+      highQuality: {
+        plain: !!presets.plain_high && extra.high?.plain !== undefined,
+        photo: !!photoCaps && !!presets.photo_high && extra.high?.photo !== undefined,
+      },
     },
     payments: { cash: b.accept_cash, transfer: !!b.transfer_details || qr.length > 0, qr, wallet: (await walletSettings(db)).enabled, online: await liveGateways(db) },
   };
@@ -103,14 +158,17 @@ export async function publicShop(db: Db, slug: string) {
 export async function saveRates(db: Db, s: Session, input: any) {
   requireShop(s, "manage");
   const branch = await ownBranch(db, s, input.branchId);
-  if (!Array.isArray(input.rates) || input.rates.length > 40) throw bad("Send the full rate card.");
+  if (!Array.isArray(input.rates) || input.rates.length > 80) throw bad("Send the full rate card.");
   const rows = input.rates.map((r: any) => {
     if (!PAPER_SIZES.includes(r.paper)) throw bad("Unknown paper size.");
-    return [randomUUID(), branch.id, r.paper, !!r.colour, !!r.duplex, whole(r.perPagePaisa, "Price per page", 1, 1_000_000)];
+    return [randomUUID(), branch.id, r.paper, !!r.colour, !!r.duplex, whole(r.perPagePaisa, "Price per page", 1, 1_000_000), r.media === "photo" ? "photo" : "plain"];
   });
+  // Older screens send the rate card alone: the other prices stay as they are.
+  const extra = input.extra === undefined ? null : readExtraPrices(input.extra);
   await db.tx(async (q) => {
     await q.query("DELETE FROM rate_cards WHERE branch_id=$1", [branch.id]);
-    for (const row of rows) await q.query("INSERT INTO rate_cards (id, branch_id, paper, colour, duplex, per_page_paisa) VALUES ($1,$2,$3,$4,$5,$6)", row);
+    for (const row of rows) await q.query("INSERT INTO rate_cards (id, branch_id, paper, colour, duplex, per_page_paisa, media) VALUES ($1,$2,$3,$4,$5,$6,$7)", row);
+    if (extra) await q.query("UPDATE branches SET extra_prices=$2::jsonb WHERE id=$1", [branch.id, JSON.stringify(extra)]);
     await audit(q, s.tenantId, s.userId, "rates.saved", branch.id, { count: rows.length });
   });
 }
@@ -194,6 +252,18 @@ export async function applyPrintSettings(q: Q, tenantId: string, branchId: strin
     await q.query(`UPDATE branches SET ${column}=$2 WHERE id=$1`, [branchId, id]);
   }
   if (typeof input?.autoPrint === "boolean") await q.query("UPDATE branches SET auto_print=$2 WHERE id=$1", [branchId, input.autoPrint]);
+  // The printer already set up in Windows for photo paper or high quality. null clears it.
+  for (const key of PRESET_KEYS) {
+    const id = input?.presets?.[key];
+    if (id === undefined) continue;
+    if (id === null) {
+      await q.query("UPDATE branches SET presets = presets - $2::text WHERE id=$1", [branchId, key]);
+      continue;
+    }
+    const [printer] = await q.query("SELECT p.id FROM printers p JOIN agents a ON a.id=p.agent_id WHERE p.id=$1 AND p.branch_id=$2 AND a.revoked_at IS NULL", [uuid(id, "Printer"), branchId]);
+    if (!printer) throw missing("That printer");
+    await q.query("UPDATE branches SET presets = presets || jsonb_build_object($2::text, $3::text) WHERE id=$1", [branchId, key, printer.id]);
+  }
 }
 
 export async function savePrintSettings(db: Db, s: Session, input: any) {
@@ -318,12 +388,14 @@ export async function overview(db: Db, s: Session, branchId?: string) {
     tenant, branches, invoices, jobs, money, kiosk: state,
     walletOwedPaisa: s.role === "counter" ? null : await owedTo(db, s.tenantId!),
     qr: await qrKinds(db, branch.id),
-    branch: { id: branch.id, name: branch.name, slug: branch.slug, autoPrint: branch.auto_print, bwPrinterId: branch.bw_printer_id, colourPrinterId: branch.colour_printer_id, paused: branch.paused, acceptCash: branch.accept_cash, listed: branch.listed, transferDetails: branch.transfer_details, openingHours: branch.opening_hours },
+    branch: { id: branch.id, name: branch.name, slug: branch.slug, autoPrint: branch.auto_print, bwPrinterId: branch.bw_printer_id, colourPrinterId: branch.colour_printer_id, paused: branch.paused, acceptCash: branch.accept_cash, listed: branch.listed, transferDetails: branch.transfer_details, openingHours: branch.opening_hours, presets: branch.presets },
     rates: await rates(db, branch.id),
+    extraPrices: branch.extra_prices,
   };
 }
 
-/** The shop's queue: settings and money. A file name shows only when the customer asked the shop to print it. */
+/** The shop's queue: settings and money. A file name shows only when the customer asked the shop to print it;
+ * the pages themselves can be opened with View, which is recorded. */
 export async function queue(db: Db, s: Session, branchId?: string) {
   requireShop(s, "queue");
   const branch = await ownBranch(db, s, branchId);
@@ -339,7 +411,8 @@ export async function queue(db: Db, s: Session, branchId?: string) {
   const jobs = orders.length
     ? await db.query(
         `SELECT j.id, j.order_id, j.seq, j.options, j.printed_pages, j.sheets, j.state, j.detail, j.by_hand,
-           CASE WHEN j.by_hand THEN d.file_name END AS file_name
+           CASE WHEN j.by_hand THEN d.file_name END AS file_name,
+           (d.deleted_at IS NULL AND d.print_key IS NOT NULL) AS can_view, d.product, d.product_count
          FROM print_jobs j JOIN documents d ON d.id=j.document_id
          WHERE j.order_id IN (SELECT jsonb_array_elements_text($1::jsonb)::uuid) ORDER BY j.seq`,
         [JSON.stringify(orders.map((o) => o.id))],

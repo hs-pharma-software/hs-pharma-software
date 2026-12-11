@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Banknote, CheckCircle2, Download, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Pause, Play, Printer, PrinterCheck, QrCode, Settings as Cog, Tags, Users, Wallet } from "lucide-react";
+import { AlertTriangle, Banknote, CheckCircle2, Download, Eye, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Pause, Play, Printer, PrinterCheck, QrCode, Settings as Cog, Tags, Users, Wallet } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { useEffect, useState } from "react";
 import { api, Header, Problem, rupees, useAction, useLoad } from "../../ui/client.tsx";
@@ -21,12 +21,54 @@ const JOB_WORDS: Record<string, string> = {
   printing: "Printing", completed: "Printed", needs_attention: "Check the printer", failed: "Failed", cancelled: "Cancelled", expired: "Expired",
 };
 
-const describe = (j: any) =>
-  `${j.printed_pages} page${j.printed_pages === 1 ? "" : "s"} · ${j.sheets} sheet${j.sheets === 1 ? "" : "s"} · ${j.options.paper} · ${j.options.colour ? "Colour" : "B&W"}${j.options.duplex !== "none" ? " · both sides" : ""}${j.options.pages !== "all" ? ` · pages ${j.options.pages}` : ""}`;
+const productName = (j: any) => (j.product === "cnic" ? "CNIC copy" : j.product === "photos" ? `${j.product_count} passport photos` : "");
 
-function Queue({ branch, role }: { branch: string; role: string }) {
+const describe = (j: any) =>
+  [
+    productName(j),
+    `${j.printed_pages} page${j.printed_pages === 1 ? "" : "s"}`,
+    `${j.sheets} sheet${j.sheets === 1 ? "" : "s"}`,
+    j.options.copies > 1 ? `${j.options.copies} copies` : "",
+    j.options.paper,
+    j.options.pages !== "all" ? `pages ${j.options.pages}` : "",
+  ].filter(Boolean).join(" · ");
+
+/** The settings the shopkeeper must not miss, as separate labels. */
+function JobTags({ o }: { o: any }) {
+  return (
+    <div className="row job-tags">
+      <span className="tag">{o.duplex === "none" ? "Single side" : "Double sided"}</span>
+      <span className="tag">{o.colour ? "Colour" : "B&W"}</span>
+      <span className={`tag${o.media === "photo" ? " warn" : ""}`}>{o.media === "photo" ? "Photo paper" : "Plain paper"}</span>
+      {o.quality === "high" && <span className="tag warn">High quality</span>}
+    </div>
+  );
+}
+
+function JobSettings({ job, presets, busy, change }: { job: any; presets: any; busy: boolean; change: (patch: object) => void }) {
+  const o = job.options;
+  const media = o.media ?? "plain";
+  const group = (label: string, value: unknown, choices: [unknown, string, object][]) => (
+    <div className="choices" role="group" aria-label={label}>
+      {choices.map(([v, text, patch]) => (
+        <button key={text} type="button" disabled={busy} aria-pressed={v === value} onClick={() => v !== value && change(patch)}>{text}</button>
+      ))}
+    </div>
+  );
+  return (
+    <div className="job-settings">
+      {group("Sides", o.duplex === "none", [[true, "Single side", { duplex: "none" }], [false, "Double sided", { duplex: "long" }]])}
+      {group("Colour", !!o.colour, [[false, "B&W", { colour: false }], [true, "Colour", { colour: true }]])}
+      {(presets?.photo_normal || media === "photo") && group("Paper type", media, [["plain", "Plain paper", { media: "plain", quality: "normal" }], ["photo", "Photo paper", { media: "photo", quality: "normal" }]])}
+      {(presets?.[`${media}_high`] || o.quality === "high") && group("Print quality", o.quality ?? "normal", [["normal", "Normal quality", { quality: "normal" }], ["high", "High quality", { quality: "high" }]])}
+    </div>
+  );
+}
+
+function Queue({ branch, role, presets }: { branch: string; role: string; presets: any }) {
   const { data, error, reload } = useLoad<any[]>(`/shop/queue?branch=${branch}`, 5000);
   const action = useAction();
+  const [editing, setEditing] = useState("");
   const money = role !== "counter";
   const send = (path: string, body: unknown) => action.run(async () => { await api(path, { body }); await reload(); });
   const held = (o: any) => o.pay_state === "paid" && o.jobs.some((j: any) => j.state === "held" && !j.by_hand);
@@ -56,6 +98,14 @@ function Queue({ branch, role }: { branch: string; role: string }) {
                 <span>{describe(j)}{j.by_hand && <><br /><strong dir="auto">{j.file_name}</strong></>}</span>
                 <span className={`tag ${j.state === "completed" ? "good" : j.state === "needs_attention" || j.state === "failed" ? "bad" : ""}`}>{j.state === "held" && o.pay_state === "paid" ? (j.by_hand ? "Print by hand" : "Paid, not printed yet") : JOB_WORDS[j.state]}</span>
               </div>
+              <JobTags o={j.options} />
+              <div className="row">
+                {j.can_view && <a className="button ghost" href={`/api/shop/jobs/${j.id}/file`} target="_blank" rel="noreferrer"><Eye size={18} aria-hidden /> View</a>}
+                {j.state === "held" && !j.by_hand && (o.pay_state === "awaiting_cash" || o.pay_state === "paid") && (
+                  <button type="button" className="ghost" aria-expanded={editing === j.id} onClick={() => setEditing(editing === j.id ? "" : j.id)}><Cog size={18} aria-hidden /> Print settings</button>
+                )}
+              </div>
+              {editing === j.id && j.state === "held" && <JobSettings job={j} presets={presets} busy={action.busy} change={(patch) => send(`/shop/jobs/${j.id}/settings`, patch)} />}
               {j.detail && <div className="muted">{j.detail}</div>}
               {j.by_hand && j.state === "held" && o.pay_state !== "paid" && (
                 <div className="note">The customer wants you to print this file yourself. Mark the order paid, then you can download it.</div>
@@ -156,6 +206,23 @@ function Printers({ shop, reload: reloadShop }: { shop: any; reload: () => void 
           <p className="muted">Cash and transfers print as soon as you press &ldquo;Paid &amp; Print&rdquo;, from this screen or the phone app.</p>
         </section>
       )}
+      {!!data?.printers.length && (
+        <section className="card">
+          <h2>Paper settings</h2>
+          <p className="muted">Set up each kind of paper once. In Windows, add your printer a second time, name it for the paper (for example &ldquo;Epson Photo Paper&rdquo;), set its paper type, quality and tray under Printing preferences, then choose it here. Customers see only the choices you set.</p>
+          <div className="grid">
+            {([["photo_normal", "Photo paper"], ["photo_high", "Photo paper, high quality"], ["plain_high", "Plain paper, high quality"]] as const).map(([key, label]) => (
+              <label key={key}>{label}
+                <select value={shop.presets?.[key] ?? ""} disabled={action.busy} onChange={(e) => send("/shop/printing", { branchId: branch, presets: { [key]: e.target.value || null } })}>
+                  <option value="">Not offered</option>
+                  {data.printers.map((p: any) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <p className="muted">Set a price for it under Prices as well. Plain paper at normal quality uses the printers above.</p>
+        </section>
+      )}
       <section className="card">
         <h2 className="row"><Monitor size={20} aria-hidden /> Shop computer</h2>
         {data?.agents.map((a: any) => (
@@ -188,41 +255,88 @@ function Printers({ shop, reload: reloadShop }: { shop: any; reload: () => void 
   );
 }
 
-const COMBOS: [string, boolean, boolean, string][] = ["A4", "Legal", "A3"].flatMap((paper) =>
-  [false, true].flatMap((colour) => [false, true].map((duplex): [string, boolean, boolean, string] => [paper, colour, duplex, `${paper} · ${colour ? "Colour" : "B&W"} · ${duplex ? "both sides" : "one side"}`])),
-);
+const combos = (papers: string[]): [string, boolean, boolean, string][] =>
+  papers.flatMap((paper) => [false, true].flatMap((colour) => [false, true].map((duplex): [string, boolean, boolean, string] => [paper, colour, duplex, `${paper} · ${colour ? "Colour" : "B&W"} · ${duplex ? "double sided" : "single side"}`])));
 
-function Rates({ branch, rates, reload }: { branch: string; rates: any[]; reload: () => void }) {
-  const key = (paper: string, colour: boolean, duplex: boolean) => `${paper}|${colour}|${duplex}`;
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(rates.map((r) => [key(r.paper, r.colour, r.duplex), String(r.per_page_paisa / 100)])));
+const PHOTO_COUNTS = [4, 8, 16, 25];
+
+function Rates({ branch, rates, extra, reload }: { branch: string; rates: any[]; extra: any; reload: () => void }) {
+  const key = (media: string, paper: string, colour: boolean, duplex: boolean) => `${media}|${paper}|${colour}|${duplex}`;
+  const rs = (paisa: number | undefined) => (paisa === undefined ? "" : String(paisa / 100));
+  // Every box on this page, by name; saved together.
+  const [values, setValues] = useState<Record<string, string>>(() => ({
+    ...Object.fromEntries(rates.map((r) => [key(r.media, r.paper, r.colour, r.duplex), rs(r.per_page_paisa)])),
+    "high.plain": rs(extra.high?.plain),
+    "high.photo": rs(extra.high?.photo),
+    ...Object.fromEntries(["bw", "bwBulk", "colour", "colourBulk"].map((k) => [`cnic.${k}`, rs(extra.cnic?.[k])])),
+    ...Object.fromEntries(["plain", "photo"].flatMap((m) => PHOTO_COUNTS.map((n) => [`photos.${m}.${n}`, rs(extra.photos?.[m]?.[n])]))),
+  }));
   const action = useAction();
   const [saved, setSaved] = useState(false);
+  const paisa = (name: string) => (values[name]?.trim() ? Math.round(Number(values[name]) * 100) : undefined);
   const save = () =>
     action.run(async () => {
-      const list = Object.entries(values)
-        .filter(([, v]) => v.trim())
-        .map(([k, v]) => {
-          const [paper, colour, duplex] = k.split("|");
-          return { paper, colour: colour === "true", duplex: duplex === "true", perPagePaisa: Math.round(Number(v) * 100) };
+      const list = Object.keys(values)
+        .filter((k) => k.includes("|") && values[k].trim())
+        .map((k) => {
+          const [media, paper, colour, duplex] = k.split("|");
+          return { media, paper, colour: colour === "true", duplex: duplex === "true", perPagePaisa: paisa(k) };
         });
-      await api("/shop/rates", { body: { branchId: branch, rates: list } });
+      const sheet = (m: string) => Object.fromEntries(PHOTO_COUNTS.map((n) => [n, paisa(`photos.${m}.${n}`)]));
+      await api("/shop/rates", {
+        body: {
+          branchId: branch,
+          rates: list,
+          extra: {
+            high: { plain: paisa("high.plain"), photo: paisa("high.photo") },
+            cnic: { bw: paisa("cnic.bw"), bwBulk: paisa("cnic.bwBulk"), colour: paisa("cnic.colour"), colourBulk: paisa("cnic.colourBulk") },
+            photos: { plain: sheet("plain"), photo: sheet("photo") },
+          },
+        },
+      });
       setSaved(true);
       reload();
     });
+  const box = (name: string, label: string) => (
+    <label key={name}>{label}
+      <input type="number" min="0" step="0.5" inputMode="decimal" value={values[name] ?? ""} onChange={(e) => { setSaved(false); setValues({ ...values, [name]: e.target.value }); }} />
+    </label>
+  );
   return (
-    <section className="card">
-      <h2>Price per printed page (Rs)</h2>
-      <p className="muted">Leave a box empty if you don&apos;t offer it.</p>
-      <div className="grid">
-        {COMBOS.map(([paper, colour, duplex, label]) => (
-          <label key={label}>{label}
-            <input type="number" min="0" step="0.5" inputMode="decimal" value={values[key(paper, colour, duplex)] ?? ""} onChange={(e) => { setSaved(false); setValues({ ...values, [key(paper, colour, duplex)]: e.target.value }); }} />
-          </label>
-        ))}
-      </div>
+    <>
+      <section className="card">
+        <h2>Plain paper, per printed page (Rs)</h2>
+        <p className="muted">Leave a box empty if you don&apos;t offer it.</p>
+        <div className="grid">{combos(["A4", "Legal", "A3"]).map(([paper, colour, duplex, label]) => box(key("plain", paper, colour, duplex), label))}</div>
+      </section>
+      <section className="card">
+        <h2>Photo paper, per printed page (Rs)</h2>
+        <p className="muted">Choose the photo paper printer under Printers &rsaquo; Paper settings.</p>
+        <div className="grid">{combos(["A4"]).map(([paper, colour, duplex, label]) => box(key("photo", paper, colour, duplex), label))}</div>
+      </section>
+      <section className="card">
+        <h2>High quality, extra per page (Rs)</h2>
+        <p className="muted">Added to the page price. Enter 0 to offer it at no extra cost.</p>
+        <div className="grid">{box("high.plain", "Plain paper")}{box("high.photo", "Photo paper")}</div>
+      </section>
+      <section className="card">
+        <h2>CNIC copies, per copy (Rs)</h2>
+        <p className="muted">One copy is the front and back of one card. The second price applies when a customer orders more than 2 copies. Empty means the ordinary page price.</p>
+        <div className="grid">
+          {box("cnic.bw", "B&W · 1 or 2 copies")}
+          {box("cnic.bwBulk", "B&W · more than 2, each")}
+          {box("cnic.colour", "Colour · 1 or 2 copies")}
+          {box("cnic.colourBulk", "Colour · more than 2, each")}
+        </div>
+      </section>
+      <section className="card">
+        <h2>Passport photos, per sheet (Rs)</h2>
+        <p className="muted">The price of one whole sheet. Empty means the ordinary page price.</p>
+        <div className="grid">{PHOTO_COUNTS.map((n) => box(`photos.photo.${n}`, `${n} photos · photo paper`))}{PHOTO_COUNTS.map((n) => box(`photos.plain.${n}`, `${n} photos · plain paper`))}</div>
+      </section>
       <Problem text={action.error} />
-      <button style={{ marginTop: ".8rem" }} disabled={action.busy} onClick={save}>{saved ? "Saved" : "Save prices"}</button>
-    </section>
+      <button disabled={action.busy} onClick={save}>{saved ? "Saved" : "Save prices"}</button>
+    </>
   );
 }
 
@@ -460,9 +574,9 @@ export default function Portal() {
                 )}
               </>
             )}
-            {tab === "queue" && <Queue branch={d.branch.id} role={role} />}
+            {tab === "queue" && <Queue branch={d.branch.id} role={role} presets={d.branch.presets} />}
             {tab === "printers" && <Printers key={d.branch.id} shop={d.branch} reload={overview.reload} />}
-            {tab === "rates" && <Rates key={d.branch.id} branch={d.branch.id} rates={d.rates} reload={overview.reload} />}
+            {tab === "rates" && <Rates key={d.branch.id} branch={d.branch.id} rates={d.rates} extra={d.extraPrices ?? {}} reload={overview.reload} />}
             {tab === "qr" && <Standee name={d.branch.name} slug={d.branch.slug} />}
             {tab === "staff" && <Staff />}
             {tab === "settings" && <Settings key={d.branch.id} data={d} role={role} reload={overview.reload} />}

@@ -93,9 +93,17 @@ export async function uploadSession(db: Db, token: string) {
   return session;
 }
 
-const publicDocument = (d: any) => ({ id: d.id, fileName: d.file_name, kind: d.kind, status: d.status, pages: d.pages, error: d.error, size: Number(d.size_bytes), shopPrints: !!d.shop_prints });
+const publicDocument = (d: any) => ({ id: d.id, fileName: d.file_name, kind: d.kind, status: d.status, pages: d.pages, error: d.error, size: Number(d.size_bytes), shopPrints: !!d.shop_prints, product: d.product ?? null, productCount: d.product_count ?? null });
 
-export async function addDocument(db: Db, storage: Storage, token: string, fileName: string, bytes: Uint8Array) {
+/** "cnic", or "photos:8" for a sheet of eight. Made by the app's own tools; anything else is an ordinary file. */
+function readProduct(tag: string, kind: Kind, pages: number | null) {
+  if (tag === "cnic" && kind === "pdf" && pages! <= 2) return { product: "cnic", count: 1 };
+  const photos = /^photos:(\d{1,3})$/.exec(tag);
+  if (photos && kind === "pdf" && pages === 1 && Number(photos[1]) >= 1) return { product: "photos", count: Number(photos[1]) };
+  return { product: null, count: null };
+}
+
+export async function addDocument(db: Db, storage: Storage, token: string, fileName: string, bytes: Uint8Array, tag = "") {
   const session = await uploadSession(db, token);
   if (!bytes.length) throw bad("That file is empty.");
   if (bytes.length > limits.maxFileBytes) throw bad(`A file can be at most ${Math.round(limits.maxFileBytes / 1048576)} MB.`, "too_big");
@@ -121,10 +129,11 @@ export async function addDocument(db: Db, storage: Storage, token: string, fileN
     await storage.put(printKey, pdf);
   }
   const name = (fileName || "document").replace(/[\u0000-\u001f\\/]/g, "").slice(-120) || "document";
+  const { product, count } = readProduct(tag, kind, pages);
   const [row] = await db.query(
-    `INSERT INTO documents (id, session_id, branch_id, file_name, kind, size_bytes, status, pages, original_key, print_key, expires_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now() + make_interval(mins => $11)) RETURNING *`,
-    [id, session.id, session.branch_id, name, kind, bytes.length, isOffice(kind) ? "converting" : "ready", pages, originalKey, printKey, limits.unpaidMinutes],
+    `INSERT INTO documents (id, session_id, branch_id, file_name, kind, size_bytes, status, pages, original_key, print_key, expires_at, product, product_count)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now() + make_interval(mins => $11), $12, $13) RETURNING *`,
+    [id, session.id, session.branch_id, name, kind, bytes.length, isOffice(kind) ? "converting" : "ready", pages, originalKey, printKey, limits.unpaidMinutes, product, count],
   );
   return publicDocument(row);
 }

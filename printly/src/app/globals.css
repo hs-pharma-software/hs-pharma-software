@@ -334,3 +334,8 @@ html { scroll-behavior: smooth; }
 .preview footer p { margin: 0 auto; max-width: 560px; text-align: center; font-size: .85rem; color: var(--muted); }
 .preview .sheets { flex: 1; overflow: auto; padding: 1rem; text-align: center; background: #ece8f3; }
 .preview canvas { display: block; width: min(100%, 720px); height: auto; margin: 0 auto 1rem; background: #fff; box-shadow: var(--shadow); }
+
+/* Print settings in the shop queue */
+.job-tags { gap: .35rem; margin: .35rem 0; }
+.job-settings { margin-top: .6rem; }
+.job-settings .choices { margin-bottom: .5rem; }

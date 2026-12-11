@@ -15,7 +15,7 @@ import { deleteFiles } from "./documents.ts";
 import { notify, requireRefund } from "./orders.ts";
 import { supports } from "./pricing.ts";
 import type { PrintOptions } from "./pricing.ts";
-import { applyPrintSettings } from "./shop.ts";
+import { applyPrintSettings, presetKey } from "./shop.ts";
 import type { Storage } from "./storage.ts";
 import { AppError, audit, bad, conflict, missing, newToken, rateLimit, sha256, text, uuid } from "./util.ts";
 
@@ -117,11 +117,14 @@ export async function recoverLeases(db: Db) {
 export async function claimJob(db: Db, agent: Agent) {
   await recoverLeases(db);
   return db.tx(async (q) => {
-    const printers = await q.query("SELECT * FROM printers WHERE agent_id=$1 AND enabled AND health IN ('ready','unknown')", [agent.id]);
-    if (!printers.length) return null;
+    const mine = await q.query("SELECT * FROM printers WHERE agent_id=$1 AND health IN ('ready','unknown')", [agent.id]);
+    if (!mine.length) return null;
     // One job at a time per computer.
     if ((await q.query("SELECT 1 FROM print_jobs WHERE agent_id=$1 AND state IN ('claimed','downloading','submitting') LIMIT 1", [agent.id])).length) return null;
-    const [route] = await q.query("SELECT bw_printer_id, colour_printer_id FROM branches WHERE id=$1", [agent.branch_id]);
+    const [route] = await q.query("SELECT bw_printer_id, colour_printer_id, presets FROM branches WHERE id=$1", [agent.branch_id]);
+    // Ordinary prints use the switched-on printers, keeping photo-paper ones for last.
+    const reserved = new Set(Object.values(route.presets ?? {}));
+    const printers = mine.filter((p) => p.enabled).sort((a, b) => Number(reserved.has(a.id)) - Number(reserved.has(b.id)));
     const able = (p: Row, options: PrintOptions) => supports({ colour: !!p.capabilities.colour, duplex: !!p.capabilities.duplex, paper: p.capabilities.paper ?? [] }, options);
     // The shop's chosen printer for this kind of work, wherever it is plugged in.
     const chosen = await q.query("SELECT * FROM printers WHERE id IN ($1::uuid, $2::uuid) AND enabled", [route.bw_printer_id, route.colour_printer_id]);
@@ -132,9 +135,13 @@ export async function claimJob(db: Db, agent: Agent) {
       [agent.branch_id],
     );
     for (const job of waiting) {
+      const preset = presetKey(job.options);
       const wanted = chosen.find((p) => p.id === (job.options.colour ? route.colour_printer_id : route.bw_printer_id));
-      // If the chosen printer can do this job, only it will: a B&W job must not drift to the colour printer.
-      const printer = wanted && able(wanted, job.options) ? printers.find((p) => p.id === wanted.id) : printers.find((p) => able(p, job.options));
+      // Photo paper and high quality go only to the printer the shop set up for them.
+      // Otherwise, if the chosen printer can do this job, only it will: a B&W job must not drift to the colour printer.
+      const printer = preset
+        ? mine.find((p) => p.id === route.presets?.[preset] && able(p, job.options))
+        : wanted && able(wanted, job.options) ? printers.find((p) => p.id === wanted.id) : printers.find((p) => able(p, job.options));
       if (!printer) continue;
       const number = job.attempts + 1, attemptId = randomUUID();
       await q.query("UPDATE print_jobs SET state='claimed', agent_id=$2, printer_id=$3, attempts=$4, detail=NULL, lease_until = now() + make_interval(secs => $5) WHERE id=$1", [job.id, agent.id, printer.id, number, limits.leaseSeconds]);
@@ -250,6 +257,17 @@ export async function resolveJob(db: Db, storage: Storage, s: Session, jobId: st
     return job.document_id as string;
   });
   if (done) await deleteIfDone(db, storage, done);
+}
+
+/** The "View" button: the pages exactly as they will print, for this shop's staff. Recorded. */
+export async function fileForShop(db: Db, storage: Storage, s: Session, jobId: string) {
+  requireShop(s, "queue");
+  const [job] = await db.query("SELECT j.id, j.branch_id, j.document_id FROM print_jobs j JOIN branches b ON b.id=j.branch_id WHERE j.id=$1 AND b.tenant_id=$2", [uuid(jobId, "Job"), s.tenantId]);
+  if (!job || (s.branchId && job.branch_id !== s.branchId)) throw missing("That file");
+  const [doc] = await db.query("SELECT print_key FROM documents WHERE id=$1 AND deleted_at IS NULL", [job.document_id]);
+  if (!doc?.print_key) throw missing("The file");
+  await audit(db, s.tenantId, s.userId, "document.viewed", job.id);
+  return storage.get(doc.print_key);
 }
 
 /** A job the customer asked the shop to print by hand, for this shop's staff only, once it is paid. */

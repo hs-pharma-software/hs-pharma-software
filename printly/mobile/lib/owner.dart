@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'main.dart';
+import 'preview.dart';
 import 'store.dart';
 
 /// The shop owner's phone: today's figures, the queue, printer health, pause.
@@ -218,6 +219,36 @@ class _OwnerHomeState extends State<OwnerHome> {
     ];
   }
 
+  /// One file: how it will print, a look at it, and a way to change the settings.
+  List<Widget> _jobLines(Map j, String payState) {
+    final changeable = j['state'] == 'held' && j['by_hand'] != true && (payState == 'awaiting_cash' || payState == 'paid');
+    return [
+      Padding(padding: const EdgeInsets.only(top: 8), child: Text('${j['file_name']}', style: const TextStyle(fontWeight: FontWeight.w600))),
+      Text(jobSummary(j)),
+      Wrap(spacing: 8, children: [
+        if (j['can_view'] == true)
+          TextButton.icon(
+            onPressed: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => PreviewScreen(api: widget.api, path: '/shop/jobs/${j['id']}/file', headers: _auth, name: '${j['file_name']}'))),
+            icon: const Icon(Icons.visibility_outlined),
+            label: const Text('View'),
+          ),
+        if (changeable) TextButton.icon(onPressed: _busy ? null : () => _settings(j), icon: const Icon(Icons.tune), label: const Text('Print settings')),
+      ]),
+    ];
+  }
+
+  Future<void> _settings(Map j) async {
+    final presets = ((_overview?['branch'] as Map?)?['presets'] as Map?) ?? const {};
+    final changes = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => JobSettingsSheet(job: j, presets: presets),
+    );
+    if (changes != null) await _send('/shop/jobs/${j['id']}/settings', changes);
+  }
+
   Widget _orderCard(Map order, bool manages) {
     final total = order['total_paisa'] as num;
     final jobs = (order['jobs'] as List).cast<Map>();
@@ -230,7 +261,7 @@ class _OwnerHomeState extends State<OwnerHome> {
             Text('${order['collection_code']}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 4)),
             Text(rupees(total), style: const TextStyle(fontWeight: FontWeight.w700)),
           ]),
-          for (final j in jobs) Text('${j['printed_pages']} pages · ${(j['options'] as Map)['paper']} · ${'${j['state']}'.replaceAll('_', ' ')}'),
+          for (final j in jobs) ..._jobLines(j, state),
           for (final j in jobs.where((j) => j['by_hand'] == true && j['state'] == 'held')) ...[
             Text('${j['file_name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
             Text(state == 'paid'
@@ -303,6 +334,91 @@ class _OwnerHomeState extends State<OwnerHome> {
                   child: const Text('Refund'),
                 ),
               ]),
+        ]),
+      ),
+    );
+  }
+}
+
+/// "Double sided · Colour · Photo paper", for the shop's queue.
+String jobSummary(Map j) {
+  final o = j['options'] as Map;
+  final copies = (o['copies'] as num?)?.toInt() ?? 1;
+  return [
+    if (j['product'] == 'cnic') 'CNIC copy',
+    if (j['product'] == 'photos') '${j['product_count']} photos on a page',
+    '${j['printed_pages']} page${j['printed_pages'] == 1 ? '' : 's'}',
+    if (copies > 1) '$copies copies',
+    '${o['paper']}',
+    o['duplex'] == 'long' || o['duplex'] == 'short' ? 'Double sided' : 'Single side',
+    o['colour'] == true ? 'Colour' : 'Black & white',
+    o['media'] == 'photo' ? 'Photo paper' : 'Plain paper',
+    if (o['quality'] == 'high') 'High quality',
+    '${j['state']}'.replaceAll('_', ' '),
+  ].join(' · ');
+}
+
+/// The shop changes how a waiting file prints. The server checks that a printer
+/// can do it and works out the price again.
+class JobSettingsSheet extends StatefulWidget {
+  const JobSettingsSheet({super.key, required this.job, required this.presets});
+  final Map job;
+
+  /// Which special paper settings the shop has set up.
+  final Map presets;
+
+  @override
+  State<JobSettingsSheet> createState() => _JobSettingsSheetState();
+}
+
+class _JobSettingsSheetState extends State<JobSettingsSheet> {
+  late final Map _was = widget.job['options'] as Map;
+  late bool _both = _was['duplex'] == 'long' || _was['duplex'] == 'short';
+  late bool _colour = _was['colour'] == true;
+  late String _media = _was['media'] == 'photo' ? 'photo' : 'plain';
+  late String _quality = _was['quality'] == 'high' ? 'high' : 'normal';
+  late int _copies = (_was['copies'] as num?)?.toInt() ?? 1;
+
+  Widget _pick<T>(String label, List<(T, String)> options, T chosen, ValueChanged<T> pick) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+          Wrap(spacing: 8, children: [for (final (value, name) in options) ChoiceChip(label: Text(name), selected: chosen == value, onSelected: (_) => setState(() => pick(value)))]),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final pagesPerCopy = ((widget.job['printed_pages'] as num?) ?? 1) / ((_was['copies'] as num?) ?? 1);
+    final photoPaper = widget.presets['photo_normal'] != null || _media == 'photo';
+    final high = widget.presets['${_media}_high'] != null || _quality == 'high';
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          if (pagesPerCopy > 1) _pick('Sides', const [(false, 'Single side'), (true, 'Double sided')], _both, (v) => _both = v),
+          _pick('Colour', const [(false, 'Black & white'), (true, 'Colour')], _colour, (v) => _colour = v),
+          if (photoPaper) _pick('Paper type', const [('plain', 'Plain paper'), ('photo', 'Photo paper')], _media, (v) => _media = v),
+          if (high) _pick('Print quality', const [('normal', 'Normal'), ('high', 'High')], _quality, (v) => _quality = v),
+          Row(children: [
+            const Text('Copies', style: TextStyle(fontWeight: FontWeight.w700)),
+            IconButton(tooltip: 'One copy less', onPressed: _copies > 1 ? () => setState(() => _copies--) : null, icon: const Icon(Icons.remove_circle_outline)),
+            Text('$_copies'),
+            IconButton(tooltip: 'One copy more', onPressed: _copies < 50 ? () => setState(() => _copies++) : null, icon: const Icon(Icons.add_circle_outline)),
+          ]),
+          const Text('If the customer has already paid, only changes that keep the same price are saved.'),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(<String, dynamic>{
+              'colour': _colour,
+              'media': _media,
+              'quality': _quality,
+              'copies': _copies,
+              // A short-edge choice is kept unless the shop changes the sides.
+              'duplex': !_both ? 'none' : (_was['duplex'] == 'short' ? 'short' : 'long'),
+            }),
+            child: const Text('Save settings'),
+          ),
         ]),
       ),
     );

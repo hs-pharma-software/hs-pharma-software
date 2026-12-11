@@ -73,7 +73,7 @@ route("POST", "/public/documents", async (c) => {
   } catch {
     /* keep it as sent */
   }
-  return documents.addDocument(c.db, c.storage, token, name, await readBytes(c.req, limits.maxFileBytes));
+  return documents.addDocument(c.db, c.storage, token, name, await readBytes(c.req, limits.maxFileBytes), c.header("x-product"));
 });
 route("GET", "/public/documents/:id/preview", async (c) => pdf(await documents.previewDocument(c.db, c.storage, c.header("x-upload-token"), c.params[0])));
 route("POST", "/public/documents/:id/shop-print", async (c) => documents.setShopPrints(c.db, c.header("x-upload-token"), c.params[0], (await c.body()).on === true));
@@ -135,6 +135,8 @@ route("GET", "/shop/jobs/:id/original", async (c) => {
   const name = encodeURIComponent(f.fileName).replace(/['()]/g, escape);
   return new Response(new Uint8Array(f.bytes), { headers: { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="file.${f.kind}"; filename*=UTF-8''${name}`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 });
+route("GET", "/shop/jobs/:id/file", async (c) => pdf(await printing.fileForShop(c.db, c.storage, await c.session(), c.params[0])));
+route("POST", "/shop/jobs/:id/settings", async (c) => orders.changeJob(c.db, await c.session(), c.params[0], await c.body()));
 route("POST", "/shop/jobs/:id/printed", async (c) => (await printing.printedByHand(c.db, c.storage, await c.session(), c.params[0]), ok));
 route("POST", "/shop/jobs/:id/resolve", async (c) => (await printing.resolveJob(c.db, c.storage, await c.session(), c.params[0], (await c.body()).decision), ok));
 route("POST", "/shop/rates", async (c) => (await shop.saveRates(c.db, await c.session(), await c.body()), ok));

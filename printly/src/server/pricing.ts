@@ -2,8 +2,13 @@
 import { limits } from "./config.ts";
 import { bad, whole } from "./util.ts";
 
+export type Media = "plain" | "photo";
+export type Quality = "normal" | "high";
+
 export interface PrintOptions {
   paper: string;
+  media: Media;
+  quality: Quality;
   colour: boolean;
   duplex: "none" | "long" | "short";
   copies: number;
@@ -17,7 +22,24 @@ export interface Rate {
   paper: string;
   colour: boolean;
   duplex: boolean;
+  media: Media;
   per_page_paisa: number;
+}
+
+/** Prices beside the per-page rate card. A missing figure means "no special price". */
+export interface ExtraPrices {
+  /** Added to every printed page in high quality. */
+  high?: Partial<Record<Media, number>>;
+  /** A CNIC copy, per copy; the "Bulk" price applies when more than two copies are ordered. */
+  cnic?: { bw?: number; bwBulk?: number; colour?: number; colourBulk?: number };
+  /** A whole sheet of passport photos, by how many photos are on it. */
+  photos?: Partial<Record<Media, Record<string, number>>>;
+}
+
+export interface Product {
+  kind: "cnic" | "photos";
+  /** Photos on the sheet. */
+  count: number;
 }
 
 export interface Capabilities {
@@ -27,6 +49,9 @@ export interface Capabilities {
 }
 
 export const PAPER_SIZES = ["A4", "A3", "A5", "Letter", "Legal"];
+export const PHOTO_COUNTS = [4, 8, 16, 25];
+/** More copies than this get the CNIC bulk price. */
+export const CNIC_BULK_OVER = 2;
 
 export function selectedPages(spec: string, total: number): number[] {
   const clean = spec.replace(/\s+/g, "").toLowerCase();
@@ -52,6 +77,8 @@ export function readOptions(raw: any, totalPages: number): PrintOptions {
   selectedPages(pages, totalPages);
   return {
     paper,
+    media: raw?.media === "photo" ? "photo" : "plain",
+    quality: raw?.quality === "high" ? "high" : "normal",
     colour: raw?.colour === true,
     duplex,
     copies: whole(raw?.copies ?? 1, "Copies", 1, limits.maxCopies),
@@ -63,15 +90,34 @@ export function readOptions(raw: any, totalPages: number): PrintOptions {
 
 export const supports = (c: Capabilities, o: PrintOptions) => c.paper.includes(o.paper) && (!o.colour || c.colour) && (o.duplex === "none" || c.duplex);
 
-export function priceOf(options: PrintOptions, totalPages: number, rates: Rate[]) {
+const describe = (o: PrintOptions, duplex: boolean) => `${o.colour ? "colour" : "black and white"} ${duplex ? "double-sided " : ""}${o.paper}${o.media === "photo" ? " on photo paper" : ""}`;
+
+export function priceOf(options: PrintOptions, totalPages: number, rates: Rate[], extra: ExtraPrices = {}, product: Product | null = null) {
   const pages = selectedPages(options.pages, totalPages).length;
   // One page can't be double-sided: it is charged and printed single-sided.
   const duplex = options.duplex !== "none" && pages > 1;
-  const rate = rates.find((r) => r.paper === options.paper && r.colour === options.colour && r.duplex === duplex);
-  if (!rate) throw bad(`This shop has no price for ${options.colour ? "colour" : "black and white"} ${duplex ? "double-sided " : ""}${options.paper}.`, "no_rate");
-  return {
-    printedPages: pages * options.copies,
-    sheets: (duplex ? Math.ceil(pages / 2) : pages) * options.copies,
-    pricePaisa: pages * options.copies * rate.per_page_paisa,
-  };
+  const printedPages = pages * options.copies;
+  const sheets = (duplex ? Math.ceil(pages / 2) : pages) * options.copies;
+
+  let high = 0;
+  if (options.quality === "high") {
+    const perPage = extra.high?.[options.media];
+    if (perPage === undefined) throw bad("This shop doesn't offer high quality on that paper.", "no_rate");
+    high = perPage;
+  }
+
+  // A CNIC copy or a photo sheet is priced per copy, when the shop has set that price.
+  let perCopy: number | undefined;
+  if (product?.kind === "cnic" && options.media === "plain") {
+    const c = extra.cnic ?? {};
+    const single = options.colour ? c.colour : c.bw;
+    const bulk = options.colour ? c.colourBulk : c.bwBulk;
+    perCopy = options.copies > CNIC_BULK_OVER ? (bulk ?? single) : single;
+  }
+  if (product?.kind === "photos") perCopy = extra.photos?.[options.media]?.[String(product.count)];
+  if (perCopy !== undefined) return { printedPages, sheets, pricePaisa: perCopy * options.copies + high * printedPages };
+
+  const rate = rates.find((r) => r.paper === options.paper && r.colour === options.colour && r.duplex === duplex && r.media === options.media);
+  if (!rate) throw bad(`This shop has no price for ${describe(options, duplex)}.`, "no_rate");
+  return { printedPages, sheets, pricePaisa: printedPages * (rate.per_page_paisa + high) };
 }

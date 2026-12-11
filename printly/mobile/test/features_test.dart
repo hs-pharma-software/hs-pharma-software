@@ -4,10 +4,14 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:printly/api.dart';
+import 'package:printly/customer.dart';
 import 'package:printly/main.dart';
+import 'package:printly/owner.dart';
 import 'package:printly/pages.dart';
+import 'package:printly/photo.dart';
 import 'package:printly/shelf.dart';
 import 'package:printly/shops.dart';
 import 'package:printly/store.dart';
@@ -43,6 +47,9 @@ Api shopsApi() => Api(
 
 final onePixel = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
 
+/// How many pages a PDF made by the app has.
+int pagesIn(List<int> pdf) => RegExp(r'/Type\s*/Page[^s]').allMatches(String.fromCharCodes(pdf)).length;
+
 void main() {
   tearDown(() {
     language.value = Lang.en;
@@ -50,8 +57,10 @@ void main() {
   });
 
   test('card copies and photo sheets come out as PDFs', () async {
-    final card = await cardCopyPdf(onePixel, onePixel, purpose: 'SIM card', sets: 4);
+    final card = await cardCopyPdf(onePixel, onePixel, purpose: 'SIM card');
     expect(String.fromCharCodes(card.take(4)), '%PDF');
+    expect(pagesIn(card), 1);
+    expect(pagesIn(await cardCopyPdf(onePixel, onePixel, doubleSided: true)), 2);
     // An Urdu purpose must not crash the built-in Latin font.
     expect(await cardCopyPdf(onePixel, null, purpose: 'سم کارڈ'), isNotEmpty);
     for (final size in PhotoSize.values) {
@@ -59,6 +68,86 @@ void main() {
     }
     expect(photosPerPage(PhotoSize.passport), 25);
     expect(photosPerPage(PhotoSize.twoInch), 15);
+    expect(photoCounts(PhotoSize.passport), [4, 8, 16, 25]);
+    expect(photoCounts(PhotoSize.twoInch), [4, 8, 15]);
+  });
+
+  test('the shop can tell a card copy and a photo sheet from the file name', () {
+    expect(productTag('${stamp(cardCopyName)}.pdf'), 'cnic');
+    expect(productTag('${stamp(cardCopyTwoSidedName)} (2).pdf'), 'cnic');
+    expect(productTag('${stamp(photoSheetName(16))}.pdf'), 'photos:16');
+    expect(productTag('CNIC.pdf'), '');
+    expect(productTag('Photos 11-12 1030.pdf'), '');
+  });
+
+  test('print choices follow what the shop offers', () {
+    final services = {
+      'colour': false,
+      'duplex': true,
+      'paper': ['A4'],
+      'photoPaper': {'colour': true, 'duplex': false, 'paper': ['A4']},
+      'highQuality': {'plain': false, 'photo': true},
+    };
+    final sheet = PrintFile('1', 'Photos', 1, 'ready', '')..product = 'photos';
+    sheet.suggest(services, 'Photos x8 11-12 1030.pdf');
+    expect((sheet.media, sheet.colour), ('photo', true));
+    sheet.quality = 'high';
+    expect(sheet.item(services)['options'], containsPair('quality', 'high'));
+    // Back on plain paper this shop prints neither colour nor high quality.
+    sheet.media = 'plain';
+    sheet.fit(services);
+    expect((sheet.colour, sheet.quality), (false, 'normal'));
+
+    final card = PrintFile('2', 'CNIC', 2, 'ready', '')..product = 'cnic';
+    card.suggest(services, 'CNIC 2-sided 11-12 1030.pdf');
+    expect((card.item(services)['options'] as Map)['duplex'], 'long');
+    // A shop on the older server offers neither photo paper nor high quality.
+    final old = PrintFile('3', 'Photos', 1, 'ready', '')..product = 'photos';
+    old.suggest({'colour': true, 'duplex': false, 'paper': ['A4']}, 'Photos x4 11-12 1030.pdf');
+    expect((old.media, old.quality, old.colour), ('plain', 'normal', true));
+  });
+
+  test('a new background replaces only what is not the person', () {
+    final picture = img.Image(width: 40, height: 20)..clear(img.ColorRgb8(30, 90, 40));
+    // The left half is the person.
+    const mask = PersonMask(4, 1, [1, 1, 0, 0]);
+    final out = img.decodeJpg(renderPhoto((img.encodeJpg(picture, quality: 100), mask, const PhotoEdit(background: 0xFFFFFF))))!;
+    expect(out.getPixel(4, 10).g, closeTo(90, 6));
+    expect(out.getPixel(36, 10).r, greaterThan(245));
+    final brighter = img.decodeJpg(renderPhoto((img.encodeJpg(picture, quality: 100), null, const PhotoEdit(brightness: 0.5))))!;
+    expect(brighter.getPixel(4, 10).g, closeTo(125, 6));
+  });
+
+  testWidgets('the shop can change how a waiting file prints', (tester) async {
+    Map<String, dynamic>? saved;
+    final job = {
+      'printed_pages': 4,
+      'options': {'paper': 'A4', 'media': 'plain', 'quality': 'normal', 'colour': false, 'duplex': 'none', 'copies': 1},
+      'state': 'held',
+    };
+    expect(jobSummary(job), '4 pages · A4 · Single side · Black & white · Plain paper · held');
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async => saved = await showModalBottomSheet<Map<String, dynamic>>(
+            context: context,
+            isScrollControlled: true,
+            builder: (_) => JobSettingsSheet(job: job, presets: const {'photo_normal': 'p1'}),
+          ),
+          child: const Text('open'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('High'), findsNothing);
+    for (final choice in ['Double sided', 'Colour', 'Photo paper']) {
+      await tester.tap(find.widgetWithText(ChoiceChip, choice));
+      await tester.pump();
+    }
+    await tester.tap(find.text('Save settings'));
+    await tester.pumpAndSettle();
+    expect(saved, {'colour': true, 'media': 'photo', 'quality': 'normal', 'copies': 1, 'duplex': 'long'});
   });
 
   test('the shelf keeps files inside its own folder and never overwrites', () async {
