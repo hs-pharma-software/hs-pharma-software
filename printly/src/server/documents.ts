@@ -95,9 +95,10 @@ export async function uploadSession(db: Db, token: string) {
 
 const publicDocument = (d: any) => ({ id: d.id, fileName: d.file_name, kind: d.kind, status: d.status, pages: d.pages, error: d.error, size: Number(d.size_bytes), shopPrints: !!d.shop_prints, product: d.product ?? null, productCount: d.product_count ?? null });
 
-/** "cnic", or "photos:8" for a sheet of eight. Made by the app's own tools; anything else is an ordinary file. */
+/** "cnic" or "cnic:4" for a sheet of four copies, "photos:8" for a sheet of eight. Made by the app's own tools; anything else is an ordinary file. */
 function readProduct(tag: string, kind: Kind, pages: number | null) {
-  if (tag === "cnic" && kind === "pdf" && pages! <= 2) return { product: "cnic", count: 1 };
+  const cnic = /^cnic(?::([1-8]))?$/.exec(tag);
+  if (cnic && kind === "pdf" && pages! <= 2) return { product: "cnic", count: Number(cnic[1] ?? 1) };
   const photos = /^photos:(\d{1,3})$/.exec(tag);
   if (photos && kind === "pdf" && pages === 1 && Number(photos[1]) >= 1) return { product: "photos", count: Number(photos[1]) };
   return { product: null, count: null };

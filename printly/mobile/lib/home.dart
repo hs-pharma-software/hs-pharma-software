@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'account.dart';
 import 'api.dart';
 import 'customer.dart';
+import 'enhance.dart';
 import 'main.dart';
+import 'pdftools.dart';
 import 'shelf.dart';
 import 'shops.dart';
 import 'store.dart';
@@ -51,6 +53,11 @@ class _HomeTabState extends State<HomeTab> {
       (Icons.document_scanner_outlined, 'Scan document', () => scanDocument(context, api, store, shelf)),
       (Icons.badge_outlined, 'CNIC copy', () => _open(CardCopyScreen(api: api, store: store, shelf: shelf))),
       (Icons.portrait_outlined, 'Passport photos', () => _open(PassportScreen(api: api, store: store, shelf: shelf))),
+      (Icons.auto_fix_high, 'Enhance picture', () => _open(EnhanceScreen(api: api, store: store, shelf: shelf))),
+      (Icons.picture_as_pdf_outlined, 'PDF tools', () async {
+            await openPdfTools(context, api, store, shelf);
+            await _load();
+          }),
       (Icons.text_snippet_outlined, 'Extract text', () => _open(const ExtractTextScreen())),
       (Icons.storefront_outlined, 'Find shops', () => _open(ShopsScreen(api: api, store: store))),
       (Icons.folder_outlined, 'My files', () => widget.onTab(1)),

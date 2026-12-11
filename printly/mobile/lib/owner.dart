@@ -3,9 +3,13 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'enhance.dart';
 import 'main.dart';
+import 'pdftools.dart';
 import 'preview.dart';
+import 'shelf.dart';
 import 'store.dart';
+import 'tools.dart';
 
 /// The shop owner's phone: today's figures, the queue, printer health, pause.
 class OwnerHome extends StatefulWidget {
@@ -167,6 +171,29 @@ class _OwnerHomeState extends State<OwnerHome> {
         ]),
       );
 
+  /// The same tools customers have, printing on the shop's own printer.
+  Widget _shopTools() {
+    final api = widget.api, store = widget.store, shelf = Shelf();
+    void open(Widget screen) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+    final tools = <(IconData, String, VoidCallback)>[
+      (Icons.auto_fix_high, 'Enhance & PDF', () => open(EnhanceScreen(api: api, store: store, shelf: shelf, shop: true))),
+      (Icons.badge_outlined, 'CNIC copy', () => open(CardCopyScreen(api: api, store: store, shelf: shelf, shop: true))),
+      (Icons.portrait_outlined, 'Passport photos', () => open(PassportScreen(api: api, store: store, shelf: shelf, shop: true))),
+      (Icons.document_scanner_outlined, 'Scan to PDF', () => scanDocument(context, api, store, shelf, shop: true)),
+      (Icons.picture_as_pdf_outlined, 'PDF tools', () => open(PdfToolsScreen(shelf: shelf))),
+    ];
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('Shop tools', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 4, children: [for (final (icon, label, tap) in tools) OutlinedButton.icon(onPressed: tap, icon: Icon(icon, size: 18), label: Text(label))]),
+        ]),
+      ),
+    );
+  }
+
   List<Widget> _shopView(Map<String, dynamic> o) {
     final jobs = o['jobs'] as Map;
     final branch = o['branch'] as Map;
@@ -188,6 +215,7 @@ class _OwnerHomeState extends State<OwnerHome> {
             _load();
           },
         ),
+      _shopTools(),
       Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -345,7 +373,7 @@ String jobSummary(Map j) {
   final o = j['options'] as Map;
   final copies = (o['copies'] as num?)?.toInt() ?? 1;
   return [
-    if (j['product'] == 'cnic') 'CNIC copy',
+    if (j['product'] == 'cnic') (j['product_count'] as num? ?? 1) > 1 ? '${j['product_count']} CNIC copies on a sheet' : 'CNIC copy',
     if (j['product'] == 'photos') '${j['product_count']} photos on a page',
     '${j['printed_pages']} page${j['printed_pages'] == 1 ? '' : 's'}',
     if (copies > 1) '$copies copies',

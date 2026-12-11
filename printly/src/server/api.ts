@@ -155,6 +155,8 @@ route("POST", "/shop/staff/:id/remove", async (c) => (await shop.removeStaff(c.d
 
 // Platform
 route("GET", "/admin/shops", async (c) => admin.listShops(c.db, await c.session()));
+route("GET", "/admin/shops/:id", async (c) => admin.getShop(c.db, await c.session(), c.params[0]));
+route("POST", "/admin/shops/:id", async (c) => (await admin.editShop(c.db, await c.session(), c.params[0], await c.body()), ok));
 route("GET", "/admin/health", async (c) => admin.platformHealth(c.db, await c.session()));
 route("GET", "/admin/audit", async (c) => admin.auditTrail(c.db, await c.session()));
 route("POST", "/admin/shops/:id/decision", async (c) => (await admin.decideShop(c.db, await c.session(), c.params[0], await c.body()), ok));

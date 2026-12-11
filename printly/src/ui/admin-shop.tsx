@@ -1,0 +1,165 @@
+"use client";
+
+import { ArrowLeft, Check, Pencil, X } from "lucide-react";
+import { useState } from "react";
+import { api, Problem, rupees, useAction, useLoad } from "./client.tsx";
+
+const when = (value: string | null) => (value ? new Date(value).toLocaleDateString("en-PK", { day: "numeric", month: "short", year: "numeric" }) : "—");
+const tone = (approval: string) => (approval === "approved" ? "good" : approval === "pending" ? "warn" : "bad");
+
+/** One shop in full, with editing and suspending. */
+export function AdminShop({ id, role, onBack }: { id: string; role: string; onBack: () => void }) {
+  const shop = useLoad<any>(`/admin/shops/${id}`);
+  const action = useAction();
+  const [editing, setEditing] = useState(false);
+  const canEdit = role === "admin" || role === "operations";
+  const canBill = role === "admin" || role === "finance";
+  const s = shop.data;
+
+  const send = (path: string, body: unknown) => action.run(async () => { await api(path, { body }); await shop.reload(); });
+  const decide = (decision: string) => {
+    const note = decision === "approved" ? "" : prompt("Reason (the shop will see it)");
+    if (note !== null) void send(`/admin/shops/${id}/decision`, { decision, note });
+  };
+
+  const back = <button className="ghost" onClick={onBack}><ArrowLeft size={18} aria-hidden />All shops</button>;
+  if (!s) return <>{back}<Problem text={shop.error?.message ?? ""} /></>;
+  const branch = s.branches[0];
+  const owner = s.people.find((p: any) => p.role === "owner");
+
+  return (
+    <>
+      {back}
+      <Problem text={action.error} />
+      <section className="card" style={{ marginTop: ".8rem" }}>
+        <div className="row between">
+          <h2 style={{ margin: 0 }}>{s.name}</h2>
+          <span className={`tag dot ${tone(s.approval)}`}>{s.approval}</span>
+        </div>
+        {s.approval !== "approved" && s.approval_note && <p className="muted">Reason: {s.approval_note}</p>}
+        {canEdit && (
+          <div className="row" style={{ marginTop: ".8rem" }}>
+            {!editing && <button onClick={() => setEditing(true)}><Pencil size={18} aria-hidden />Edit details</button>}
+            {s.approval !== "approved" && <button onClick={() => decide("approved")}>{s.approval === "suspended" ? "Reactivate shop" : "Approve"}</button>}
+            {s.approval === "pending" && <button className="danger" onClick={() => decide("rejected")}>Reject</button>}
+            {s.approval === "approved" && <button className="danger" onClick={() => decide("suspended")}>Suspend shop</button>}
+          </div>
+        )}
+      </section>
+
+      {editing ? (
+        <EditShop shop={s} busy={action.busy} onCancel={() => setEditing(false)} onSave={async (body) => { if (await send(`/admin/shops/${id}`, body)) setEditing(false); }} />
+      ) : (
+        <div className="grid" style={{ marginBottom: ".9rem" }}>
+          <div className="card">
+            <h3>Owner</h3>
+            <p>{owner?.name}<br />{owner?.email}<br />{owner?.phone}</p>
+          </div>
+          <div className="card">
+            <h3>Shop</h3>
+            <p>{branch?.address}<br />{branch?.city}<br /><a href={`/p/${branch?.slug}`} target="_blank" rel="noreferrer">/p/{branch?.slug}</a><br /><span className="muted">Joined {when(s.created_at)}{s.referral_code ? ` · referral ${s.referral_code}` : ""}</span></p>
+          </div>
+          <div className="card">
+            <h3>Plan</h3>
+            <p>{s.plan} ({s.billing_cycle})<br />Subscription: {s.subscription?.status.replace("_", " ") ?? "none"}<br />{s.subscription?.ends_at ? `Runs until ${when(s.subscription.ends_at)}` : ""}</p>
+          </div>
+        </div>
+      )}
+
+      <div className="grid" style={{ marginBottom: ".9rem" }}>
+        <div className="card">
+          <h3>Can customers order?</h3>
+          {s.checks.map((c: any) => (
+            <div className="row" key={c.key} style={{ color: c.ok ? "var(--good)" : "var(--bad)" }}>
+              {c.ok ? <Check size={18} aria-label="Yes" /> : <X size={18} aria-label="No" />}
+              <span>{c.label}</span>
+            </div>
+          ))}
+        </div>
+        <div className="card">
+          <h3>Orders</h3>
+          <div className="big">{s.orders.month}</div>
+          <div className="muted">in the last 30 days · {s.orders.total} in all</div>
+        </div>
+        <div className="card">
+          <h3>Computers and printers</h3>
+          {!s.computers.length && <p className="muted">No computer connected yet.</p>}
+          {s.computers.map((c: any) => (
+            <div className="row between" key={c.id}><span>{c.name} {c.version && <span className="muted">v{c.version}</span>}</span><span className={`tag ${c.online ? "good" : "bad"}`}>{c.online ? "Online" : "Offline"}</span></div>
+          ))}
+          {s.printers.map((p: any) => (
+            <div className="row between muted" key={p.id}><span>{p.system_name}</span><span>{p.enabled ? p.health.replace("_", " ") : "switched off"}</span></div>
+          ))}
+        </div>
+      </div>
+
+      <section className="card scroll">
+        <h3>Subscription invoices</h3>
+        <table><tbody>
+          {s.invoices.map((i: any) => (
+            <tr key={i.id}>
+              <td>{i.number}</td><td>{when(i.created_at)}</td><td>{rupees(i.amount_paisa)}</td>
+              <td>
+                {i.status === "due" && canBill ? (
+                  <button className="ghost" onClick={() => { const ref = prompt(`Payment reference for ${i.number} (${rupees(i.amount_paisa)})`); if (ref) void send(`/admin/invoices/${i.id}/paid`, { reference: ref }); }}>Record payment</button>
+                ) : (
+                  <span className={`tag ${i.status === "paid" ? "good" : "warn"}`}>{i.status}{i.reference ? ` · ${i.reference}` : ""}</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody></table>
+      </section>
+
+      {s.people.length > 1 && (
+        <section className="card scroll">
+          <h3>Staff logins</h3>
+          <table><tbody>
+            {s.people.map((p: any) => (
+              <tr key={p.email}><td>{p.name}</td><td>{p.email}</td><td>{p.role}</td><td>{p.active ? "" : "switched off"}</td></tr>
+            ))}
+          </tbody></table>
+        </section>
+      )}
+    </>
+  );
+}
+
+function EditShop({ shop, busy, onSave, onCancel }: { shop: any; busy: boolean; onSave: (body: unknown) => void; onCancel: () => void }) {
+  const plans = useLoad<any[]>("/public/plans");
+  const owner = shop.people.find((p: any) => p.role === "owner");
+  const branch = shop.branches[0];
+  const [f, setF] = useState({ name: shop.name, ownerName: owner?.name ?? "", email: owner?.email ?? "", phone: branch?.phone ?? "", city: branch?.city ?? "", address: branch?.address ?? "", planId: shop.plan_id, billingCycle: shop.billing_cycle });
+  const field = (key: keyof typeof f, label: string) => (
+    <label>{label}<input value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} required /></label>
+  );
+  return (
+    <form className="card" onSubmit={(e) => { e.preventDefault(); onSave(f); }}>
+      <h3>Edit details</h3>
+      <div className="grid">
+        {field("name", "Shop name")}
+        {field("ownerName", "Owner name")}
+        {field("email", "Owner's email (used to sign in)")}
+        {field("phone", "Mobile / WhatsApp")}
+        {field("city", "City")}
+        {field("address", "Address")}
+        <label>Plan
+          <select value={f.planId} onChange={(e) => setF({ ...f, planId: e.target.value })}>
+            {(plans.data ?? [{ id: shop.plan_id, name: shop.plan }]).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+        <label>Billing
+          <select value={f.billingCycle} onChange={(e) => setF({ ...f, billingCycle: e.target.value })}>
+            <option value="monthly">Monthly</option>
+            <option value="yearly">Yearly</option>
+          </select>
+        </label>
+      </div>
+      <p className="muted">The shop&apos;s QR address stays the same. A new plan changes any unpaid invoice to the new price.</p>
+      <div className="row">
+        <button disabled={busy}>Save changes</button>
+        <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}

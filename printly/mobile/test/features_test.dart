@@ -8,6 +8,7 @@ import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:printly/api.dart';
 import 'package:printly/customer.dart';
+import 'package:printly/enhance.dart';
 import 'package:printly/main.dart';
 import 'package:printly/owner.dart';
 import 'package:printly/pages.dart';
@@ -72,11 +73,49 @@ void main() {
     expect(photoCounts(PhotoSize.twoInch), [4, 8, 15]);
   });
 
+  test('a sheet holds one to four copies on one side, two to eight on both', () async {
+    expect(cardCopyCounts(false), [1, 2, 3, 4]);
+    expect(cardCopyCounts(true), [2, 4, 6, 8]);
+    for (final both in [false, true]) {
+      for (final copies in cardCopyCounts(both)) {
+        // Everything stays on one sheet of paper.
+        expect(pagesIn(await cardCopyPdf(onePixel, onePixel, doubleSided: both, copies: copies)), both ? 2 : 1);
+      }
+    }
+  });
+
+  test('a picture is cleaned up, turned and made into a PDF', () async {
+    // Dull grey paper, darker on the right, with a black stripe of writing.
+    final page = img.Image(width: 200, height: 100);
+    for (final p in page) {
+      final paper = p.x < 100 ? 200 : 130;
+      final v = p.y >= 48 && p.y < 52 ? 20 : paper;
+      p
+        ..r = v
+        ..g = v
+        ..b = v;
+    }
+    final bytes = img.encodeJpg(page, quality: 98);
+    final clear = img.decodeImage(renderPicture((bytes, const PictureEdit(filter: PictureFilter.clearText))))!;
+    expect(clear.getPixel(20, 15).r, greaterThan(235), reason: 'paper turns white');
+    expect(clear.getPixel(180, 15).r, greaterThan(215), reason: 'shaded paper too');
+    expect(clear.getPixel(20, 50).r, lessThan(60), reason: 'writing stays dark');
+    final turned = img.decodeImage(renderPicture((bytes, const PictureEdit(filter: PictureFilter.original, turns: 1))))!;
+    expect((turned.width, turned.height), (100, 200));
+    for (final filter in PictureFilter.values) {
+      expect(renderPicture((bytes, PictureEdit(filter: filter))), isNotEmpty);
+    }
+    expect(pagesIn(await picturesPdf([bytes, bytes])), 2);
+  });
+
   test('the shop can tell a card copy and a photo sheet from the file name', () {
     expect(productTag('${stamp(cardCopyName)}.pdf'), 'cnic');
     expect(productTag('${stamp(cardCopyTwoSidedName)} (2).pdf'), 'cnic');
     expect(productTag('${stamp(photoSheetName(16))}.pdf'), 'photos:16');
     expect(productTag('CNIC.pdf'), '');
+    expect(productTag('${stamp(cardCopyFileName(false, 3))}.pdf'), 'cnic:3');
+    expect(productTag('${stamp(cardCopyFileName(true, 8))} (2).pdf'), 'cnic:8');
+    expect(productTag('${stamp(cardCopyFileName(false, 1))}.pdf'), 'cnic');
     expect(productTag('Photos 11-12 1030.pdf'), '');
   });
 

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; connect-src 'self' blob: data:">
+  <title>PrintLey Tools</title>
+  <link rel="stylesheet" href="tools.css">
+</head>
+<body>
+  <nav id="menu" aria-label="Tools"></nav>
+  <div class="right">
+    <header>
+      <span>Saving to <b id="folder"></b></span>
+      <button type="button" id="change-folder" class="ghost">Change</button>
+      <button type="button" id="open-folder" class="ghost">Open folder</button>
+    </header>
+    <p id="message" class="message" role="status" hidden></p>
+    <main>
+      <div id="tool"></div>
+      <section id="saved-box" hidden>
+        <h3>Saved files</h3>
+        <ul id="saved"></ul>
+      </section>
+    </main>
+  </div>
+  <script src="qpdf.js"></script>
+  <script type="module" src="tools.js"></script>
+</body>
+</html>

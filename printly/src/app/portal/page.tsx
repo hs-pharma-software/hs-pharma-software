@@ -16,12 +16,22 @@ const TABS: [Tab, string, string[], typeof Printer][] = [
   ["settings", "Settings", ["owner", "manager"], Cog],
 ];
 
+/** What each tile on the Overview page says under its name. */
+const TILE_HELP: Record<Exclude<Tab, "overview">, string> = {
+  queue: "Orders to take payment for and print",
+  printers: "Connect and set up your printers",
+  rates: "What you charge for each print",
+  qr: "The code your customers scan",
+  staff: "People who work at your shop",
+  settings: "Hours, cash and transfer payments",
+};
+
 const JOB_WORDS: Record<string, string> = {
   held: "Waiting for payment", queued: "In queue", claimed: "Starting", downloading: "Downloading", submitting: "Sending", submitted: "Sent to printer",
   printing: "Printing", completed: "Printed", needs_attention: "Check the printer", failed: "Failed", cancelled: "Cancelled", expired: "Expired",
 };
 
-const productName = (j: any) => (j.product === "cnic" ? "CNIC copy" : j.product === "photos" ? `${j.product_count} passport photos` : "");
+const productName = (j: any) => (j.product === "cnic" ? (j.product_count > 1 ? `${j.product_count} CNIC copies on a sheet` : "CNIC copy") : j.product === "photos" ? `${j.product_count} passport photos` : "");
 
 const describe = (j: any) =>
   [
@@ -350,12 +360,20 @@ function Standee({ name, slug }: { name: string; slug: string }) {
   const png = () => {
     const modules = qr.getModuleCount(), cell = 20, margin = 4 * cell;
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = modules * cell + margin * 2;
+    const side = modules * cell + margin * 2;
+    canvas.width = side;
+    // Room under the QR for the shop code.
+    canvas.height = side + 120;
     const g = canvas.getContext("2d")!;
     g.fillStyle = "#fff";
     g.fillRect(0, 0, canvas.width, canvas.height);
     g.fillStyle = "#000";
     for (let r = 0; r < modules; r++) for (let c = 0; c < modules; c++) if (qr.isDark(r, c)) g.fillRect(margin + c * cell, margin + r * cell, cell, cell);
+    g.textAlign = "center";
+    g.font = "32px sans-serif";
+    g.fillText("Shop code", side / 2, side);
+    g.font = "bold 52px monospace";
+    g.fillText(slug, side / 2, side + 70, side - cell * 2);
     const a = document.createElement("a");
     a.href = canvas.toDataURL("image/png");
     a.download = `printley-qr-${slug}.png`;
@@ -371,6 +389,7 @@ function Standee({ name, slug }: { name: string; slug: string }) {
         <div className="standee-body">
           <h2>{name}</h2>
           <div dangerouslySetInnerHTML={{ __html: qr.createSvgTag({ cellSize: 6, margin: 12, scalable: true }) }} />
+          <p className="shopcode">Shop code<strong>{slug}</strong></p>
           <p className="muted" style={{ wordBreak: "break-all" }}>{url}</p>
           <div className="brandline"><img src="/brand/mark.png" alt="" /><img src="/brand/wordmark.png" alt="PrintLey" style={{ height: 18 }} /></div>
         </div>
@@ -544,6 +563,15 @@ export default function Portal() {
                     {d.tenant.approval_note && <div className="note warn">{d.tenant.approval_note}</div>}
                   </section>
                 )}
+                <nav className="tiles menu" aria-label="All options">
+                  {TABS.filter((t) => t[0] !== "overview" && t[2].includes(role)).map(([id, label, , Icon]) => (
+                    <button key={id} type="button" onClick={() => { setTab(id); scrollTo(0, 0); }}>
+                      <span className="icon-chip"><Icon size={22} aria-hidden /></span>
+                      <span><strong>{label}</strong><span className="muted">{TILE_HELP[id as Exclude<Tab, "overview">]}</span></span>
+                      {id === "queue" && d.jobs.waiting > 0 && <span className="tag warn">{d.jobs.waiting} waiting</span>}
+                    </button>
+                  ))}
+                </nav>
                 <div className="grid">
                   {d.money && (
                     <div className="card stat">

@@ -11,10 +11,11 @@ const cardWidthMm = 85.6;
 const cardHeightMm = 53.98;
 const mm = PdfPageFormat.mm;
 
-/// One CNIC copy at real size on A4: front and back side by side on one side of
-/// the paper, or [doubleSided] with the front on page 1 and the back on page 2.
+/// CNIC copies at real size on one A4 sheet. Front and back side by side, one
+/// row per copy; or [doubleSided], with [copies] fronts on page 1 and their
+/// backs in the same places on page 2.
 /// A [purpose] is written across each card so the copy can't be used elsewhere.
-Future<Uint8List> cardCopyPdf(Uint8List front, Uint8List? back, {String purpose = '', bool doubleSided = false, DateTime? date}) {
+Future<Uint8List> cardCopyPdf(Uint8List front, Uint8List? back, {String purpose = '', bool doubleSided = false, int copies = 1, DateTime? date}) {
   final images = [pw.MemoryImage(front), if (back != null) pw.MemoryImage(back)];
   final d = date ?? DateTime.now();
   // The PDF's built-in font has Latin letters only.
@@ -44,38 +45,47 @@ Future<Uint8List> cardCopyPdf(Uint8List front, Uint8List? back, {String purpose 
       );
 
   final doc = pw.Document();
-  // Both layouts put the cards in the same place, centred, so the two pages
+  // Every page puts its cards in the same places, centred, so the two pages
   // line up back to back when printed double sided.
-  void page(List<pw.ImageProvider> cards) => doc.addPage(pw.Page(
+  void page(List<List<pw.ImageProvider>> rows) => doc.addPage(pw.Page(
         pageFormat: PdfPageFormat.a4,
         margin: pw.EdgeInsets.all(12 * mm),
         build: (_) => pw.Column(children: [
           pw.SizedBox(height: 10 * mm),
-          pw.Row(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
-            for (final (n, image) in cards.indexed) ...[if (n > 0) pw.SizedBox(width: 6 * mm), card(image)],
-          ]),
+          for (final (r, cards) in rows.indexed) ...[
+            if (r > 0) pw.SizedBox(height: 6 * mm),
+            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
+              for (final (n, image) in cards.indexed) ...[if (n > 0) pw.SizedBox(width: 6 * mm), card(image)],
+            ]),
+          ],
         ]),
       ));
 
+  final count = copies.clamp(1, doubleSided ? 8 : 4);
   if (doubleSided) {
     for (final image in images) {
-      page([image]);
+      page([for (var left = count; left > 0; left -= 2) List.filled(left < 2 ? left : 2, image)]);
     }
   } else {
-    page(images);
+    page(List.filled(count, images));
   }
   return doc.save();
 }
+
+/// The copies offered on one sheet: one side of the paper, or both.
+List<int> cardCopyCounts(bool doubleSided) => doubleSided ? const [2, 4, 6, 8] : const [1, 2, 3, 4];
 
 /// The names the app gives the files it lays out. The shop's CNIC and photo
 /// sheet prices are found by them, also when the file is printed another day.
 const cardCopyName = 'CNIC copy';
 const cardCopyTwoSidedName = 'CNIC 2-sided';
 String photoSheetName(int count) => 'Photos x$count';
+String cardCopyFileName(bool doubleSided, int copies) => '${doubleSided ? cardCopyTwoSidedName : cardCopyName}${copies > 1 ? ' x$copies' : ''}';
 
-/// What to tell the server a file is: `cnic`, `photos:8`, or nothing.
+/// What to tell the server a file is: `cnic`, `cnic:4`, `photos:8`, or nothing.
 String productTag(String name) {
-  if (name.startsWith('$cardCopyName ') || name.startsWith('$cardCopyTwoSidedName ')) return 'cnic';
+  final card = RegExp('^(?:$cardCopyName|$cardCopyTwoSidedName)(?: x([1-8]))? ').firstMatch(name);
+  if (card != null) return card.group(1) == null ? 'cnic' : 'cnic:${card.group(1)}';
   final photos = RegExp(r'^Photos x(\d{1,3}) ').firstMatch(name);
   return photos == null ? '' : 'photos:${photos.group(1)}';
 }
@@ -124,5 +134,20 @@ Future<Uint8List> passportPdf(Uint8List photo, PhotoSize size, int count) {
         ),
     ]),
   ));
+  return doc.save();
+}
+
+/// One picture to a page, as large as it fits, the page turned to suit it.
+Future<Uint8List> picturesPdf(List<Uint8List> pictures) {
+  final doc = pw.Document();
+  for (final bytes in pictures) {
+    final image = pw.MemoryImage(bytes);
+    final wide = (image.width ?? 0) > (image.height ?? 0);
+    doc.addPage(pw.Page(
+      pageFormat: wide ? PdfPageFormat.a4.landscape : PdfPageFormat.a4,
+      margin: pw.EdgeInsets.all(_marginMm * mm),
+      build: (_) => pw.Center(child: pw.Image(image, fit: pw.BoxFit.contain)),
+    ));
+  }
   return doc.save();
 }

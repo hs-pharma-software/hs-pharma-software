@@ -1,0 +1,276 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
+import 'package:pdf/pdf.dart';
+import 'package:printing/printing.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
+
+import 'account.dart';
+import 'api.dart';
+import 'files.dart';
+import 'main.dart';
+import 'shelf.dart';
+import 'store.dart';
+import 'words.dart';
+
+/// The PDF and picture tools of PrintLey Shop, running on the phone. The screens
+/// are the same ones the computer app uses, carried inside this app, so they work
+/// without the internet and no file leaves the phone.
+const pdfTools = <(String, String, IconData)>[
+  ('merge', 'Merge PDF', Icons.merge),
+  ('split', 'Split PDF', Icons.call_split),
+  ('organize', 'Organize pages', Icons.swap_vert),
+  ('compress', 'Compress PDF', Icons.compress),
+  ('convert', 'Convert PDF', Icons.swap_horiz),
+  ('ocr', 'OCR PDF', Icons.text_snippet_outlined),
+  ('crop', 'Crop PDF', Icons.crop),
+  ('sign', 'Sign PDF', Icons.draw_outlined),
+  ('watermark', 'Watermark', Icons.water_drop_outlined),
+  ('numbers', 'Page numbers', Icons.format_list_numbered),
+  ('forms', 'PDF forms', Icons.checklist),
+  ('protect', 'Protect PDF', Icons.lock_outline),
+  ('unlock', 'Unlock PDF', Icons.lock_open),
+  ('html', 'HTML to PDF', Icons.language),
+  ('pictures', 'Enhance pictures', Icons.auto_fix_high),
+  ('compress-jpg', 'Compress JPG', Icons.photo_size_select_small),
+  ('convert-jpg', 'Convert pictures', Icons.image_outlined),
+];
+
+/// Whether this phone's customer has paid before. Once the server says so it is
+/// remembered for that sign-in, so the tools open without the internet.
+Future<bool> isPaidCustomer(Api api, Store store) async {
+  final token = await customerToken(store);
+  if (token == null) return false;
+  if (await store.read('paid') == token) return true;
+  final paid = (await loadMe(api, store))?['paid'] == true;
+  if (paid) await store.write('paid', token);
+  return paid;
+}
+
+/// From the home screen: the tools for a paying customer, otherwise how to get them.
+Future<void> openPdfTools(BuildContext context, Api api, Store store, Shelf shelf) async {
+  final paid = await isPaidCustomer(api, store);
+  if (!context.mounted) return;
+  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => paid ? PdfToolsScreen(shelf: shelf) : PdfToolsLocked(api: api, store: store, shelf: shelf)));
+}
+
+class PdfToolsLocked extends StatefulWidget {
+  const PdfToolsLocked({super.key, required this.api, required this.store, required this.shelf});
+  final Api api;
+  final Store store;
+  final Shelf shelf;
+
+  @override
+  State<PdfToolsLocked> createState() => _PdfToolsLockedState();
+}
+
+class _PdfToolsLockedState extends State<PdfToolsLocked> {
+  bool _checking = false;
+
+  Future<void> _check() async {
+    setState(() => _checking = true);
+    final paid = await isPaidCustomer(widget.api, widget.store);
+    if (!mounted) return;
+    setState(() => _checking = false);
+    if (paid) {
+      await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => PdfToolsScreen(shelf: widget.shelf)));
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('No payment found yet. Sign in with the account you paid with.'))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(t('PDF tools'))),
+        body: ListView(padding: const EdgeInsets.all(20), children: [
+          const Center(child: IconChip(Icons.workspace_premium_outlined, size: 72)),
+          const SizedBox(height: 16),
+          Text(t('Free for our paying customers'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          Text(t('Sign in, then pay for any print or add money to your wallet. The tools unlock by themselves.'), textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Wrap(spacing: 8, runSpacing: 8, children: [for (final (_, title, icon) in pdfTools) Chip(avatar: Icon(icon, size: 16), label: Text(title))]),
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: () async {
+              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => WalletScreen(api: widget.api, store: widget.store)));
+              if (mounted) await _check();
+            },
+            icon: const Icon(Icons.account_balance_wallet_outlined),
+            label: Text(t('Sign in or open wallet')),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: _checking ? null : _check, child: Text(t('I have paid, check again'))),
+        ]),
+      );
+}
+
+class PdfToolsScreen extends StatelessWidget {
+  const PdfToolsScreen({super.key, required this.shelf});
+  final Shelf shelf;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(t('PDF tools'))),
+        body: ListView(padding: const EdgeInsets.all(12), children: [
+          for (final (id, title, icon) in pdfTools)
+            Card(
+              child: ListTile(
+                leading: IconChip(icon, size: 40),
+                title: Text(title),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PdfToolScreen(id: id, title: title, shelf: shelf))),
+              ),
+            ),
+          Padding(padding: const EdgeInsets.all(12), child: Text(t('Finished files are saved in My files. Everything happens on this phone.'))),
+        ]),
+      );
+}
+
+HttpServer? _server;
+
+/// Serves the tools that came inside the app, to this phone only. A web view
+/// can't run them straight from the app's files.
+Future<String> _toolsAddress() async {
+  if (_server == null) {
+    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    _server!.listen(_serve);
+  }
+  return 'http://127.0.0.1:${_server!.port}';
+}
+
+Future<void> _serve(HttpRequest request) async {
+  var path = request.uri.path;
+  // See desktop/scripts/build-tools.cjs: Android would unpack a .gz file.
+  if (path.endsWith('.gz')) path = '${path}ip';
+  const types = {'html': 'text/html', 'js': 'text/javascript', 'mjs': 'text/javascript', 'css': 'text/css', 'wasm': 'application/wasm'};
+  try {
+    final data = await rootBundle.load('assets/tools$path');
+    final type = types[path.split('.').last] ?? 'application/octet-stream';
+    request.response.headers.set(HttpHeaders.contentTypeHeader, type.startsWith('text/') ? '$type; charset=utf-8' : type);
+    request.response.add(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+  } catch (_) {
+    request.response.statusCode = HttpStatus.notFound;
+  }
+  await request.response.close();
+}
+
+class PdfToolScreen extends StatefulWidget {
+  const PdfToolScreen({super.key, required this.id, required this.title, required this.shelf});
+  final String id;
+  final String title;
+  final Shelf shelf;
+
+  @override
+  State<PdfToolScreen> createState() => _PdfToolScreenState();
+}
+
+class _PdfToolScreenState extends State<PdfToolScreen> {
+  WebViewController? _web;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _open();
+  }
+
+  Future<void> _open() async {
+    final address = await _toolsAddress();
+    final web = WebViewController();
+    await web.setJavaScriptMode(JavaScriptMode.unrestricted);
+    // This view shows our own tools and goes nowhere else.
+    await web.setNavigationDelegate(NavigationDelegate(
+      onNavigationRequest: (r) => r.url.startsWith('$address/') ? NavigationDecision.navigate : NavigationDecision.prevent,
+      onPageFinished: (_) {
+        if (mounted) setState(() => _loading = false);
+      },
+    ));
+    await web.addJavaScriptChannel('PrintLeyApp', onMessageReceived: (m) => _message(m.message));
+    final platform = web.platform;
+    if (platform is AndroidWebViewController) await platform.setOnShowFileSelector(_choose);
+    await web.loadRequest(Uri.parse('$address/index.html#${widget.id}'));
+    if (mounted) setState(() => _web = web);
+  }
+
+  /// The page asked for a file.
+  Future<List<String>> _choose(FileSelectorParams params) async {
+    final accept = params.acceptTypes.join(',');
+    var type = FileType.any;
+    List<String>? allowed;
+    // OCR takes PDFs and photos alike; Android's picker greys one of them out
+    // when asked for both, so it shows everything and the tool checks.
+    if (widget.id != 'ocr') {
+      if (accept.contains('.pdf')) {
+        (type, allowed) = (FileType.custom, ['pdf']);
+      } else if (accept.contains('.htm')) {
+        (type, allowed) = (FileType.custom, ['html', 'htm']);
+      } else if (accept.contains('image/')) {
+        type = FileType.image;
+      }
+    }
+    if (params.mode == FileSelectorMode.openMultiple) {
+      return [for (final file in await FilePicker.pickFiles(type: type, allowedExtensions: allowed)) file.uri.toString()];
+    }
+    final file = await FilePicker.pickFile(type: type, allowedExtensions: allowed);
+    return file == null ? [] : [file.uri.toString()];
+  }
+
+  /// The page asked the app to do something a web page can't.
+  Future<void> _message(String message) async {
+    final ask = jsonDecode(message) as Map<String, dynamic>;
+    Object? answer;
+    String? problem;
+    try {
+      if (ask['method'] == 'save') {
+        final file = await widget.shelf.add('${ask['name']}', base64Decode('${ask['data']}'));
+        answer = 'My files › ${fileName(file)}';
+        if (mounted) {
+          final messenger = ScaffoldMessenger.of(context)..clearSnackBars();
+          messenger.showSnackBar(SnackBar(content: Text('${t('Saved to My files')}: ${fileName(file)}'), persist: false, action: SnackBarAction(label: t('Share'), onPressed: () => shareFile(file))));
+        }
+      } else if (ask['method'] == 'htmlToPdf') {
+        answer = base64Encode(await _htmlToPdf(ask['url'] as String?, ask['html'] as String?));
+      }
+    } catch (_) {
+      problem = ask['method'] == 'save' ? 'The file could not be saved. Check the space on the phone.' : 'That page could not be turned into a PDF. Check the address and the internet.';
+    }
+    await _web?.runJavaScript('window.plReply(${ask['id']}, ${jsonEncode(answer)}, ${jsonEncode(problem)})');
+  }
+
+  Future<List<int>> _htmlToPdf(String? url, String? html) async {
+    var page = html;
+    String? address;
+    if (url != null) {
+      final uri = Uri.parse(url.contains('://') ? url : 'https://$url');
+      if (!uri.isScheme('http') && !uri.isScheme('https')) throw const FormatException('not a web address');
+      address = '$uri';
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+      if (response.statusCode >= 400) throw const HttpException('not found');
+      page = response.body;
+    }
+    // Android's own converter. The package marks it as old, but nothing replaces it.
+    // ignore: deprecated_member_use
+    return Printing.convertHtml(html: page!, baseUrl: address, format: PdfPageFormat.a4);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(widget.title)),
+        // The spinner covers the page until the tool has started.
+        body: Stack(children: [
+          if (_web != null) WebViewWidget(controller: _web!),
+          if (_loading) ColoredBox(color: Theme.of(context).scaffoldBackgroundColor, child: const Center(child: CircularProgressIndicator())),
+        ]),
+      );
+}

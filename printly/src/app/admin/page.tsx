@@ -2,6 +2,7 @@
 
 import { Activity, CreditCard, LogOut, ScrollText, Store, Tags, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AdminShop } from "../../ui/admin-shop.tsx";
 import { GatewaysAdmin, WalletAdmin } from "../../ui/admin-money.tsx";
 import { api, Header, Problem, rupees, useAction, useLoad } from "../../ui/client.tsx";
 
@@ -13,6 +14,7 @@ export default function Admin() {
   const health = useLoad<any>(me.data?.platformRole && tab === "health" ? "/admin/health" : null, 20_000);
   const audit = useLoad<any[]>(me.data?.platformRole && tab === "audit" ? "/admin/audit" : null);
   const action = useAction();
+  const [opened, setOpened] = useState<string | null>(null);
 
   useEffect(() => {
     if (me.error?.status === 401) location.href = "/login";
@@ -32,12 +34,13 @@ export default function Admin() {
         <h1>Super Admin</h1>
         <nav className="tabs" aria-label="Sections">
           {([["shops", "Shops", Store], ["wallet", "Wallet", Wallet], ["gateways", "Payment gateways", CreditCard], ["plans", "Plans", Tags], ["health", "Printers & jobs", Activity], ["audit", "Audit log", ScrollText]] as const).map(([t, label, Icon]) => (
-            <button key={t} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}><Icon size={18} aria-hidden />{label}</button>
+            <button key={t} aria-current={tab === t ? "page" : undefined} onClick={() => { setTab(t); setOpened(null); }}><Icon size={18} aria-hidden />{label}</button>
           ))}
         </nav>
         <Problem text={action.error || shops.error?.message || ""} />
 
-        {tab === "shops" && shops.data?.map((s) => (
+        {tab === "shops" && opened && <AdminShop id={opened} role={me.data?.platformRole} onBack={() => { setOpened(null); void shops.reload(); }} />}
+        {tab === "shops" && !opened && shops.data?.map((s) => (
           <section className={`card order${s.approval === "pending" ? " act" : ""}`} key={s.id}>
             <div className="row between">
               <strong>{s.name}</strong>
@@ -45,6 +48,7 @@ export default function Admin() {
             </div>
             <p className="muted">{s.owner} · {s.email} · {s.phone}<br />{s.address}, {s.city} · {s.plan} ({s.billing_cycle}) · /p/{s.slug}</p>
             <div className="row">
+              <button className="ghost" onClick={() => { setOpened(s.id); window.scrollTo(0, 0); }}>Open details</button>
               {s.approval !== "approved" && <button onClick={() => decide(s.id, "approved")}>Approve</button>}
               {s.approval === "pending" && <button className="danger" onClick={() => decide(s.id, "rejected")}>Reject</button>}
               {s.approval === "approved" && <button className="danger" onClick={() => decide(s.id, "suspended")}>Suspend</button>}

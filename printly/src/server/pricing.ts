@@ -30,7 +30,7 @@ export interface Rate {
 export interface ExtraPrices {
   /** Added to every printed page in high quality. */
   high?: Partial<Record<Media, number>>;
-  /** A CNIC copy, per copy; the "Bulk" price applies when more than two copies are ordered. */
+  /** One CNIC copy (a sheet can hold several); the "Bulk" price applies when more than two are ordered. */
   cnic?: { bw?: number; bwBulk?: number; colour?: number; colourBulk?: number };
   /** A whole sheet of passport photos, by how many photos are on it. */
   photos?: Partial<Record<Media, Record<string, number>>>;
@@ -38,7 +38,7 @@ export interface ExtraPrices {
 
 export interface Product {
   kind: "cnic" | "photos";
-  /** Photos on the sheet. */
+  /** Photos or CNIC copies on the sheet. */
   count: number;
 }
 
@@ -106,16 +106,18 @@ export function priceOf(options: PrintOptions, totalPages: number, rates: Rate[]
     high = perPage;
   }
 
-  // A CNIC copy or a photo sheet is priced per copy, when the shop has set that price.
+  // A CNIC copy or a photo sheet has its own price, when the shop has set it.
   let perCopy: number | undefined;
+  let units = options.copies;
   if (product?.kind === "cnic" && options.media === "plain") {
     const c = extra.cnic ?? {};
     const single = options.colour ? c.colour : c.bw;
     const bulk = options.colour ? c.colourBulk : c.bwBulk;
-    perCopy = options.copies > CNIC_BULK_OVER ? (bulk ?? single) : single;
+    units = options.copies * product.count;
+    perCopy = units > CNIC_BULK_OVER ? (bulk ?? single) : single;
   }
   if (product?.kind === "photos") perCopy = extra.photos?.[options.media]?.[String(product.count)];
-  if (perCopy !== undefined) return { printedPages, sheets, pricePaisa: perCopy * options.copies + high * printedPages };
+  if (perCopy !== undefined) return { printedPages, sheets, pricePaisa: perCopy * units + high * printedPages };
 
   const rate = rates.find((r) => r.paper === options.paper && r.colour === options.colour && r.duplex === duplex && r.media === options.media);
   if (!rate) throw bad(`This shop has no price for ${describe(options, duplex)}.`, "no_rate");

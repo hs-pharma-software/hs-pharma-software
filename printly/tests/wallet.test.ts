@@ -231,3 +231,26 @@ test("a forgotten password is reset by platform staff, then changed by the custo
   await w.ok("POST", "/customer/password", { headers, body: { current: given.password, password: "new-secret" } });
   assert.ok((await login("new-secret")).token);
 });
+
+test("a customer counts as paying only after money has really moved", async () => {
+  await switchOn();
+  const p = await person();
+  assert.equal((await p.me()).paid, false);
+  // Asking for a top-up is not paying.
+  await w.ok("POST", "/customer/topups", { headers: p.headers, body: { method: "jazzcash", amountPaisa: 20000, reference: "PAID-1" } });
+  assert.equal((await p.me()).paid, false);
+  const row = (await w.ok("GET", "/admin/wallet", { token: w.admin })).pending.find((t: any) => t.reference === "PAID-1");
+  await w.ok("POST", `/admin/topups/${row.id}/decision`, { token: w.admin, body: { approve: true } });
+  assert.equal((await p.me()).paid, true);
+});
+
+test("a cash print paid while signed in makes a paying customer", async () => {
+  const p = await person();
+  const c = await customer(w, shop.slug);
+  const items = [{ documentId: c.doc.id, options: options() }];
+  const order = await w.ok("POST", "/public/orders", { headers: { ...c.upload, ...p.headers }, body: { items, payMethod: "cash", expectedTotalPaisa: 3000 } });
+  assert.equal((await p.me()).paid, false);
+  const queued = await queueOrder(w, shop.owner, order.collectionCode);
+  await w.ok("POST", `/shop/orders/${queued.id}/cash`, { token: shop.owner, body: { amountPaisa: 3000 } });
+  assert.equal((await p.me()).paid, true);
+});

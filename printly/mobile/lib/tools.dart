@@ -6,6 +6,7 @@ import 'package:google_mlkit_document_scanner/google_mlkit_document_scanner.dart
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'api.dart';
@@ -36,26 +37,30 @@ Future<DocumentScanningResult?> _scanner(BuildContext context, DocumentFormat fo
 File _local(String uri) => uri.startsWith('file:') ? File.fromUri(Uri.parse(uri)) : File(uri);
 
 /// Scan pages to a PDF, keep it on the phone, and offer to print it.
-Future<void> scanDocument(BuildContext context, Api api, Store store, Shelf shelf) async {
+Future<void> scanDocument(BuildContext context, Api api, Store store, Shelf shelf, {bool shop = false}) async {
   final result = await _scanner(context, DocumentFormat.pdf, 20);
   final pdf = result?.pdf;
   if (pdf == null || !context.mounted) return;
   final bytes = await _local(pdf.uri).readAsBytes();
   if (!context.mounted) return;
-  await _finish(context, api, store, shelf, '${stamp('Scan')}.pdf', bytes);
+  await finishFile(context, api, store, shelf, '${stamp('Scan')}.pdf', bytes, shop: shop);
 }
 
-Future<void> _finish(BuildContext context, Api api, Store store, Shelf shelf, String name, Uint8List bytes) async {
+/// Keeps a file a tool has made and offers what to do with it.
+Future<void> finishFile(BuildContext context, Api api, Store store, Shelf shelf, String name, Uint8List bytes, {bool shop = false}) async {
   final file = await shelf.add(name, bytes);
   if (!context.mounted) return;
-  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReadyScreen(api: api, store: store, file: file)));
+  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReadyScreen(api: api, store: store, file: file, shop: shop)));
 }
 
 class ReadyScreen extends StatelessWidget {
-  const ReadyScreen({super.key, required this.api, required this.store, required this.file});
+  const ReadyScreen({super.key, required this.api, required this.store, required this.file, this.shop = false});
   final Api api;
   final Store store;
   final File file;
+
+  /// Opened by the shop: it prints on its own printer, not by scanning a shop.
+  final bool shop;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -67,7 +72,11 @@ class ReadyScreen extends StatelessWidget {
           Text(fileName(file), textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
           Text(t('Saved to your files'), textAlign: TextAlign.center),
           const SizedBox(height: 32),
-          FilledButton.icon(onPressed: () => printSheet(context, api, store, file), icon: const Icon(Icons.print_outlined), label: Text(t('Print'))),
+          FilledButton.icon(
+            onPressed: () => shop ? Printing.layoutPdf(name: fileName(file), onLayout: (_) => file.readAsBytes()) : printSheet(context, api, store, file),
+            icon: const Icon(Icons.print_outlined),
+            label: Text(t('Print')),
+          ),
           const SizedBox(height: 12),
           OutlinedButton.icon(onPressed: () => shareFile(file), icon: const Icon(Icons.share_outlined), label: Text(t('Share'))),
         ]),
@@ -76,10 +85,11 @@ class ReadyScreen extends StatelessWidget {
 
 /// Both sides of a CNIC at real size: on one side of the paper, or back to back.
 class CardCopyScreen extends StatefulWidget {
-  const CardCopyScreen({super.key, required this.api, required this.store, required this.shelf});
+  const CardCopyScreen({super.key, required this.api, required this.store, required this.shelf, this.shop = false});
   final Api api;
   final Store store;
   final Shelf shelf;
+  final bool shop;
 
   @override
   State<CardCopyScreen> createState() => _CardCopyScreenState();
@@ -90,6 +100,7 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
   Uint8List? _back;
   final _purpose = TextEditingController();
   bool _twoSided = false;
+  int _copies = 1;
   bool _busy = false;
 
   Future<void> _capture(bool front) async {
@@ -102,11 +113,18 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
 
   Future<void> _make() async {
     setState(() => _busy = true);
-    final bytes = await cardCopyPdf(_front!, _back, purpose: _purpose.text, doubleSided: _twoSided);
+    final bytes = await cardCopyPdf(_front!, _back, purpose: _purpose.text, doubleSided: _twoSided, copies: _copies);
     if (!mounted) return;
     setState(() => _busy = false);
-    await _finish(context, widget.api, widget.store, widget.shelf, '${stamp(_twoSided ? cardCopyTwoSidedName : cardCopyName)}.pdf', bytes);
+    await finishFile(context, widget.api, widget.store, widget.shelf, '${stamp(cardCopyFileName(_twoSided, _copies))}.pdf', bytes, shop: widget.shop);
   }
+
+  /// Each way offers its own numbers; the same place in the list is kept.
+  void _sides(bool both) => setState(() {
+        final place = cardCopyCounts(_twoSided).indexOf(_copies);
+        _twoSided = both;
+        _copies = cardCopyCounts(both)[place];
+      });
 
   Widget _slot(String label, Uint8List? image, VoidCallback tap) => Card(
         child: InkWell(
@@ -149,12 +167,14 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
           const SizedBox(height: 8),
           Text(t('Front and back')),
           Wrap(spacing: 8, children: [
-            ChoiceChip(label: Text(t('Both on one side')), selected: !_twoSided, onSelected: (_) => setState(() => _twoSided = false)),
-            ChoiceChip(label: Text(t('Double sided')), selected: _twoSided, onSelected: (_) => setState(() => _twoSided = true)),
+            ChoiceChip(label: Text(t('Both on one side')), selected: !_twoSided, onSelected: (_) => _sides(false)),
+            ChoiceChip(label: Text(t('Double sided')), selected: _twoSided, onSelected: (_) => _sides(true)),
           ]),
           const SizedBox(height: 4),
           Text(t(_twoSided ? 'Front on one side of the paper, back on the other.' : 'Front and back next to each other on one side of the paper.'), style: Theme.of(context).textTheme.bodySmall),
-          Text(t('You choose the number of copies when you print.'), style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 8),
+          Text(t('Copies on one page')),
+          Wrap(spacing: 8, children: [for (final n in cardCopyCounts(_twoSided)) ChoiceChip(label: Text('$n'), selected: _copies == n, onSelected: (_) => setState(() => _copies = n))]),
           const SizedBox(height: 12),
           if (_twoSided && _back == null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t('Scan the back of the card too.'))),
           FilledButton.icon(onPressed: _front == null || (_twoSided && _back == null) || _busy ? null : _make, icon: const Icon(Icons.check), label: Text(t('Make PDF'))),
@@ -165,10 +185,11 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
 }
 
 class PassportScreen extends StatefulWidget {
-  const PassportScreen({super.key, required this.api, required this.store, required this.shelf});
+  const PassportScreen({super.key, required this.api, required this.store, required this.shelf, this.shop = false});
   final Api api;
   final Store store;
   final Shelf shelf;
+  final bool shop;
 
   @override
   State<PassportScreen> createState() => _PassportScreenState();
@@ -176,6 +197,51 @@ class PassportScreen extends StatefulWidget {
 
 /// The backgrounds photo studios offer.
 const _backgrounds = [('White', 0xFFFFFF), ('Light blue', 0xBFDDF5), ('Blue', 0x2F6FC4), ('Grey', 0xD9D9D9), ('Red', 0xB22222)];
+
+/// Greys, then six colours from pale to deep.
+final paletteColours = <int>[
+  0xFFFFFF, 0xEDEDED, 0xD0D0D0, 0xA8A8A8, 0x6E6E6E, 0x202020,
+  for (final light in const [0.90, 0.78, 0.62, 0.46, 0.30])
+    for (final hue in const [0.0, 35.0, 130.0, 190.0, 215.0, 280.0]) HSLColor.fromAHSL(1, hue, 0.65, light).toColor().toARGB32() & 0xFFFFFF,
+];
+
+class ColourPalette extends StatelessWidget {
+  const ColourPalette({super.key, this.selected});
+  final int? selected;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t('Choose a background colour'), style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            GridView.count(
+              crossAxisCount: 6,
+              shrinkWrap: true,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                for (final colour in paletteColours)
+                  Semantics(
+                    button: true,
+                    selected: selected == colour,
+                    label: '#${colour.toRadixString(16).padLeft(6, '0').toUpperCase()}',
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).pop(colour),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Ink(
+                        decoration: BoxDecoration(color: Color(0xFF000000 | colour), borderRadius: BorderRadius.circular(12), border: Border.all(color: selected == colour ? Theme.of(context).colorScheme.primary : Colors.black26, width: selected == colour ? 3 : 1)),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ]),
+        ),
+      );
+}
 
 class _PassportScreenState extends State<PassportScreen> {
   /// The photo as taken, upright, and the one shown after editing.
@@ -256,13 +322,21 @@ class _PassportScreenState extends State<PassportScreen> {
     final bytes = await passportPdf(_photo!, _size, count);
     if (!mounted) return;
     setState(() => _busy = false);
-    await _finish(context, widget.api, widget.store, widget.shelf, '${stamp(photoSheetName(count))}.pdf', bytes);
+    await finishFile(context, widget.api, widget.store, widget.shelf, '${stamp(photoSheetName(count))}.pdf', bytes, shop: widget.shop);
   }
 
   Widget _slider(String label, double value, ValueChanged<double> move) => Row(children: [
         SizedBox(width: 96, child: Text(t(label))),
         Expanded(child: Slider(value: value, min: -1, max: 1, divisions: 20, label: '${(value * 100).round()}', onChanged: (v) => setState(() => move(v)), onChangeEnd: (_) => _apply())),
       ]);
+
+  /// A background chosen from the palette rather than the usual ones.
+  bool get _ownColour => _background != null && !_backgrounds.any((b) => b.$2 == _background);
+
+  Future<void> _pickColour() async {
+    final colour = await showModalBottomSheet<int>(context: context, showDragHandle: true, isScrollControlled: true, builder: (_) => ColourPalette(selected: _background));
+    if (colour != null && mounted) _edit(() => _background = colour);
+  }
 
   List<Widget> _editor() => [
         const SizedBox(height: 16),
@@ -277,6 +351,13 @@ class _PassportScreenState extends State<PassportScreen> {
               selected: _background == colour,
               onSelected: (_) => _edit(() => _background = colour),
             ),
+          ChoiceChip(
+            avatar: _ownColour ? CircleAvatar(backgroundColor: Color(0xFF000000 | _background!)) : const Icon(Icons.palette_outlined, size: 18),
+            label: Text(t('More colours')),
+            showCheckmark: false,
+            selected: _ownColour,
+            onSelected: (_) => _pickColour(),
+          ),
         ]),
         const SizedBox(height: 8),
         Text(t('Enhance'), style: const TextStyle(fontWeight: FontWeight.w700)),

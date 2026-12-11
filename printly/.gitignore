@@ -10,6 +10,9 @@ agent/vendor/
 agent/dist/
 desktop/dist/
 desktop/release/
+desktop/ui/tools/
+# Built by desktop: npm run build
+mobile/assets/tools/
 desktop/vendor/SumatraPDF/SumatraPDF.exe
 public/downloads/
 deploy/downloads/

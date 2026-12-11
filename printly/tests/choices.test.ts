@@ -89,6 +89,17 @@ test("CNIC copies: per copy, with the bulk price above two", async () => {
   assert.equal(await price(long, {}), 3000);
 });
 
+test("several CNIC copies on one sheet are each counted", async () => {
+  const four = await upload(1, "cnic:4");
+  assert.equal(four.doc.productCount, 4);
+  // Four copies are above two, so the bulk price applies to each.
+  assert.equal(await price(four, { copies: 1 }), 8000);
+  assert.equal(await price(four, { copies: 2 }), 16000);
+  assert.equal(await price(await upload(1, "cnic:2"), { copies: 1 }), 6000);
+  assert.equal(await price(await upload(2, "cnic:8"), { duplex: "long", copies: 1 }), 16000);
+  assert.equal((await upload(1, "cnic:9")).doc.product, null);
+});
+
 test("passport photo sheets are priced by how many photos are on them", async () => {
   for (const [count, paisa] of [[4, 15000], [8, 20000], [16, 30000], [25, 35000]]) {
     assert.equal(await price(await upload(1, `photos:${count}`), { colour: true, media: "photo" }), paisa);

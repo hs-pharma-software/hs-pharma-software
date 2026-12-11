@@ -144,7 +144,15 @@ export async function me(db: Db, token: string) {
             (SELECT count(*)::int FROM wallet_entries WHERE customer_id=$1 AND kind='invite') AS rewarded`,
     [c.id],
   );
+  // A paying customer: a print paid for while signed in, or money really added to the wallet.
+  // It unlocks the PDF tools in the app.
+  const [{ paid }] = await db.query<{ paid: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM orders WHERE customer_id=$1 AND pay_state='paid')
+         OR EXISTS (SELECT 1 FROM topups WHERE customer_id=$1 AND status='approved') AS paid`,
+    [c.id],
+  );
   return {
+    paid,
     userId: c.public_id,
     name: c.name,
     phone: c.phone,

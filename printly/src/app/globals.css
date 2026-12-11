@@ -118,6 +118,9 @@ input[type="checkbox"], input[type="radio"] { display: inline-block; width: 22px
 .tiles button[aria-pressed="true"] { border-color: var(--brand); background: var(--soft); }
 .tiles button > span:nth-of-type(2) { flex: 1; }
 .tiles .tick { color: var(--brand); }
+.tiles.menu button { min-height: 84px; }
+.tiles.menu strong, .tiles.menu .muted { display: block; }
+.tiles.menu .muted { font-weight: 500; line-height: 1.35; }
 
 /* Copies stepper */
 .stepper { display: inline-flex; align-items: center; background: var(--soft); border-radius: 15px; padding: .25rem; gap: .25rem; direction: ltr; }
@@ -273,6 +276,8 @@ tr:last-child td { border-bottom: 0; }
 .standee-top p { margin: 0; }
 .standee-body { padding: 1rem 1rem 1.4rem; }
 .standee svg { width: 100%; max-width: 290px; height: auto; }
+.standee .shopcode { margin: 0 0 .5rem; font-size: .9rem; color: var(--muted); }
+.standee .shopcode strong { display: block; font-size: 1.5rem; letter-spacing: .04em; color: var(--deep); word-break: break-all; }
 .standee .brandline { display: flex; justify-content: center; align-items: center; gap: .45rem; margin-top: .4rem; }
 .standee .brandline img { height: 30px; }
 

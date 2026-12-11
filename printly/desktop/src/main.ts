@@ -1,7 +1,8 @@
 /**
  * PrintLey Shop for Windows. The same print engine as the command-line agent,
  * with a window: connect to the shop, choose which printer does what, open a
- * printer's own settings, and work the order queue. It keeps printing from the
+ * printer's own settings, work the order queue, and use the shop tools (scanning
+ * and PDF jobs). It keeps printing from the
  * tray when the window is closed, so "Paid & Print" on the owner's phone reaches
  * the printer.
  */
@@ -13,6 +14,7 @@ import { join } from "node:path";
 import { client, createAgent } from "../../agent/src/agent.ts";
 import type { Client } from "../../agent/src/agent.ts";
 import { protect, sumatraPath, unprotect, windowsDriver } from "../../agent/src/windows.ts";
+import { openTools, registerToolsScheme, setupTools } from "./tools.ts";
 
 // The PDF printer that comes inside the installer, used before any copy already on the computer.
 process.env.PRINTLY_SUMATRA ||= join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "vendor"), "SumatraPDF", "SumatraPDF.exe");
@@ -138,6 +140,9 @@ const handlers: Record<string, (value: any) => Promise<unknown>> = {
   async startWithWindows(on: boolean) {
     app.setLoginItemSettings({ openAtLogin: !!on, args: app.isPackaged ? [] : [root] });
   },
+  async tools() {
+    openTools();
+  },
   async getRenderer() {
     await shell.openExternal("https://www.sumatrapdfreader.org/download-free-pdf-viewer");
   },
@@ -167,6 +172,7 @@ function show() {
   void window.loadFile(join(root, "ui", "index.html"));
 }
 
+registerToolsScheme();
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", show);
@@ -180,9 +186,10 @@ else {
         return handler(value);
       });
     }
+    setupTools(dir);
     tray = new Tray(nativeImage.createFromPath(join(root, "ui", "icon.png")).resize({ width: 16, height: 16 }));
     tray.setToolTip("PrintLey Shop");
-    tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open PrintLey Shop", click: show }, { label: "Quit (printing stops)", click: () => app.quit() }]));
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open PrintLey Shop", click: show }, { label: "Scan and PDF tools", click: openTools }, { label: "Quit (printing stops)", click: () => app.quit() }]));
     tray.on("click", show);
     await resume();
     show();

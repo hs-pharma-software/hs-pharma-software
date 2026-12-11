@@ -49,12 +49,16 @@ class PhotoEdit {
 }
 
 /// Turns the picture upright and no larger than a print needs.
-Uint8List preparePhoto(Uint8List bytes) {
+Uint8List preparePhoto(Uint8List bytes) => shrinkPicture((bytes, 1200));
+
+/// The picture upright, as a JPEG with its longer side at most this many dots.
+Uint8List shrinkPicture((Uint8List, int) job) {
+  final (bytes, most) = job;
   final decoded = img.decodeImage(bytes);
   if (decoded == null) throw const FormatException('Not a picture');
   var photo = img.bakeOrientation(decoded);
-  if (photo.width > 1200 || photo.height > 1200) {
-    photo = img.copyResize(photo, width: photo.width >= photo.height ? 1200 : null, height: photo.height > photo.width ? 1200 : null, interpolation: img.Interpolation.average);
+  if (photo.width > most || photo.height > most) {
+    photo = img.copyResize(photo, width: photo.width >= photo.height ? most : null, height: photo.height > photo.width ? most : null, interpolation: img.Interpolation.average);
   }
   return img.encodeJpg(photo, quality: 94);
 }
@@ -79,7 +83,12 @@ Future<Uint8List> editPhoto(Uint8List prepared, PersonMask? mask, PhotoEdit edit
 
 Uint8List renderPhoto((Uint8List, PersonMask?, PhotoEdit) job) {
   final (bytes, mask, edit) = job;
-  var photo = img.decodeImage(bytes)!.convert(format: img.Format.uint8, numChannels: 3);
+  final photo = img.decodeImage(bytes)!.convert(format: img.Format.uint8, numChannels: 3);
+  return img.encodeJpg(adjustPhoto(photo, mask, edit), quality: 94);
+}
+
+/// Applies the changes to an 8-bit colour picture.
+img.Image adjustPhoto(img.Image photo, PersonMask? mask, PhotoEdit edit) {
   if (edit.sharpen) photo = img.convolution(photo, filter: [0, -0.35, 0, -0.35, 2.4, -0.35, 0, -0.35, 0]);
 
   var low = 0.0, high = 255.0;
@@ -134,5 +143,5 @@ Uint8List renderPhoto((Uint8List, PersonMask?, PhotoEdit) job) {
       ..g = g.round()
       ..b = b.round();
   }
-  return img.encodeJpg(photo, quality: 94);
+  return photo;
 }

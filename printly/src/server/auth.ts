@@ -39,7 +39,7 @@ export function checkEmail(value: unknown): string {
 }
 
 /** What is typed to sign in: an email address, or a username the platform gave out. */
-function checkLogin(value: unknown): string {
+export function checkLogin(value: unknown): string {
   const login = text(value, "Email or username").toLowerCase();
   if (login.includes("@")) return checkEmail(login);
   if (!/^[a-z0-9._-]{3,40}$/.test(login)) throw bad("Enter your email address or username.");

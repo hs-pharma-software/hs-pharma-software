@@ -81,6 +81,7 @@ $("auto").onchange = (e) => run(() => api.save({ autoPrint: e.target.checked }))
 $("startup").onchange = (e) => run(() => api.startWithWindows(e.target.checked));
 $("orders").onclick = () => run(() => api.orders());
 $("disconnect").onclick = () => confirm("Stop printing from this computer?") && run(() => api.disconnect());
+$("tools").onclick = () => run(() => api.tools());
 $("get-renderer").onclick = () => run(() => api.getRenderer());
 
 void refresh();
