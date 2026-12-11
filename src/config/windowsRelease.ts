@@ -10,15 +10,17 @@
  * then copy latest.yml LAST (installed apps update from it), and update these values. */
 export const WINDOWS_RELEASE = {
   appName: "MAVIN for Windows",
-  versionName: "0.4.14",
+  versionName: "0.5.1",
   /** Release date shown on the website. */
-  releaseDate: "2026-12-08",
-  fileName: "MAVIN-Offline-Setup-0.4.14.exe",
-  sizeBytes: 110_669_257,
-  sha256: "64D20900A9BEC9DA3DFDD402F9CED9FBBC27100FC7C3076C191B93918BCCEC9E",
+  releaseDate: "2026-12-11",
+  fileName: "MAVIN-Offline-Setup-0.5.1.exe",
+  sizeBytes: 110_776_158,
+  sha256: "6C2936B1A1029C7AFFEA8BA43F93F8A6AFF24B6381A50382736D5F3E63E6F8CB",
   needs: "Windows 10 or 11 (64-bit)",
-  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.4.14.exe",
+  url: "https://www.mavin.pk/downloads/windows/MAVIN-Offline-Setup-0.5.1.exe",
   notes: [
+    "Restaurants: choose a counter printer and a kitchen printer in Restaurant Settings. Kitchen tickets print in the kitchen, receipts at the counter; with one printer, both print on it.",
+    "Restaurants: sending an order to the kitchen also prints a slip for the customer. It can be turned off.",
     "Settings: the Test receipt printer button is now directly in the Print Templates box, next to Templates.",
     "Faster: saving an invoice or purchase asks the server far fewer times, so long bills save much sooner.",
     "Fixed: while one bill is still saving, products can be searched and added to the next one.",
