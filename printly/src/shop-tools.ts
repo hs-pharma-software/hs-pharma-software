@@ -1,0 +1,21 @@
+/** The scan and PDF tools a shop can use. The ids match desktop/tools/main.ts. */
+export const SHOP_TOOLS: { id: string; title: string; about: string }[] = [
+  { id: "scan", title: "Scan from scanner", about: "In the Windows app" },
+  { id: "pictures", title: "Enhance pictures", about: "Make a photo print clearly" },
+  { id: "compress-jpg", title: "Compress JPG", about: "Make pictures smaller" },
+  { id: "convert-jpg", title: "Convert pictures", about: "JPG to PDF, PNG and more" },
+  { id: "merge", title: "Merge PDF", about: "Join several PDFs into one" },
+  { id: "split", title: "Split PDF", about: "Cut a PDF into several files" },
+  { id: "organize", title: "Organize pages", about: "Move, turn or remove pages" },
+  { id: "compress", title: "Compress PDF", about: "Make a PDF smaller" },
+  { id: "convert", title: "Convert PDF", about: "PDF to pictures, Word or text" },
+  { id: "ocr", title: "OCR PDF", about: "Read the words in a scan" },
+  { id: "crop", title: "Crop PDF", about: "Cut away page edges" },
+  { id: "sign", title: "Sign PDF", about: "Put a signature on a PDF" },
+  { id: "watermark", title: "Watermark", about: "Write words across pages" },
+  { id: "numbers", title: "Page numbers", about: "Number every page" },
+  { id: "forms", title: "PDF forms", about: "Fill in or make a form" },
+  { id: "html", title: "HTML to PDF", about: "In the Windows and phone apps" },
+  { id: "protect", title: "Protect PDF", about: "Add a password" },
+  { id: "unlock", title: "Unlock PDF", about: "Remove a password you know" },
+];

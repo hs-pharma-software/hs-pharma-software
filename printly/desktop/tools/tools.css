@@ -76,6 +76,11 @@ figure canvas { max-width: 140px; max-height: 150px; border: 1px solid #ddd; }
 figure .row button { padding: 3px 9px; }
 .answers { max-height: 55vh; overflow-y: auto; }
 
+/* In a browser: a way back to the shop, and no folder to choose. */
+#back { display: none; font-weight: 600; color: inherit; white-space: nowrap; }
+body.web #back { display: inline; }
+body.web #change-folder, body.web #open-folder { display: none; }
+
 /* Inside the phone app: one tool at a time, the app has the title bar and the menu. */
 body.phone { display: block; height: auto; font-size: 16px; }
 body.phone nav, body.phone header, body.phone h1, body.phone .drop span { display: none; }
@@ -91,3 +96,6 @@ body.phone figure { width: calc(50% - 6px); }
 body.phone figure .row { gap: 2px; }
 body.phone figure .row button { min-width: 36px; padding: 3px 6px; }
 body.phone .answers { max-height: none; }
+/* A phone's browser keeps the title and the way back. */
+body.web.phone header { display: flex; }
+body.web.phone h1 { display: block; }

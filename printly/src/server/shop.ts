@@ -381,7 +381,7 @@ export async function overview(db: Db, s: Session, branchId?: string) {
   );
   const money = s.role === "counter" ? null : await db.query(`SELECT kind, sum(amount_paisa)::bigint AS paisa FROM ledger_entries WHERE branch_id=$1 AND book='shop_print' AND created_at >= ${since} GROUP BY kind`, [branch.id]);
   const state = await kioskState(db, branch.id);
-  const [tenant] = await db.query("SELECT t.name, t.approval, t.approval_note, p.name AS plan FROM tenants t JOIN plans p ON p.id=t.plan_id WHERE t.id=$1", [s.tenantId]);
+  const [tenant] = await db.query("SELECT t.name, t.approval, t.approval_note, t.tools_off, p.name AS plan FROM tenants t JOIN plans p ON p.id=t.plan_id WHERE t.id=$1", [s.tenantId]);
   const invoices = s.role === "owner" ? await db.query("SELECT number, amount_paisa, status, created_at FROM subscription_invoices WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 12", [s.tenantId]) : [];
   const branches = await db.query("SELECT id, name, slug FROM branches WHERE tenant_id=$1 AND ($2::uuid IS NULL OR id=$2::uuid) ORDER BY created_at", [s.tenantId, s.branchId]);
   return {

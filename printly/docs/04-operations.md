@@ -86,7 +86,8 @@ MAVIN's FBR gateway and Windows downloads, so it does **not** use Docker there.
 | Web server | the `printley.mavin.pk` block in `/etc/caddy/Caddyfile` (the file before it: `/root/Caddyfile.before-printley`) |
 
 To update: `npm run build` here; copy `.next` (without `cache`), `src`,
-`migrations` and `public/brand` to `/opt/printley`; compile the worker with
+`migrations`, `public/brand` and `public/tools` to `/opt/printley` (`public/tools` is the
+scan and PDF tools, made by `npm run build` in `desktop`, which must run first); compile the worker with
 `esbuild src/worker.ts --bundle --platform=node --format=esm --target=node22
 --external:pg --external:@electric-sql/pglite --external:pdf-lib` to
 `/opt/printley/worker.mjs` (the server's Node 22 can't run TypeScript); restart

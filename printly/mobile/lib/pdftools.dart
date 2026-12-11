@@ -116,14 +116,19 @@ class _PdfToolsLockedState extends State<PdfToolsLocked> {
 }
 
 class PdfToolsScreen extends StatelessWidget {
-  const PdfToolsScreen({super.key, required this.shelf});
+  const PdfToolsScreen({super.key, required this.shelf, this.off = const []});
   final Shelf shelf;
+
+  /// Tools PrintLey has switched off for this shop. Customers have them all.
+  final List<dynamic> off;
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(t('PDF tools'))),
         body: ListView(padding: const EdgeInsets.all(12), children: [
-          for (final (id, title, icon) in pdfTools)
+          if (pdfTools.every((tool) => off.contains(tool.$1)))
+            Padding(padding: const EdgeInsets.all(12), child: Text(t('PrintLey has switched these tools off for your shop.'))),
+          for (final (id, title, icon) in pdfTools.where((tool) => !off.contains(tool.$1)))
             Card(
               child: ListTile(
                 leading: IconChip(icon, size: 40),

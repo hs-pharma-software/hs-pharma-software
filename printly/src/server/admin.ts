@@ -1,5 +1,6 @@
 /** Platform staff. They see shops, money and machine health; there is no route to a customer's file. */
 import { randomUUID } from "node:crypto";
+import { SHOP_TOOLS } from "../shop-tools.ts";
 import { checkLogin, requirePlatform } from "./auth.ts";
 import type { Session } from "./auth.ts";
 import { limits } from "./config.ts";
@@ -27,7 +28,7 @@ export async function getShop(db: Db, s: Session, tenantId: string) {
   requirePlatform(s, "operations", "finance", "support");
   const id = uuid(tenantId, "Shop");
   const [shop] = await db.query(
-    `SELECT t.id, t.name, t.approval, t.approval_note, t.plan_id, t.billing_cycle, t.referral_code, t.created_at, p.name AS plan
+    `SELECT t.id, t.name, t.approval, t.approval_note, t.plan_id, t.billing_cycle, t.referral_code, t.created_at, t.tools_off, p.name AS plan
      FROM tenants t JOIN plans p ON p.id=t.plan_id WHERE t.id=$1`,
     [id],
   );
@@ -97,6 +98,17 @@ export async function editShop(db: Db, s: Session, tenantId: string, input: any)
     }
     await audit(q, id, s.userId, "shop.edited", id, { name, plan: planId, cycle, emailChanged: !!owner && owner.email !== email });
   });
+}
+
+/** Which scan and PDF tools the shop may use. */
+export async function setShopTools(db: Db, s: Session, tenantId: string, input: any) {
+  requirePlatform(s, "operations");
+  const id = uuid(tenantId, "Shop");
+  if (!Array.isArray(input?.off)) throw bad("Choose the tools from the list.");
+  const off = SHOP_TOOLS.map((t) => t.id).filter((t) => input.off.includes(t));
+  const rows = await db.query("UPDATE tenants SET tools_off = ARRAY(SELECT jsonb_array_elements_text($2::jsonb)) WHERE id=$1 RETURNING id", [id, JSON.stringify(off)]);
+  if (!rows.length) throw missing("That shop");
+  await audit(db, id, s.userId, "shop.tools", id, { off });
 }
 
 export async function decideShop(db: Db, s: Session, tenantId: string, input: any) {

@@ -1,5 +1,6 @@
 /** The Tools window. Everything happens on this computer; files are never uploaded. */
 import "./mobile.ts";
+import "./web.ts";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { createWorker } from "tesseract.js";
 import * as pdf from "./pdf.ts";
@@ -10,7 +11,7 @@ import type { Edit, Filter, ImageType } from "./picture.ts";
 declare global {
   interface Window {
     tools: {
-      info(): Promise<{ folder: string }>;
+      info(): Promise<{ folder: string; off?: string[] }>;
       chooseFolder(): Promise<string>;
       openFolder(): Promise<void>;
       save(file: { name: string; bytes: Uint8Array }): Promise<string>;
@@ -776,25 +777,41 @@ const TOOLS: { group: string; id: string; title: string; about: string; build: (
   { group: "More", id: "unlock", title: "Unlock PDF", about: "Remove the password from a PDF when you know it.", build: passwordTool(false) },
 ];
 
+/** Tools PrintLey has switched off for this shop. */
+let off: string[] = [];
+const allowed = () => TOOLS.filter((t) => !off.includes(t.id));
+
 function openTool(id: string) {
-  const tool = TOOLS.find((t) => t.id === id) ?? TOOLS[0];
+  const tool = allowed().find((t) => t.id === id) ?? allowed()[0];
   say("");
+  if (!tool) return $("tool").replaceChildren(h("h1", {}, "Tools are switched off"), h("p", { className: "about" }, "PrintLey has switched these tools off for your shop. Contact PrintLey support to turn them on."));
   for (const b of $("menu").querySelectorAll("button")) b.setAttribute("aria-current", String(b.dataset.id === tool.id));
   const root = h("div", {});
   $("tool").replaceChildren(h("h1", {}, tool.title), h("p", { className: "about" }, tool.about), root);
   tool.build(root);
 }
 
-let group = "";
-for (const tool of TOOLS) {
-  if (tool.group !== group) $("menu").append(h("h2", {}, (group = tool.group)));
-  $("menu").append(h("button", { type: "button", "data-id": tool.id, onclick: () => !working && openTool(tool.id) }, tool.title));
+function buildMenu() {
+  let group = "";
+  $("menu").replaceChildren();
+  for (const tool of allowed()) {
+    if (tool.group !== group) $("menu").append(h("h2", {}, (group = tool.group)));
+    $("menu").append(h("button", { type: "button", "data-id": tool.id, onclick: () => !working && openTool(tool.id) }, tool.title));
+  }
 }
 const showFolder = (folder: string) => ($("folder").textContent = folder);
-void window.tools.info().then((i) => showFolder(i.folder));
 $("change-folder").addEventListener("click", () => void window.tools.chooseFolder().then(showFolder));
 $("open-folder").addEventListener("click", () => void window.tools.openFolder());
 // A file dropped beside the drop area must not replace the window.
 for (const type of ["dragover", "drop"]) document.addEventListener(type, (e) => e.preventDefault());
-// The phone app opens one tool at a time, named in the address.
-openTool(location.hash.slice(1) || "scan");
+// The phone app, the website's tiles and the Windows app name the tool in the address.
+window.addEventListener("hashchange", () => !working && openTool(location.hash.slice(1)));
+window.tools.info().then(
+  (i) => {
+    off = i.off ?? [];
+    showFolder(i.folder);
+    buildMenu();
+    openTool(location.hash.slice(1) || "scan");
+  },
+  (e) => say((e as Error).message, "bad"),
+);

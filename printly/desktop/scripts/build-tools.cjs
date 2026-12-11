@@ -26,6 +26,12 @@ for (const file of fs.readdirSync(modules("tesseract.js-core"))) if (file.endsWi
 for (const lang of ["eng", "urd"]) copy(modules("@tesseract.js-data", lang, "4.0.0_best_int", `${lang}.traineddata.gz`), path.join("lang", `${lang}.traineddata.gz`));
 console.log("Tools built in ui/tools");
 
+// The website serves a copy, for the tool tiles on a shop's Overview page.
+const web = path.join(here, "..", "public", "tools");
+fs.rmSync(web, { recursive: true, force: true });
+fs.cpSync(out, web, { recursive: true });
+console.log("Copied to the website");
+
 // The phone app carries a copy. Android's build unpacks any file ending in .gz,
 // so the languages travel as .gzip and the app serves them under their own names.
 const phone = path.join(here, "..", "mobile", "assets", "tools");

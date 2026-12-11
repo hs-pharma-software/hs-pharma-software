@@ -180,7 +180,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       (Icons.badge_outlined, 'CNIC copy', () => open(CardCopyScreen(api: api, store: store, shelf: shelf, shop: true))),
       (Icons.portrait_outlined, 'Passport photos', () => open(PassportScreen(api: api, store: store, shelf: shelf, shop: true))),
       (Icons.document_scanner_outlined, 'Scan to PDF', () => scanDocument(context, api, store, shelf, shop: true)),
-      (Icons.picture_as_pdf_outlined, 'PDF tools', () => open(PdfToolsScreen(shelf: shelf))),
+      (Icons.picture_as_pdf_outlined, 'PDF tools', () => open(PdfToolsScreen(shelf: shelf, off: ((_overview?['tenant'] as Map?)?['tools_off'] as List?) ?? const []))),
     ];
     return Card(
       child: Padding(

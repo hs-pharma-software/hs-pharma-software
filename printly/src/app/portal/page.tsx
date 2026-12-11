@@ -1,8 +1,9 @@
 "use client";
 
-import { AlertTriangle, Banknote, CheckCircle2, Download, Eye, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Pause, Play, Printer, PrinterCheck, QrCode, Settings as Cog, Tags, Users, Wallet } from "lucide-react";
+import { AlertTriangle, Banknote, CheckCircle2, Combine, Crop, Download, Eye, FileArchive, FileInput, FileLock, FileOutput, Files, Globe, Hash, Image, ImageDown, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Pause, Play, Printer, PrinterCheck, QrCode, ScanLine, ScanText, Scissors, Settings as Cog, Signature, SquarePen, Stamp, Tags, Unlock, WandSparkles, Users, Wallet } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { useEffect, useState } from "react";
+import { SHOP_TOOLS } from "../../shop-tools.ts";
 import { api, Header, Problem, rupees, useAction, useLoad } from "../../ui/client.tsx";
 
 type Tab = "overview" | "queue" | "printers" | "rates" | "qr" | "staff" | "settings";
@@ -16,15 +17,43 @@ const TABS: [Tab, string, string[], typeof Printer][] = [
   ["settings", "Settings", ["owner", "manager"], Cog],
 ];
 
-/** What each tile on the Overview page says under its name. */
-const TILE_HELP: Record<Exclude<Tab, "overview">, string> = {
-  queue: "Orders to take payment for and print",
-  printers: "Connect and set up your printers",
-  rates: "What you charge for each print",
-  qr: "The code your customers scan",
-  staff: "People who work at your shop",
-  settings: "Hours, cash and transfer payments",
+const TOOL_ICONS: Record<string, typeof Printer> = {
+  scan: ScanLine, pictures: WandSparkles, "compress-jpg": ImageDown, "convert-jpg": Image, merge: Combine, split: Scissors,
+  organize: Files, compress: FileArchive, convert: FileOutput, ocr: ScanText, crop: Crop, sign: Signature,
+  watermark: Stamp, numbers: Hash, forms: SquarePen, html: Globe, protect: FileLock, unlock: Unlock,
 };
+
+/** Every scan and PDF tool the shop has, one tile each. Inside the Windows app a
+ * tile opens the app's own tools, which can reach the scanner. */
+function ToolTiles({ off }: { off: string[] }) {
+  const tools = SHOP_TOOLS.filter((t) => !off.includes(t.id));
+  if (!tools.length) return null;
+  return (
+    <section aria-labelledby="tools-title">
+      <h2 id="tools-title">Scan &amp; PDF tools</h2>
+      <div className="tiles menu">
+        {tools.map((t) => {
+          const Icon = TOOL_ICONS[t.id] ?? FileInput;
+          return (
+            <a
+              key={t.id}
+              href={`/tools/index.html#${t.id}`}
+              onClick={(e) => {
+                const app = (window as any).printleyShop;
+                if (!app) return;
+                e.preventDefault();
+                void app.openTool(t.id);
+              }}
+            >
+              <span className="icon-chip"><Icon size={22} aria-hidden /></span>
+              <span><strong>{t.title}</strong><span className="muted">{t.about}</span></span>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 const JOB_WORDS: Record<string, string> = {
   held: "Waiting for payment", queued: "In queue", claimed: "Starting", downloading: "Downloading", submitting: "Sending", submitted: "Sent to printer",
@@ -563,15 +592,7 @@ export default function Portal() {
                     {d.tenant.approval_note && <div className="note warn">{d.tenant.approval_note}</div>}
                   </section>
                 )}
-                <nav className="tiles menu" aria-label="All options">
-                  {TABS.filter((t) => t[0] !== "overview" && t[2].includes(role)).map(([id, label, , Icon]) => (
-                    <button key={id} type="button" onClick={() => { setTab(id); scrollTo(0, 0); }}>
-                      <span className="icon-chip"><Icon size={22} aria-hidden /></span>
-                      <span><strong>{label}</strong><span className="muted">{TILE_HELP[id as Exclude<Tab, "overview">]}</span></span>
-                      {id === "queue" && d.jobs.waiting > 0 && <span className="tag warn">{d.jobs.waiting} waiting</span>}
-                    </button>
-                  ))}
-                </nav>
+                <ToolTiles off={d.tenant.tools_off} />
                 <div className="grid">
                   {d.money && (
                     <div className="card stat">

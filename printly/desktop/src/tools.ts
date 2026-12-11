@@ -13,6 +13,28 @@ const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".j
 
 let window: BrowserWindow | null = null;
 let settingsFile = "";
+let askShop: () => Promise<string[] | undefined> = async () => undefined;
+
+function settings(): { folder?: unknown; off?: unknown } {
+  try {
+    return JSON.parse(readFileSync(settingsFile, "utf8"));
+  } catch {
+    return {};
+  }
+}
+const remember = (patch: object) => writeFileSync(settingsFile, JSON.stringify({ ...settings(), ...patch }));
+
+/** The tools PrintLey has switched off for this shop. Without the internet, the last answer stands. */
+async function switchedOff(): Promise<string[]> {
+  try {
+    const off = await Promise.race([askShop(), new Promise<undefined>((r) => setTimeout(r, 4000))]);
+    if (Array.isArray(off)) remember({ off });
+  } catch {
+    /* offline */
+  }
+  const saved = settings().off;
+  return Array.isArray(saved) ? saved.map(String) : [];
+}
 
 /** Must run before the app is ready. */
 export function registerToolsScheme() {
@@ -20,12 +42,8 @@ export function registerToolsScheme() {
 }
 
 function folder(): string {
-  try {
-    const saved = JSON.parse(readFileSync(settingsFile, "utf8")).folder;
-    if (typeof saved === "string" && existsSync(saved)) return saved;
-  } catch {
-    /* not chosen yet */
-  }
+  const saved = settings().folder;
+  if (typeof saved === "string" && existsSync(saved)) return saved;
   const standard = join(app.getPath("documents"), "PrintLey");
   mkdirSync(standard, { recursive: true });
   return standard;
@@ -76,10 +94,10 @@ async function htmlToPdf({ url, file }: { url?: string; file?: string }) {
 }
 
 const handlers: Record<string, (value: any) => unknown> = {
-  info: () => ({ folder: folder() }),
+  info: async () => ({ folder: folder(), off: await switchedOff() }),
   async chooseFolder() {
     const picked = await dialog.showOpenDialog(window!, { title: "Where should files be saved?", defaultPath: folder(), properties: ["openDirectory", "createDirectory"] });
-    if (!picked.canceled && picked.filePaths[0]) writeFileSync(settingsFile, JSON.stringify({ folder: picked.filePaths[0] }));
+    if (!picked.canceled && picked.filePaths[0]) remember({ folder: picked.filePaths[0] });
     return folder();
   },
   openFolder: async () => void (await shell.openPath(normalize(folder() + sep))),
@@ -89,8 +107,10 @@ const handlers: Record<string, (value: any) => unknown> = {
   htmlToPdf,
 };
 
-/** Call once when the app is ready; `dataDir` keeps the chosen folder. */
-export function setupTools(dataDir: string) {
+/** Call once when the app is ready; `dataDir` keeps the chosen folder, and
+ * `shop` asks the server which tools are switched off. */
+export function setupTools(dataDir: string, shop: typeof askShop) {
+  askShop = shop;
   mkdirSync(dataDir, { recursive: true });
   settingsFile = join(dataDir, "tools.json");
   protocol.handle("pltools", (request) => {
@@ -110,8 +130,12 @@ export function setupTools(dataDir: string) {
   }
 }
 
-export function openTools() {
-  if (window) return window.show();
+export function openTools(id = "") {
+  const tool = /^[a-z-]{1,20}$/.test(id) ? id : "";
+  if (window) {
+    if (tool) void window.webContents.executeJavaScript(`location.hash = ${JSON.stringify(tool)}`);
+    return window.show();
+  }
   window = new BrowserWindow({
     width: 1180,
     height: 820,
@@ -126,5 +150,5 @@ export function openTools() {
   window.on("closed", () => (window = null));
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (e) => e.preventDefault());
-  void window.loadURL("pltools://app/index.html");
+  void window.loadURL(`pltools://app/index.html#${tool}`);
 }

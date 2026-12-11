@@ -41,6 +41,7 @@ const words = <String, (String, String)>{
   'Sign in or open wallet': ('Sign in karein ya wallet kholein', 'سائن اِن کریں یا والٹ کھولیں'),
   'I have paid, check again': ('Paise de diye, dobara check karein', 'ادائیگی ہو گئی، دوبارہ چیک کریں'),
   'No payment found yet. Sign in with the account you paid with.': ('Abhi koi payment nahin mili. Usi account se sign in karein jis se paise diye.', 'ابھی کوئی ادائیگی نہیں ملی۔ اسی اکاؤنٹ سے سائن اِن کریں جس سے ادائیگی کی۔'),
+  'PrintLey has switched these tools off for your shop.': ('PrintLey ne yeh tools aap ki dukaan ke liye band kiye hain.', 'PrintLey نے یہ ٹولز آپ کی دکان کے لیے بند کیے ہیں۔'),
   'Finished files are saved in My files. Everything happens on this phone.': ('Tayyar files Meri files mein save hoti hain. Sab kaam isi phone par hota hai.', 'تیار فائلیں میری فائلوں میں محفوظ ہوتی ہیں۔ سارا کام اسی فون پر ہوتا ہے۔'),
   'Saved to My files': ('Meri files mein save ho gayi', 'میری فائلوں میں محفوظ ہو گئی'),
   'Extract text': ('Text nikalein', 'متن نکالیں'),

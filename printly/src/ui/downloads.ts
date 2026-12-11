@@ -2,15 +2,15 @@
  * they sit in public/downloads on this computer, and in the server's downloads
  * folder when deployed (docs/04-operations.md). Update these after each build. */
 export const ANDROID = {
-  file: "/downloads/PrintLey-Android-1.2.0.apk",
-  version: "1.2.0",
+  file: "/downloads/PrintLey-Android-1.2.1.apk",
+  version: "1.2.1",
   size: "122 MB",
   needs: "Android 7 or newer",
 };
 
 export const WINDOWS = {
-  file: "/downloads/PrintLey-Shop-Setup-0.3.0.exe",
-  version: "0.3.0",
+  file: "/downloads/PrintLey-Shop-Setup-0.3.1.exe",
+  version: "0.3.1",
   size: "120 MB",
   needs: "Windows 10 or 11",
 };

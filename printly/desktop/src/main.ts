@@ -123,7 +123,7 @@ const handlers: Record<string, (value: any) => Promise<unknown>> = {
   async orders() {
     if (!connection) return;
     if (orders) return orders.focus();
-    const opened = new BrowserWindow({ width: 1100, height: 780, title: "PrintLey orders", icon: join(root, "ui", "icon.png"), autoHideMenuBar: true, webPreferences: { partition: "persist:portal" } });
+    const opened = new BrowserWindow({ width: 1100, height: 780, title: "PrintLey orders", icon: join(root, "ui", "icon.png"), autoHideMenuBar: true, webPreferences: { partition: "persist:portal", preload: join(import.meta.dirname, "preload-portal.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false } });
     orders = opened;
     opened.on("closed", () => (orders = null));
     const home = new URL(connection.server).origin;
@@ -186,10 +186,15 @@ else {
         return handler(value);
       });
     }
-    setupTools(dir);
+    setupTools(dir, async () => ((await connection?.api.settings()) as { toolsOff?: string[] } | undefined)?.toolsOff);
+    // A tool tile clicked in the orders window. Only the shop's own portal may ask.
+    ipcMain.handle("portal:openTool", (event, id) => {
+      if (!connection || event.sender !== orders?.webContents || new URL(event.senderFrame?.url ?? "about:blank").origin !== new URL(connection.server).origin) throw new Error("Not allowed");
+      openTools(String(id));
+    });
     tray = new Tray(nativeImage.createFromPath(join(root, "ui", "icon.png")).resize({ width: 16, height: 16 }));
     tray.setToolTip("PrintLey Shop");
-    tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open PrintLey Shop", click: show }, { label: "Scan and PDF tools", click: openTools }, { label: "Quit (printing stops)", click: () => app.quit() }]));
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open PrintLey Shop", click: show }, { label: "Scan and PDF tools", click: () => openTools() }, { label: "Quit (printing stops)", click: () => app.quit() }]));
     tray.on("click", show);
     await resume();
     show();

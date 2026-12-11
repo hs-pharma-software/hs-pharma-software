@@ -1,13 +1,13 @@
 {
   "name": "printley-desktop",
   "productName": "PrintLey Shop",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "author": "Mavin",
   "description": "PrintLey for print shops: printers, orders and automatic printing",
   "main": "dist/main.mjs",
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --external:electron --outfile=dist/main.mjs --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" && esbuild src/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist/preload.cjs && esbuild src/preload-tools.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist/preload-tools.cjs && node scripts/build-tools.cjs",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --external:electron --outfile=dist/main.mjs --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" && esbuild src/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist/preload.cjs && esbuild src/preload-tools.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist/preload-tools.cjs && esbuild src/preload-portal.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist/preload-portal.cjs && node scripts/build-tools.cjs",
     "start": "npm run build && electron .",
     "test": "node --test test/*.test.ts",
     "dist": "node scripts/get-sumatra.cjs && npm run build && electron-builder --win nsis --publish never"

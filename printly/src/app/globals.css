@@ -118,9 +118,13 @@ input[type="checkbox"], input[type="radio"] { display: inline-block; width: 22px
 .tiles button[aria-pressed="true"] { border-color: var(--brand); background: var(--soft); }
 .tiles button > span:nth-of-type(2) { flex: 1; }
 .tiles .tick { color: var(--brand); }
-.tiles.menu button { min-height: 84px; }
+.tiles.menu { grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr)); }
+.tiles.menu a { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .5rem; padding: 1rem .6rem; background: #fff; color: var(--ink); border: 2px solid var(--line); border-radius: var(--radius-sm); }
+.tiles.menu a:hover { border-color: var(--brand); background: var(--soft); color: var(--ink); }
 .tiles.menu strong, .tiles.menu .muted { display: block; }
-.tiles.menu .muted { font-weight: 500; line-height: 1.35; }
+.tiles.menu strong { font-size: .95rem; line-height: 1.3; }
+.tiles.menu .muted { font-weight: 500; font-size: .8rem; line-height: 1.35; }
+@media (max-width: 520px) { .tiles.menu { grid-template-columns: repeat(2, 1fr); } }
 
 /* Copies stepper */
 .stepper { display: inline-flex; align-items: center; background: var(--soft); border-radius: 15px; padding: .25rem; gap: .25rem; direction: ltr; }

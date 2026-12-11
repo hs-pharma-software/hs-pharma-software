@@ -82,9 +82,9 @@ export async function heartbeat(db: Db, agent: Agent, input: any) {
 
 /** What the desktop app shows: this computer's printers and the shop's two choices. */
 export async function agentSettings(db: Db, agent: Agent) {
-  const [b] = await db.query("SELECT name, slug, bw_printer_id, colour_printer_id, auto_print FROM branches WHERE id=$1", [agent.branch_id]);
+  const [b] = await db.query("SELECT b.name, b.slug, b.bw_printer_id, b.colour_printer_id, b.auto_print, t.tools_off FROM branches b JOIN tenants t ON t.id=b.tenant_id WHERE b.id=$1", [agent.branch_id]);
   const printers = await db.query("SELECT id, system_name, enabled, health, capabilities FROM printers WHERE agent_id=$1 ORDER BY label", [agent.id]);
-  return { shop: b.name, slug: b.slug, autoPrint: b.auto_print, bwPrinterId: b.bw_printer_id, colourPrinterId: b.colour_printer_id, printers };
+  return { shop: b.name, slug: b.slug, autoPrint: b.auto_print, bwPrinterId: b.bw_printer_id, colourPrinterId: b.colour_printer_id, printers, toolsOff: b.tools_off };
 }
 
 /** The paired computer may choose printers for its own shop, and nothing about money. */

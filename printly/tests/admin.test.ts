@@ -86,3 +86,18 @@ test("suspending closes the shop to customers, reactivating opens it again", asy
   assert.equal((await decide("approved")).status, 200);
   assert.equal(await open(), true);
 });
+
+test("Super Admin switches a shop's scan and PDF tools off and on", async () => {
+  const set = (off: unknown, token = w.admin) => w.call("POST", `/admin/shops/${shop.tenantId}/tools`, { token, body: { off } });
+  const seen = async () => (await w.ok("GET", "/shop/overview", { token: shop.owner })).tenant.tools_off;
+  assert.deepEqual(await seen(), []);
+  // Made-up names are dropped.
+  assert.equal((await set(["merge", "ocr", "rm -rf"])).status, 200);
+  assert.deepEqual(await seen(), ["merge", "ocr"]);
+  assert.deepEqual((await details()).tools_off, ["merge", "ocr"]);
+  assert.equal((await set("all")).status, 400);
+  assert.equal((await set([], shop.owner)).status, 403);
+  assert.equal((await set([], other.owner)).status, 403);
+  assert.equal((await set([])).status, 200);
+  assert.deepEqual(await seen(), []);
+});

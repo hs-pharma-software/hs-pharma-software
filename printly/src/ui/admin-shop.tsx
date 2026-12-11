@@ -2,6 +2,7 @@
 
 import { ArrowLeft, Check, Pencil, X } from "lucide-react";
 import { useState } from "react";
+import { SHOP_TOOLS } from "../shop-tools.ts";
 import { api, Problem, rupees, useAction, useLoad } from "./client.tsx";
 
 const when = (value: string | null) => (value ? new Date(value).toLocaleDateString("en-PK", { day: "numeric", month: "short", year: "numeric" }) : "—");
@@ -59,12 +60,13 @@ export function AdminShop({ id, role, onBack }: { id: string; role: string; onBa
             <h3>Shop</h3>
             <p>{branch?.address}<br />{branch?.city}<br /><a href={`/p/${branch?.slug}`} target="_blank" rel="noreferrer">/p/{branch?.slug}</a><br /><span className="muted">Joined {when(s.created_at)}{s.referral_code ? ` · referral ${s.referral_code}` : ""}</span></p>
           </div>
-          <div className="card">
-            <h3>Plan</h3>
-            <p>{s.plan} ({s.billing_cycle})<br />Subscription: {s.subscription?.status.replace("_", " ") ?? "none"}<br />{s.subscription?.ends_at ? `Runs until ${when(s.subscription.ends_at)}` : ""}</p>
-          </div>
         </div>
       )}
+
+      {!editing && (
+        <PlanBox key={`${s.plan_id}-${s.billing_cycle}`} shop={s} canEdit={canEdit} busy={action.busy} onSave={(planId, billingCycle) => send(`/admin/shops/${id}`, { ...details(s), planId, billingCycle })} />
+      )}
+      <ToolsBox key={s.tools_off.join()} off={s.tools_off} canEdit={canEdit} busy={action.busy} onSave={(off) => send(`/admin/shops/${id}/tools`, { off })} />
 
       <div className="grid" style={{ marginBottom: ".9rem" }}>
         <div className="card">
@@ -125,11 +127,78 @@ export function AdminShop({ id, role, onBack }: { id: string; role: string; onBa
   );
 }
 
-function EditShop({ shop, busy, onSave, onCancel }: { shop: any; busy: boolean; onSave: (body: unknown) => void; onCancel: () => void }) {
-  const plans = useLoad<any[]>("/public/plans");
+/** The shop's details as the edit route takes them. */
+function details(shop: any) {
   const owner = shop.people.find((p: any) => p.role === "owner");
   const branch = shop.branches[0];
-  const [f, setF] = useState({ name: shop.name, ownerName: owner?.name ?? "", email: owner?.email ?? "", phone: branch?.phone ?? "", city: branch?.city ?? "", address: branch?.address ?? "", planId: shop.plan_id, billingCycle: shop.billing_cycle });
+  return { name: shop.name, ownerName: owner?.name ?? "", email: owner?.email ?? "", phone: branch?.phone ?? "", city: branch?.city ?? "", address: branch?.address ?? "", planId: shop.plan_id, billingCycle: shop.billing_cycle };
+}
+
+function PlanBox({ shop, canEdit, busy, onSave }: { shop: any; canEdit: boolean; busy: boolean; onSave: (planId: string, billingCycle: string) => void }) {
+  const plans = useLoad<any[]>("/public/plans");
+  const [planId, setPlanId] = useState<string>(shop.plan_id);
+  const [cycle, setCycle] = useState<string>(shop.billing_cycle);
+  const changed = planId !== shop.plan_id || cycle !== shop.billing_cycle;
+  return (
+    <section className="card">
+      <h3>Plan</h3>
+      <p>{shop.plan} ({shop.billing_cycle}) · Subscription: {shop.subscription?.status.replace("_", " ") ?? "none"}{shop.subscription?.ends_at ? ` · runs until ${when(shop.subscription.ends_at)}` : ""}</p>
+      {canEdit && (
+        <>
+          <div className="grid">
+            <label>Plan
+              <select value={planId} onChange={(e) => setPlanId(e.target.value)}>
+                {(plans.data ?? [{ id: shop.plan_id, name: shop.plan }]).map((p) => <option key={p.id} value={p.id}>{p.name}{p.monthly_paisa !== undefined ? ` · ${rupees(cycle === "yearly" ? p.yearly_paisa : p.monthly_paisa)}` : ""}</option>)}
+              </select>
+            </label>
+            <label>Billing
+              <select value={cycle} onChange={(e) => setCycle(e.target.value)}>
+                <option value="monthly">Monthly</option>
+                <option value="yearly">Yearly</option>
+              </select>
+            </label>
+          </div>
+          <button disabled={busy || !changed} onClick={() => onSave(planId, cycle)}>Update plan</button>
+          <p className="muted" style={{ margin: ".6rem 0 0" }}>The new plan&apos;s limits apply at once. An unpaid invoice changes to the new price.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function ToolsBox({ off, canEdit, busy, onSave }: { off: string[]; canEdit: boolean; busy: boolean; onSave: (off: string[]) => void }) {
+  const [draft, setDraft] = useState<string[]>(off);
+  const changed = [...draft].sort().join() !== [...off].sort().join();
+  const on = SHOP_TOOLS.filter((t) => !draft.includes(t.id)).length;
+  return (
+    <section className="card">
+      <div className="row between">
+        <h3 style={{ margin: 0 }}>Scan and PDF tools</h3>
+        <span className={`tag ${on ? "good" : "warn"}`}>{on} of {SHOP_TOOLS.length} on</span>
+      </div>
+      <p className="muted">Tick the tools this shop may use.</p>
+      <div className="grid">
+        {SHOP_TOOLS.map((t) => (
+          <label className="check" key={t.id}>
+            <input type="checkbox" disabled={!canEdit} checked={!draft.includes(t.id)} onChange={(e) => setDraft(e.target.checked ? draft.filter((x) => x !== t.id) : [...draft, t.id])} />
+            {t.title}
+          </label>
+        ))}
+      </div>
+      {canEdit && (
+        <div className="row" style={{ marginTop: ".8rem" }}>
+          <button disabled={busy || !changed} onClick={() => onSave(draft)}>Save tools</button>
+          <button type="button" className="ghost" onClick={() => setDraft([])}>All on</button>
+          <button type="button" className="ghost" onClick={() => setDraft(SHOP_TOOLS.map((t) => t.id))}>All off</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function EditShop({ shop, busy, onSave, onCancel }: { shop: any; busy: boolean; onSave: (body: unknown) => void; onCancel: () => void }) {
+  const plans = useLoad<any[]>("/public/plans");
+  const [f, setF] = useState(details(shop));
   const field = (key: keyof typeof f, label: string) => (
     <label>{label}<input value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} required /></label>
   );
