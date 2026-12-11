@@ -1,14 +1,15 @@
 "use client";
 
-import { Activity, CreditCard, LogOut, ScrollText, Store, Tags, Wallet } from "lucide-react";
+import { Activity, CreditCard, LogOut, ScrollText, Store, Tags, UsersRound, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
+import { CustomersAdmin } from "../../ui/admin-customers.tsx";
 import { AdminShop } from "../../ui/admin-shop.tsx";
 import { GatewaysAdmin, WalletAdmin } from "../../ui/admin-money.tsx";
 import { api, Header, Problem, rupees, useAction, useLoad } from "../../ui/client.tsx";
 
 export default function Admin() {
   const me = useLoad<any>("/auth/me");
-  const [tab, setTab] = useState<"shops" | "wallet" | "gateways" | "plans" | "health" | "audit">("shops");
+  const [tab, setTab] = useState<"shops" | "customers" | "wallet" | "gateways" | "plans" | "health" | "audit">("shops");
   const shops = useLoad<any[]>(me.data?.platformRole && tab === "shops" ? "/admin/shops" : null, 20_000);
   const plans = useLoad<any[]>(tab === "plans" ? "/public/plans" : null);
   const health = useLoad<any>(me.data?.platformRole && tab === "health" ? "/admin/health" : null, 20_000);
@@ -33,7 +34,7 @@ export default function Admin() {
       <main className="wrap">
         <h1>Super Admin</h1>
         <nav className="tabs" aria-label="Sections">
-          {([["shops", "Shops", Store], ["wallet", "Wallet", Wallet], ["gateways", "Payment gateways", CreditCard], ["plans", "Plans", Tags], ["health", "Printers & jobs", Activity], ["audit", "Audit log", ScrollText]] as const).map(([t, label, Icon]) => (
+          {([["shops", "Shops", Store], ["customers", "Customers", UsersRound], ["wallet", "Wallet", Wallet], ["gateways", "Payment gateways", CreditCard], ["plans", "Plans", Tags], ["health", "Printers & jobs", Activity], ["audit", "Audit log", ScrollText]] as const).map(([t, label, Icon]) => (
             <button key={t} aria-current={tab === t ? "page" : undefined} onClick={() => { setTab(t); setOpened(null); }}><Icon size={18} aria-hidden />{label}</button>
           ))}
         </nav>
@@ -62,6 +63,7 @@ export default function Admin() {
           </section>
         ))}
 
+        {tab === "customers" && me.data?.platformRole && <CustomersAdmin role={me.data.platformRole} />}
         {tab === "wallet" && me.data?.platformRole && <WalletAdmin />}
         {tab === "gateways" && me.data?.platformRole && <GatewaysAdmin />}
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, Pencil, X } from "lucide-react";
+import { ArrowLeft, Check, KeyRound, Pencil, X } from "lucide-react";
 import { useState } from "react";
 import { SHOP_TOOLS } from "../shop-tools.ts";
 import { api, Problem, rupees, useAction, useLoad } from "./client.tsx";
@@ -13,6 +13,7 @@ export function AdminShop({ id, role, onBack }: { id: string; role: string; onBa
   const shop = useLoad<any>(`/admin/shops/${id}`);
   const action = useAction();
   const [editing, setEditing] = useState(false);
+  const [given, setGiven] = useState<{ name: string; login: string; password: string } | null>(null);
   const canEdit = role === "admin" || role === "operations";
   const canBill = role === "admin" || role === "finance";
   const s = shop.data;
@@ -113,16 +114,25 @@ export function AdminShop({ id, role, onBack }: { id: string; role: string; onBa
         </tbody></table>
       </section>
 
-      {s.people.length > 1 && (
-        <section className="card scroll">
-          <h3>Staff logins</h3>
-          <table><tbody>
-            {s.people.map((p: any) => (
-              <tr key={p.email}><td>{p.name}</td><td>{p.email}</td><td>{p.role}</td><td>{p.active ? "" : "switched off"}</td></tr>
-            ))}
-          </tbody></table>
-        </section>
-      )}
+      <section className="card scroll">
+        <h3>Logins</h3>
+        {given && <div className="note" role="status">Temporary password for {given.name} ({given.login}): <strong style={{ letterSpacing: ".1em" }}>{given.password}</strong>. It is shown only once. They choose their own password when they sign in.</div>}
+        <table><tbody>
+          {s.people.map((p: any) => (
+            <tr key={p.email}>
+              <td>{p.name}</td><td>{p.email}</td><td>{p.role}</td><td>{p.active ? "" : "switched off"}</td>
+              <td>
+                {canEdit && (
+                  <button className="ghost" disabled={action.busy} onClick={() => {
+                    if (!confirm(`Make a temporary password for ${p.name}? Check first that it is really them asking. They are signed out everywhere.`)) return;
+                    void action.run(async () => setGiven(await api(`/admin/shops/${id}/reset-password`, { body: { email: p.email } })));
+                  }}><KeyRound size={18} aria-hidden />Reset password</button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody></table>
+      </section>
     </>
   );
 }

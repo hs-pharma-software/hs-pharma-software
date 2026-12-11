@@ -168,6 +168,10 @@ class _OwnerHomeState extends State<OwnerHome> {
           const SizedBox(height: 12),
           Problem(_error),
           FilledButton(onPressed: _busy ? null : _signIn, child: const Text('Sign in')),
+          TextButton(
+            onPressed: _busy ? null : () => showDialog<void>(context: context, builder: (_) => ForgotPasswordDialog(api: widget.api, email: _email.text)),
+            child: const Text('Forgot password?'),
+          ),
         ]),
       );
 
@@ -449,6 +453,79 @@ class _JobSettingsSheetState extends State<JobSettingsSheet> {
           ),
         ]),
       ),
+    );
+  }
+}
+
+/// "Forgot password": a code is emailed, then a new password is set with it.
+class ForgotPasswordDialog extends StatefulWidget {
+  const ForgotPasswordDialog({super.key, required this.api, required this.email});
+  final Api api;
+  final String email;
+
+  @override
+  State<ForgotPasswordDialog> createState() => _ForgotPasswordDialogState();
+}
+
+class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
+  late final _email = TextEditingController(text: widget.email);
+  final _code = TextEditingController();
+  final _password = TextEditingController();
+  String? _requestId;
+  String _error = '';
+  bool _busy = false, _done = false;
+
+  Future<void> _run(Future<void> Function() job) async {
+    setState(() {
+      _busy = true;
+      _error = '';
+    });
+    try {
+      await job();
+    } on ApiError catch (e) {
+      _error = e.message;
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _ask() => _run(() async {
+        final out = await widget.api.call('/auth/forgot', body: {'email': _email.text.trim()}) as Map;
+        _requestId = '${out['requestId']}';
+      });
+
+  Future<void> _save() => _run(() async {
+        if (_password.text.length < 8) throw ApiError('Use a password of at least 8 characters.', 'invalid', 400);
+        await widget.api.call('/auth/forgot/reset', body: {'requestId': _requestId, 'code': _code.text.trim(), 'password': _password.text});
+        _done = true;
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final asking = _requestId == null;
+    return AlertDialog(
+      title: const Text('Forgot password'),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (_done)
+            const Text('Your password is changed. Sign in with it now.')
+          else if (asking) ...[
+            const Text('Type your login email. We email you a 6-digit code. A username without an email can\'t get a code: ask your shop owner or PrintLey support.'),
+            const SizedBox(height: 12),
+            TextField(controller: _email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email', border: OutlineInputBorder())),
+          ] else ...[
+            const Text('If that login has an email address, a code is on its way. It works for 10 minutes. Check the spam folder too.'),
+            const SizedBox(height: 12),
+            TextField(controller: _code, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: '6-digit code', border: OutlineInputBorder())),
+            const SizedBox(height: 4),
+            TextField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'New password (8 or more characters)', border: OutlineInputBorder())),
+          ],
+          if (_error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Problem(_error)),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(_done ? 'Close' : 'Cancel')),
+        if (!_done) FilledButton(onPressed: _busy ? null : (asking ? _ask : _save), child: Text(asking ? 'Email me a code' : 'Save my password')),
+      ],
     );
   }
 }

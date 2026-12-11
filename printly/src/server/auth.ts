@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
+import { mailer, resetCodeMail } from "./mail.ts";
 import type { Db, Q } from "./db.ts";
 import { AppError, audit, bad, checkPassword, conflict, denied, hashPassword, newToken, rateLimit, sha256, shortCode, text, whole } from "./util.ts";
 
@@ -163,4 +164,54 @@ export async function ensureAdmin(db: Db, email: string, password: string) {
   if (existing) return false;
   await db.query("INSERT INTO users (id, email, name, password_hash, platform_role) VALUES ($1,$2,'Platform admin',$3,'admin')", [randomUUID(), checkEmail(email), await hashPassword(checkNewPassword(password))]);
   return true;
+}
+
+const RESET_MINUTES = 10;
+const RESET_TRIES = 5;
+
+/** Step 1 of "forgot password": emails a six-digit code to the login's email address.
+ * The answer is the same whether or not the login exists, so it can't be used to look accounts up. */
+export async function requestReset(db: Db, input: Record<string, unknown>, ip: string) {
+  const login = checkLogin(input.email);
+  await rateLimit(db, `forgot-ip:${sha256(ip)}`, 10, 3600);
+  await rateLimit(db, `forgot:${sha256(login)}`, 4, 3600);
+  const send = mailer();
+  if (!send) throw new AppError(503, "mail_off", "Password reset by email isn't set up yet. Ask PrintLey support to reset your password.");
+  const requestId = randomUUID();
+  // A username without an email address has nowhere to send a code; its owner or PrintLey resets it.
+  const [user] = login.includes("@") ? await db.query("SELECT id, email FROM users WHERE email=$1 AND active", [login]) : [];
+  if (user) {
+    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    await db.tx(async (q) => {
+      await q.query("DELETE FROM password_resets WHERE user_id=$1", [user.id]);
+      await q.query("INSERT INTO password_resets (id, user_id, code_hash, expires_at) VALUES ($1,$2,$3, now() + make_interval(mins => $4))", [requestId, user.id, sha256(`${requestId}:${code}`), RESET_MINUTES]);
+    });
+    try {
+      await send(resetCodeMail(user.email, code, RESET_MINUTES));
+    } catch {
+      await db.query("DELETE FROM password_resets WHERE id=$1", [requestId]);
+      throw new AppError(503, "mail_failed", "We couldn't send the email. Try again in a few minutes.");
+    }
+  }
+  return { requestId, minutes: RESET_MINUTES };
+}
+
+/** Step 2: the code and a new password. Every other sign-in of the login is ended. */
+export async function completeReset(db: Db, input: Record<string, unknown>, ip: string) {
+  await rateLimit(db, `forgot-code:${sha256(ip)}`, 20, 3600);
+  const requestId = typeof input.requestId === "string" ? input.requestId : "";
+  const code = typeof input.code === "string" ? input.code.replace(/\s/g, "") : "";
+  const password = checkNewPassword(input.password);
+  const wrong = () => new AppError(400, "bad_code", "That code isn't right, or it has expired. Ask for a new one.");
+  if (!/^[0-9a-f-]{36}$/.test(requestId) || !/^\d{6}$/.test(code)) throw wrong();
+  // Every try is counted first, so guessing the six digits is capped at a few tries per code.
+  const [r] = await db.query("UPDATE password_resets SET attempts=attempts+1 WHERE id=$1 AND used_at IS NULL AND expires_at > now() RETURNING *", [requestId]);
+  if (!r || r.attempts > RESET_TRIES || r.code_hash !== sha256(`${requestId}:${code}`)) throw wrong();
+  const hash = await hashPassword(password);
+  await db.tx(async (q) => {
+    if (!(await q.query("UPDATE password_resets SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id", [requestId])).length) throw wrong();
+    await q.query("UPDATE users SET password_hash=$2, must_change_password=false WHERE id=$1", [r.user_id, hash]);
+    await q.query("DELETE FROM sessions WHERE user_id=$1", [r.user_id]);
+    await audit(q, null, r.user_id, "user.password_forgot_reset", r.user_id);
+  });
 }

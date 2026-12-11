@@ -2,8 +2,8 @@
  * they sit in public/downloads on this computer, and in the server's downloads
  * folder when deployed (docs/04-operations.md). Update these after each build. */
 export const ANDROID = {
-  file: "/downloads/PrintLey-Android-1.2.1.apk",
-  version: "1.2.1",
+  file: "/downloads/PrintLey-Android-1.2.2.apk",
+  version: "1.2.2",
   size: "122 MB",
   needs: "Android 7 or newer",
 };

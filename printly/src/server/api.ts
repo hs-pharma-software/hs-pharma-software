@@ -1,4 +1,5 @@
 /** One router for every API call: takes a web Request, returns a Response. */
+import * as customersAdmin from "./customers-admin.ts";
 import * as admin from "./admin.ts";
 import * as auth from "./auth.ts";
 import { isProduction, limits } from "./config.ts";
@@ -110,6 +111,8 @@ route("POST", "/auth/login", async (c) => {
     headers: { "Set-Cookie": `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${auth.SESSION_HOURS * 3600}${isProduction() ? "; Secure" : ""}` },
   });
 });
+route("POST", "/auth/forgot", async (c) => auth.requestReset(c.db, await c.body(), c.ip));
+route("POST", "/auth/forgot/reset", async (c) => (await auth.completeReset(c.db, await c.body(), c.ip), ok));
 route("POST", "/auth/logout", async (c) => {
   await auth.logout(c.db, sessionToken(c.req));
   return Response.json(ok, { headers: { "Set-Cookie": `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0` } });
@@ -165,6 +168,12 @@ route("POST", "/admin/invoices/:id/paid", async (c) => (await admin.markInvoiceP
 route("POST", "/admin/plans/:id", async (c) => (await admin.savePlan(c.db, await c.session(), c.params[0], await c.body()), ok));
 
 route("POST", "/admin/customers/reset-password", async (c) => wallet.resetPassword(c.db, await c.session(), await c.body()));
+route("GET", "/admin/customers", async (c) => customersAdmin.listCustomers(c.db, await c.session(), c.url.searchParams.get("q")));
+route("GET", "/admin/customers/:id", async (c) => customersAdmin.getCustomer(c.db, await c.session(), c.params[0]));
+route("POST", "/admin/customers/:id", async (c) => (await customersAdmin.editCustomer(c.db, await c.session(), c.params[0], await c.body()), ok));
+route("POST", "/admin/customers/:id/decision", async (c) => (await customersAdmin.decideCustomer(c.db, await c.session(), c.params[0], await c.body()), ok));
+route("POST", "/admin/customers/:id/reset-password", async (c) => customersAdmin.resetCustomerPassword(c.db, await c.session(), c.params[0]));
+route("POST", "/admin/shops/:id/reset-password", async (c) => customersAdmin.resetShopPassword(c.db, await c.session(), c.params[0], await c.body()));
 route("GET", "/admin/wallet", async (c) => wallet.overview(c.db, await c.session()));
 route("POST", "/admin/wallet/settings", async (c) => (await wallet.saveSettings(c.db, await c.session(), await c.body()), ok));
 route("POST", "/admin/topups/:id/decision", async (c) => (await wallet.decideTopUp(c.db, await c.session(), c.params[0], (await c.body()).approve === true), ok));

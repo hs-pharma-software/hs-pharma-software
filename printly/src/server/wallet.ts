@@ -76,9 +76,10 @@ export async function signUp(db: Db, input: any, ip: string) {
 export async function signIn(db: Db, input: any, ip: string) {
   const phone = normalPhone(input?.phone);
   await rateLimit(db, `clogin:${sha256(`${ip}|${phone}`)}`, 8, 900);
-  const [c] = await db.query("SELECT id, password_hash FROM customers WHERE phone=$1", [phone]);
+  const [c] = await db.query("SELECT id, password_hash, suspended_at FROM customers WHERE phone=$1", [phone]);
   const ok = await checkPassword(typeof input?.password === "string" ? input.password : "", c?.password_hash ?? `scrypt$00$${"0".repeat(128)}`);
   if (!c || !ok) throw new AppError(401, "bad_login", "Wrong number or password.");
+  if (c.suspended_at) throw suspended();
   return startSession(db, c.id);
 }
 
@@ -95,11 +96,14 @@ export async function changePassword(db: Db, token: string, input: any) {
   await db.query("DELETE FROM customer_sessions WHERE customer_id=$1 AND token_hash<>$2", [c.id, sha256(token)]);
 }
 
+const suspended = () => new AppError(403, "suspended", "This account is suspended. Please contact PrintLey support.");
+
 export async function customerFor(q: Q, token: string) {
   const [c] = token
     ? await q.query("SELECT c.* FROM customer_sessions s JOIN customers c ON c.id=s.customer_id WHERE s.token_hash=$1 AND s.expires_at > now()", [sha256(token)])
     : [];
   if (!c) throw new AppError(401, "signed_out", "Please sign in.");
+  if (c.suspended_at) throw suspended();
   return c;
 }
 
