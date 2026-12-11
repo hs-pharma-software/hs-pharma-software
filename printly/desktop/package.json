@@ -1,7 +1,7 @@
 {
   "name": "printley-desktop",
   "productName": "PrintLey Shop",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "author": "Mavin",
   "description": "PrintLey for print shops: printers, orders and automatic printing",

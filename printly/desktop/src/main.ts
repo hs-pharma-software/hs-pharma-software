@@ -59,6 +59,23 @@ async function knownPrinter(name: unknown) {
   return found.systemName;
 }
 
+/** A shop's internet drops now and then, so one failed try isn't the answer. A
+ * window that never loaded is closed, so the next click starts afresh. */
+async function loadPortal(target: BrowserWindow, url: string) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await target.loadURL(url);
+    } catch (e) {
+      if (target.isDestroyed()) return;
+      note(`Orders page didn't load: ${(e as { code?: string }).code ?? "no connection"}`);
+      if (attempt === 3) break;
+      await new Promise((r) => setTimeout(r, attempt * 2000));
+    }
+  }
+  target.destroy();
+  throw new Error("Couldn't reach PrintLey. Check the internet connection, then open the orders again.");
+}
+
 const handlers: Record<string, (value: any) => Promise<unknown>> = {
   async state() {
     const base = { connected: !!connection, server: connection?.server ?? "", log, renderer: !!sumatraPath(), startWithWindows: app.getLoginItemSettings().openAtLogin };
@@ -104,13 +121,19 @@ const handlers: Record<string, (value: any) => Promise<unknown>> = {
   async orders() {
     if (!connection) return;
     if (orders) return orders.focus();
-    orders = new BrowserWindow({ width: 1100, height: 780, title: "PrintLey orders", icon: join(root, "ui", "icon.png"), autoHideMenuBar: true, webPreferences: { partition: "persist:portal" } });
-    orders.on("closed", () => (orders = null));
+    const opened = new BrowserWindow({ width: 1100, height: 780, title: "PrintLey orders", icon: join(root, "ui", "icon.png"), autoHideMenuBar: true, webPreferences: { partition: "persist:portal" } });
+    orders = opened;
+    opened.on("closed", () => (orders = null));
     const home = new URL(connection.server).origin;
     // This window shows the shop's portal and nothing else.
-    orders.webContents.on("will-navigate", (e, url) => new URL(url).origin !== home && e.preventDefault());
-    orders.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    await orders.loadURL(`${home}/portal`);
+    opened.webContents.on("will-navigate", (e, url) => new URL(url).origin !== home && e.preventDefault());
+    // The one other window allowed: a customer's file, from the View button in the queue.
+    opened.webContents.setWindowOpenHandler(({ url }) => {
+      const to = new URL(url);
+      if (to.origin !== home || !/^\/api\/shop\/jobs\/[0-9a-f-]+\/file$/.test(to.pathname)) return { action: "deny" };
+      return { action: "allow", overrideBrowserWindowOptions: { width: 900, height: 900, title: "Customer file", autoHideMenuBar: true, webPreferences: { plugins: true } } };
+    });
+    await loadPortal(opened, `${home}/portal`);
   },
   async startWithWindows(on: boolean) {
     app.setLoginItemSettings({ openAtLogin: !!on, args: app.isPackaged ? [] : [root] });
