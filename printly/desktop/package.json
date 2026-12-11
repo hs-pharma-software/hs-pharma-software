@@ -1,0 +1,27 @@
+{
+  "name": "printley-desktop",
+  "productName": "PrintLey Shop",
+  "version": "0.1.0",
+  "private": true,
+  "author": "Mavin",
+  "description": "PrintLey for print shops: printers, orders and automatic printing",
+  "main": "dist/main.mjs",
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --external:electron --outfile=dist/main.mjs --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" && esbuild src/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist/preload.cjs",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "electron": "^38.8.6",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.25.12"
+  },
+  "build": {
+    "appId": "pk.mavin.printley.shop",
+    "productName": "PrintLey Shop",
+    "directories": { "output": "release" },
+    "files": ["dist/**", "ui/**", "package.json"],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "icon.png" },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "artifactName": "PrintLey-Shop-Setup-${version}.exe" }
+  }
+}

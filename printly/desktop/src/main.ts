@@ -1,0 +1,164 @@
+/**
+ * PrintLey Shop for Windows. The same print engine as the command-line agent,
+ * with a window: connect to the shop, choose which printer does what, open a
+ * printer's own settings, and work the order queue. It keeps printing from the
+ * tray when the window is closed, so "Paid & Print" on the owner's phone reaches
+ * the printer.
+ */
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
+import { execFile } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { join } from "node:path";
+import { client, createAgent } from "../../agent/src/agent.ts";
+import type { Client } from "../../agent/src/agent.ts";
+import { protect, sumatraPath, unprotect, windowsDriver } from "../../agent/src/windows.ts";
+
+const root = join(import.meta.dirname, "..");
+const dir = process.env.PRINTLY_AGENT_DIR || join(process.env.LOCALAPPDATA || app.getPath("userData"), "PrintLeyAgent");
+const configFile = join(dir, "config.json");
+
+let window: BrowserWindow | null = null;
+let orders: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let quitting = false;
+let connection: { server: string; api: Client; stop: AbortController } | null = null;
+const log: string[] = [];
+
+function note(line: string) {
+  log.unshift(`${new Date().toLocaleTimeString("en-GB")}  ${line}`);
+  log.length = Math.min(log.length, 100);
+}
+
+function start(server: string, token: string) {
+  connection?.stop.abort();
+  const api = client(server, token);
+  const stop = new AbortController();
+  connection = { server, api, stop };
+  note("Waiting for orders");
+  void createAgent({ api, driver: windowsDriver, dir, log: note }).run(stop.signal);
+}
+
+async function resume() {
+  try {
+    const saved = JSON.parse(readFileSync(configFile, "utf8")) as { server: string; token: string };
+    start(saved.server, await unprotect(saved.token));
+  } catch {
+    /* not connected yet */
+  }
+}
+
+/** Only a printer Windows itself lists may be named to a Windows command. */
+async function knownPrinter(name: unknown) {
+  const printers = await windowsDriver.listPrinters();
+  const found = printers.find((p) => p.systemName === name);
+  if (!found) throw new Error("That printer isn't on this computer any more.");
+  return found.systemName;
+}
+
+const handlers: Record<string, (value: any) => Promise<unknown>> = {
+  async state() {
+    const base = { connected: !!connection, server: connection?.server ?? "", log, renderer: !!sumatraPath(), startWithWindows: app.getLoginItemSettings().openAtLogin };
+    if (!connection) return base;
+    try {
+      return { ...base, online: true, settings: await connection.api.settings() };
+    } catch (e) {
+      // 401: the owner disconnected this computer in the portal.
+      if ((e as { status?: number }).status === 401) {
+        await handlers.disconnect(null);
+        return { ...base, connected: false };
+      }
+      return { ...base, online: false };
+    }
+  },
+  async connect({ server, code }: { server: string; code: string }) {
+    const address = String(server).trim().replace(/\/+$/, "");
+    const { token } = await client(address, "").pair(String(code).trim(), hostname());
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(configFile, JSON.stringify({ server: address, token: await protect(token) }), { mode: 0o600 });
+    start(address, token);
+    // Tell the server about the printers now, so the lists aren't empty on the first screen.
+    await connection!.api.heartbeat(await windowsDriver.listPrinters());
+  },
+  async disconnect() {
+    connection?.stop.abort();
+    connection = null;
+    orders?.close();
+    rmSync(configFile, { force: true });
+  },
+  async save(patch) {
+    await connection?.api.saveSettings(patch);
+  },
+  /** Windows' own dialogs: "preferences" is paper and quality, "properties" is the printer itself. */
+  async dialog({ name, kind }: { name: string; kind: "preferences" | "properties" }) {
+    const printer = await knownPrinter(name);
+    execFile("rundll32.exe", ["printui.dll,PrintUIEntry", kind === "properties" ? "/p" : "/e", "/n", printer]);
+  },
+  async test(name: string) {
+    await windowsDriver.testPage(await knownPrinter(name));
+    note(`Test page sent to ${name}`);
+  },
+  async orders() {
+    if (!connection) return;
+    if (orders) return orders.focus();
+    orders = new BrowserWindow({ width: 1100, height: 780, title: "PrintLey orders", icon: join(root, "ui", "icon.png"), autoHideMenuBar: true, webPreferences: { partition: "persist:portal" } });
+    orders.on("closed", () => (orders = null));
+    const home = new URL(connection.server).origin;
+    // This window shows the shop's portal and nothing else.
+    orders.webContents.on("will-navigate", (e, url) => new URL(url).origin !== home && e.preventDefault());
+    orders.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    await orders.loadURL(`${home}/portal`);
+  },
+  async startWithWindows(on: boolean) {
+    app.setLoginItemSettings({ openAtLogin: !!on, args: app.isPackaged ? [] : [root] });
+  },
+  async getRenderer() {
+    await shell.openExternal("https://www.sumatrapdfreader.org/download-free-pdf-viewer");
+  },
+};
+
+function show() {
+  if (window) return window.show();
+  window = new BrowserWindow({
+    width: 960,
+    height: 760,
+    minWidth: 720,
+    minHeight: 560,
+    title: "PrintLey Shop",
+    icon: join(root, "ui", "icon.png"),
+    autoHideMenuBar: true,
+    backgroundColor: "#f8f5fc",
+    webPreferences: { preload: join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  window.on("close", (e) => {
+    if (!quitting && connection) {
+      e.preventDefault();
+      window?.hide();
+    }
+  });
+  window.on("closed", () => (window = null));
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  void window.loadFile(join(root, "ui", "index.html"));
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on("second-instance", show);
+  app.on("before-quit", () => (quitting = true));
+  app.on("window-all-closed", () => !connection && app.quit());
+  void app.whenReady().then(async () => {
+    for (const [name, handler] of Object.entries(handlers)) {
+      ipcMain.handle(name, async (event, value) => {
+        // Only our own page may ask.
+        if (event.sender !== window?.webContents) throw new Error("Not allowed");
+        return handler(value);
+      });
+    }
+    tray = new Tray(nativeImage.createFromPath(join(root, "ui", "icon.png")).resize({ width: 16, height: 16 }));
+    tray.setToolTip("PrintLey Shop");
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open PrintLey Shop", click: show }, { label: "Quit (printing stops)", click: () => app.quit() }]));
+    tray.on("click", show);
+    await resume();
+    show();
+  });
+}

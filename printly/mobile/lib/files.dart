@@ -1,0 +1,174 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+
+import 'api.dart';
+import 'customer.dart';
+import 'main.dart';
+import 'shelf.dart';
+import 'shops.dart';
+import 'store.dart';
+import 'tools.dart';
+import 'words.dart';
+
+/// "Where do you want to print?" for a file that is already chosen.
+Future<void> printSheet(BuildContext context, Api api, Store store, File file) async {
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t('Where do you want to print?'), style: Theme.of(context).textTheme.titleLarge),
+          Text(fileName(file)),
+          const SizedBox(height: 8),
+          for (final (value, icon, title, detail) in const [
+            ('scan', Icons.qr_code_scanner, "Scan the shop's QR code", 'You are at the counter already'),
+            ('find', Icons.storefront_outlined, 'Find shops', 'See shops in your city'),
+          ])
+            Card(
+              child: ListTile(
+                leading: IconChip(icon),
+                title: Text(t(title)),
+                subtitle: Text(t(detail)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(sheet).pop(value),
+              ),
+            ),
+        ]),
+      ),
+    ),
+  );
+  if (!context.mounted) return;
+  if (choice == 'scan') {
+    await startPrint(context, api, store, files: [file]);
+  } else if (choice == 'find') {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ShopsScreen(api: api, store: store, files: [file])));
+  }
+}
+
+Future<bool> confirm(BuildContext context, String title, String action) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(title),
+        content: Text(t('This cannot be undone.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(t('Cancel'))),
+          TextButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(action)),
+        ],
+      ),
+    ) ==
+    true;
+
+Future<void> shareFile(File file) => SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
+
+class FilesTab extends StatefulWidget {
+  const FilesTab({super.key, required this.api, required this.store, required this.shelf});
+  final Api api;
+  final Store store;
+  final Shelf shelf;
+
+  @override
+  State<FilesTab> createState() => _FilesTabState();
+}
+
+class _FilesTabState extends State<FilesTab> {
+  List<File>? _files;
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final files = await widget.shelf.list();
+    if (mounted) setState(() => _files = files);
+  }
+
+  Future<void> _add() async {
+    try {
+      final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf', 'docx', 'xlsx', 'pptx', 'jpg', 'jpeg', 'png']);
+      for (final file in picked) {
+        await widget.shelf.add(file.name, await file.readAsBytes());
+      }
+      _error = '';
+    } catch (_) {
+      _error = t('That did not work. Please try again.');
+    }
+    await _load();
+  }
+
+  Future<void> _delete(File file) async {
+    if (!await confirm(context, t('Delete this file?'), t('Delete'))) return;
+    await widget.shelf.delete(file);
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final files = _files;
+    final white = OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white54));
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      Text(t('My files'), style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 12),
+      Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(gradient: brandGradient, borderRadius: BorderRadius.circular(20)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const Icon(Icons.lock_outline, color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(child: Text(t('Your private shelf'), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800))),
+          ]),
+          const SizedBox(height: 4),
+          Text(t('These stay on this phone. Nothing is uploaded until you print.'), style: const TextStyle(color: Colors.white)),
+          const SizedBox(height: 14),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(style: white, onPressed: _add, icon: const Icon(Icons.add), label: Text(t('Add files')))),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                style: white,
+                onPressed: () async {
+                  await scanDocument(context, widget.api, widget.store, widget.shelf);
+                  await _load();
+                },
+                icon: const Icon(Icons.document_scanner_outlined),
+                label: Text(t('Scan')),
+              ),
+            ),
+          ]),
+        ]),
+      ),
+      const SizedBox(height: 8),
+      Problem(_error),
+      if (files != null && files.isEmpty) Nothing(Icons.folder_open_outlined, t('No files yet'), t('Scan a page or add a file to keep it here.')),
+      for (final file in files ?? const <File>[])
+        Card(
+          key: ValueKey(file.path),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+            child: Row(children: [
+              IconChip(file.path.toLowerCase().endsWith('.pdf') ? Icons.picture_as_pdf_outlined : Icons.image_outlined),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(fileName(file), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text(fileSize(file.lengthSync()), style: Theme.of(context).textTheme.bodySmall),
+                ]),
+              ),
+              IconButton(tooltip: t('Print'), onPressed: () => printSheet(context, widget.api, widget.store, file), icon: const Icon(Icons.print_outlined)),
+              IconButton(tooltip: t('Share'), onPressed: () => shareFile(file), icon: const Icon(Icons.share_outlined)),
+              IconButton(tooltip: t('Delete'), onPressed: () => _delete(file), icon: const Icon(Icons.delete_outline)),
+            ]),
+          ),
+        ),
+    ]);
+  }
+}

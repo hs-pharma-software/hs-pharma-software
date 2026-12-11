@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+  <title>PrintLey Shop</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <img src="mark.png" alt="" width="36" height="36">
+    <div><strong>PrintLey Shop</strong><small id="shop">by Mavin</small></div>
+    <span id="status" class="tag" role="status"></span>
+  </header>
+
+  <main>
+    <p id="error" class="note bad" role="alert" hidden></p>
+    <p id="renderer" class="note warn" hidden>
+      SumatraPDF isn't installed, so nothing can print yet. It's a free program PrintLey uses to print without opening windows.
+      <button type="button" id="get-renderer" class="ghost">Download it</button>
+    </p>
+
+    <form id="connect" hidden>
+      <section class="card">
+        <h1>Connect this computer to your shop</h1>
+        <p class="muted">In the shop portal open <b>Printers</b>, press <b>Connect a computer</b>, and type the code here.</p>
+        <label>PrintLey address<input id="server" type="url" required value="https://printley.mavin.pk"></label>
+        <label>Connection code<input id="code" required maxlength="20" placeholder="ABCD-EFGH" autocomplete="off"></label>
+        <button>Connect</button>
+      </section>
+    </form>
+
+    <div id="main" hidden>
+      <section class="card hero">
+        <div>
+          <h1>Ready to print</h1>
+          <p>Press <b>Paid &amp; Print</b> here or on your phone and it comes out on this computer's printers. Keep PrintLey Shop running.</p>
+        </div>
+        <button type="button" id="orders" class="light">Open orders</button>
+      </section>
+
+      <section class="card">
+        <h2>Which printer prints what</h2>
+        <div class="two">
+          <label>Black &amp; white prints<select id="bw"></select></label>
+          <label>Colour prints<select id="colour"></select></label>
+        </div>
+        <label class="check"><input type="checkbox" id="auto"> Auto-print as soon as a wallet or online payment succeeds</label>
+      </section>
+
+      <section class="card">
+        <h2>Printers on this computer</h2>
+        <ul id="printers"></ul>
+      </section>
+
+      <section class="card">
+        <label class="check"><input type="checkbox" id="startup"> Start PrintLey Shop when Windows starts</label>
+        <details><summary>Activity</summary><pre id="log"></pre></details>
+        <button type="button" id="disconnect" class="danger">Disconnect this computer</button>
+      </section>
+    </div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

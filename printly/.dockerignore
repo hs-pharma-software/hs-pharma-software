@@ -1,0 +1,8 @@
+node_modules
+.next
+data
+desktop
+mobile
+public/downloads
+deploy/downloads
+.env

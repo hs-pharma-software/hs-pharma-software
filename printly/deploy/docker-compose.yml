@@ -1,0 +1,53 @@
+# One UpCloud server: database, web, worker, and Caddy for HTTPS.
+# PRINTLY_DOMAIN and POSTGRES_PASSWORD come from deploy/.env
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: printly
+      POSTGRES_USER: printly
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in deploy/.env}
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U printly"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  web:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    env_file: [.env]
+    environment: &app
+      DATABASE_URL: postgres://printly:${POSTGRES_PASSWORD}@db:5432/printly
+      PRINTLY_STORAGE_DIR: /var/printly/files
+    volumes: [files:/var/printly/files]
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+  worker:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    command: ["node", "src/worker.ts"]
+    env_file: [.env]
+    environment: *app
+    volumes: [files:/var/printly/files]
+    depends_on: { web: { condition: service_started } }
+    # Conversion handles files from strangers: cap what it can use.
+    mem_limit: 1g
+    pids_limit: 200
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    ports: ["80:80", "443:443"]
+    environment:
+      PRINTLY_DOMAIN: ${PRINTLY_DOMAIN:?set it in deploy/.env}
+    # downloads/ holds the Android APK and the Windows installer.
+    volumes: [caddy:/data, "./Caddyfile:/etc/caddy/Caddyfile:ro", "./downloads:/srv/downloads:ro"]
+    restart: unless-stopped
+
+volumes:
+  db:
+  files:
+  caddy:

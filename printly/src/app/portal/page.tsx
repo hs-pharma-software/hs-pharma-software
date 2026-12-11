@@ -1,0 +1,474 @@
+"use client";
+
+import { AlertTriangle, Banknote, CheckCircle2, Download, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Pause, Play, Printer, PrinterCheck, QrCode, Settings as Cog, Tags, Users, Wallet } from "lucide-react";
+import qrcode from "qrcode-generator";
+import { useEffect, useState } from "react";
+import { api, Header, Problem, rupees, useAction, useLoad } from "../../ui/client.tsx";
+
+type Tab = "overview" | "queue" | "printers" | "rates" | "qr" | "staff" | "settings";
+const TABS: [Tab, string, string[], typeof Printer][] = [
+  ["overview", "Overview", ["owner", "manager", "counter"], LayoutDashboard],
+  ["queue", "Queue", ["owner", "manager", "counter"], ListOrdered],
+  ["printers", "Printers", ["owner", "manager"], Printer],
+  ["rates", "Prices", ["owner", "manager"], Tags],
+  ["qr", "QR standee", ["owner", "manager"], QrCode],
+  ["staff", "Staff", ["owner"], Users],
+  ["settings", "Settings", ["owner", "manager"], Cog],
+];
+
+const JOB_WORDS: Record<string, string> = {
+  held: "Waiting for payment", queued: "In queue", claimed: "Starting", downloading: "Downloading", submitting: "Sending", submitted: "Sent to printer",
+  printing: "Printing", completed: "Printed", needs_attention: "Check the printer", failed: "Failed", cancelled: "Cancelled", expired: "Expired",
+};
+
+const describe = (j: any) =>
+  `${j.printed_pages} page${j.printed_pages === 1 ? "" : "s"} · ${j.sheets} sheet${j.sheets === 1 ? "" : "s"} · ${j.options.paper} · ${j.options.colour ? "Colour" : "B&W"}${j.options.duplex !== "none" ? " · both sides" : ""}${j.options.pages !== "all" ? ` · pages ${j.options.pages}` : ""}`;
+
+function Queue({ branch, role }: { branch: string; role: string }) {
+  const { data, error, reload } = useLoad<any[]>(`/shop/queue?branch=${branch}`, 5000);
+  const action = useAction();
+  const money = role !== "counter";
+  const send = (path: string, body: unknown) => action.run(async () => { await api(path, { body }); await reload(); });
+  const held = (o: any) => o.pay_state === "paid" && o.jobs.some((j: any) => j.state === "held" && !j.by_hand);
+  const byHand = (o: any) => o.pay_state === "paid" && o.jobs.some((j: any) => j.state === "held" && j.by_hand);
+  const waiting = (o: any) => held(o) || byHand(o) || !!o.problem || ["awaiting_cash", "verifying", "refund_required", "refund_pending"].includes(o.pay_state) || o.jobs.some((j: any) => ["needs_attention", "failed"].includes(j.state));
+  const orders = [...(data ?? [])].sort((a, b) => Number(waiting(b)) - Number(waiting(a)));
+  return (
+    <>
+      <Problem text={error?.message ?? action.error} />
+      {!data && !error && <><div className="skeleton" /><div className="skeleton" /></>}
+      {data && !data.length && (
+        <div className="card empty">
+          <span className="icon-chip"><Inbox size={24} aria-hidden /></span>
+          <p>No orders in the last two days. New ones appear here by themselves.</p>
+        </div>
+      )}
+      {orders.map((o) => (
+        <section className={`card order${o.jobs.some((j: any) => j.state === "needs_attention" || j.state === "failed") || o.pay_state.startsWith("refund_") ? " alarm" : waiting(o) ? " act" : ""}`} key={o.id}>
+          <div className="row between">
+            <span className="code">{o.collection_code}</span>
+            <span className="price">{rupees(o.total_paisa)}</span>
+          </div>
+          <p className="muted">{new Date(o.created_at).toLocaleTimeString("en-PK", { hour: "2-digit", minute: "2-digit" })} · {o.pay_method === "cash" ? "Cash" : o.pay_method === "transfer" ? "Transfer" : o.pay_method === "wallet" ? "PrintLey wallet" : "Online"}</p>
+          {o.jobs.map((j: any) => (
+            <div key={j.id} style={{ marginBottom: ".5rem" }}>
+              <div className="row between">
+                <span>{describe(j)}{j.by_hand && <><br /><strong dir="auto">{j.file_name}</strong></>}</span>
+                <span className={`tag ${j.state === "completed" ? "good" : j.state === "needs_attention" || j.state === "failed" ? "bad" : ""}`}>{j.state === "held" && o.pay_state === "paid" ? (j.by_hand ? "Print by hand" : "Paid, not printed yet") : JOB_WORDS[j.state]}</span>
+              </div>
+              {j.detail && <div className="muted">{j.detail}</div>}
+              {j.by_hand && j.state === "held" && o.pay_state !== "paid" && (
+                <div className="note">The customer wants you to print this file yourself. Mark the order paid, then you can download it.</div>
+              )}
+              {j.by_hand && j.state === "held" && o.pay_state === "paid" && (
+                <>
+                  <div className="row">
+                    <a className="button" href={`/api/shop/jobs/${j.id}/original`} download><Download size={18} aria-hidden /> Download file</a>
+                    <button className="ghost" disabled={action.busy} onClick={() => confirm("Have you printed it and given the pages to the customer? The file will be deleted.") && send(`/shop/jobs/${j.id}/printed`, {})}>Printed</button>
+                    {money && <button className="danger" disabled={action.busy} onClick={() => confirm(`Give ${rupees(o.total_paisa)} back?`) && send(`/shop/orders/${o.id}/refund`, { reason: "The shop could not print the file" })}>Refund</button>}
+                  </div>
+                  <div className="muted">Press Printed when you're done. A file not marked within 24 hours is set to be refunded.</div>
+                </>
+              )}
+              {money && (j.state === "needs_attention" || j.state === "failed") && (
+                <div className="row">
+                  <button disabled={action.busy} onClick={() => send(`/shop/jobs/${j.id}/resolve`, { decision: "printed" })}>It did print</button>
+                  <button className="ghost" disabled={action.busy} onClick={() => confirm("Print again at no charge? Check that no pages came out.") && send(`/shop/jobs/${j.id}/resolve`, { decision: "reprint" })}>Print again</button>
+                  <button className="danger" disabled={action.busy} onClick={() => confirm("Give the money back?") && send(`/shop/jobs/${j.id}/resolve`, { decision: "refund" })}>Refund</button>
+                </div>
+              )}
+            </div>
+          ))}
+          {o.pay_state === "awaiting_cash" && (
+            <button className="wide" disabled={action.busy} onClick={() => confirm(`Have you received ${rupees(o.total_paisa)} cash?`) && send(`/shop/orders/${o.id}/cash`, { amountPaisa: o.total_paisa })}>
+              <Banknote size={20} aria-hidden /> Paid {rupees(o.total_paisa)}{o.jobs.some((j: any) => !j.by_hand) && <> &amp; Print</>}
+            </button>
+          )}
+          {held(o) && (
+            <button className="wide" disabled={action.busy} onClick={() => send(`/shop/orders/${o.id}/print`, {})}>
+              <Printer size={20} aria-hidden /> Print · already paid
+            </button>
+          )}
+          {o.pay_state === "verifying" && (
+            <div className="note warn">
+              Customer says they sent a transfer. Reference: <strong>{o.transfer_reference?.split(":").slice(1).join(":")}</strong>. Check your account before approving.
+              {money && (
+                <div className="row">
+                  <button disabled={action.busy} onClick={() => send(`/shop/orders/${o.id}/transfer`, { approve: true })}>Money received · print</button>
+                  <button className="danger" disabled={action.busy} onClick={() => send(`/shop/orders/${o.id}/transfer`, { approve: false })}>Not received</button>
+                </div>
+              )}
+            </div>
+          )}
+          {o.problem && (
+            <div className="note warn">
+              Customer reports a problem: <strong dir="auto">{o.problem}</strong>
+              {money && (
+                <div className="row">
+                  <button disabled={action.busy} onClick={() => send(`/shop/orders/${o.id}/problem/close`, {})}>Sorted out</button>
+                  <button className="danger" disabled={action.busy} onClick={() => confirm(`Give ${rupees(o.total_paisa)} back?`) && send(`/shop/orders/${o.id}/refund`, { reason: "Customer reported a problem" })}>Refund</button>
+                </div>
+              )}
+            </div>
+          )}
+          {(o.pay_state === "refund_required" || o.pay_state === "refund_pending") && (
+            <div className="note bad">
+              Refund due: {rupees(o.total_paisa)}
+              {money && o.refund_id && (
+                <div className="row">
+                  <button disabled={action.busy} onClick={() => { const how = prompt("How did you return the money?", "Cash at counter"); if (how) void send(`/shop/refunds/${o.refund_id}/complete`, { reference: how }); }}>Mark as returned</button>
+                </div>
+              )}
+            </div>
+          )}
+          {o.pay_state === "expired" && <span className="tag warn">Expired unpaid</span>}
+        </section>
+      ))}
+    </>
+  );
+}
+
+function Printers({ shop, reload: reloadShop }: { shop: any; reload: () => void }) {
+  const branch = shop.id;
+  const { data, error, reload } = useLoad<any>(`/shop/devices?branch=${branch}`, 8000);
+  const [code, setCode] = useState("");
+  const action = useAction();
+  const send = (path: string, body: unknown) => action.run(async () => { await api(path, { body }); await reload(); reloadShop(); });
+  const choose = (label: string, key: "bwPrinterId" | "colourPrinterId", printers: any[]) => (
+    <label>{label}
+      <select value={shop[key] ?? ""} disabled={action.busy} onChange={(e) => send("/shop/printing", { branchId: branch, [key]: e.target.value || null })}>
+        <option value="">Any printer that can</option>
+        {printers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+      </select>
+    </label>
+  );
+  return (
+    <>
+      <Problem text={error?.message ?? action.error} />
+      {!!data?.printers.length && (
+        <section className="card">
+          <h2>Which printer prints what</h2>
+          <div className="grid">
+            {choose("Black & white prints", "bwPrinterId", data.printers)}
+            {choose("Colour prints", "colourPrinterId", data.printers.filter((p: any) => p.capabilities.colour))}
+          </div>
+          <label className="check"><input type="checkbox" checked={shop.autoPrint} disabled={action.busy} onChange={(e) => send("/shop/printing", { branchId: branch, autoPrint: e.target.checked })} />Auto-print wallet and online payments</label>
+          <p className="muted">Cash and transfers print as soon as you press &ldquo;Paid &amp; Print&rdquo;, from this screen or the phone app.</p>
+        </section>
+      )}
+      <section className="card">
+        <h2 className="row"><Monitor size={20} aria-hidden /> Shop computer</h2>
+        {data?.agents.map((a: any) => (
+          <div className="row between" key={a.id}>
+            <span>{a.name} <span className={`tag dot ${a.online ? "good" : "bad"}`}>{a.online ? "Online" : "Offline"}</span></span>
+            <button className="danger" onClick={() => confirm(`Disconnect ${a.name}?`) && send(`/shop/agents/${a.id}/revoke`, {})}>Disconnect</button>
+          </div>
+        ))}
+        {data && !data.agents.length && <p className="muted">No computer connected yet. Install the PrintLey agent on the shop PC, then get a code.</p>}
+        {code ? (
+          <div className="note">Type this on the shop computer within 10 minutes: <div className="code">{code}</div></div>
+        ) : (
+          <button className="ghost" onClick={() => action.run(async () => setCode((await api("/shop/pairing-code", { body: { branchId: branch } })).code))}>Connect a computer</button>
+        )}
+      </section>
+      {data?.printers.map((p: any) => (
+        <section className="card" key={p.id}>
+          <div className="row between">
+            <span className="row"><span className={`icon-chip ${p.health === "ready" ? "good" : "warn"}`}><PrinterCheck size={22} aria-hidden /></span><strong>{p.label}</strong></span>
+            <span className={`tag dot ${p.health === "ready" ? "good" : p.health === "unknown" ? "warn" : "bad"}`}>{p.health.replace("_", " ")}</span>
+          </div>
+          <p className="muted">{p.capabilities.colour ? "Colour" : "Black & white"}{p.capabilities.duplex ? " · both sides" : ""} · {p.capabilities.paper?.join(", ") || "no standard paper sizes reported"}</p>
+          <div className="row between">
+            <label className="check"><input type="checkbox" checked={p.enabled} onChange={(e) => send(`/shop/printers/${p.id}`, { enabled: e.target.checked })} />Use for customer prints</label>
+            <button className="ghost" onClick={() => send(`/shop/printers/${p.id}`, { test: true })}>Print test page</button>
+          </div>
+        </section>
+      ))}
+    </>
+  );
+}
+
+const COMBOS: [string, boolean, boolean, string][] = ["A4", "Legal", "A3"].flatMap((paper) =>
+  [false, true].flatMap((colour) => [false, true].map((duplex): [string, boolean, boolean, string] => [paper, colour, duplex, `${paper} · ${colour ? "Colour" : "B&W"} · ${duplex ? "both sides" : "one side"}`])),
+);
+
+function Rates({ branch, rates, reload }: { branch: string; rates: any[]; reload: () => void }) {
+  const key = (paper: string, colour: boolean, duplex: boolean) => `${paper}|${colour}|${duplex}`;
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(rates.map((r) => [key(r.paper, r.colour, r.duplex), String(r.per_page_paisa / 100)])));
+  const action = useAction();
+  const [saved, setSaved] = useState(false);
+  const save = () =>
+    action.run(async () => {
+      const list = Object.entries(values)
+        .filter(([, v]) => v.trim())
+        .map(([k, v]) => {
+          const [paper, colour, duplex] = k.split("|");
+          return { paper, colour: colour === "true", duplex: duplex === "true", perPagePaisa: Math.round(Number(v) * 100) };
+        });
+      await api("/shop/rates", { body: { branchId: branch, rates: list } });
+      setSaved(true);
+      reload();
+    });
+  return (
+    <section className="card">
+      <h2>Price per printed page (Rs)</h2>
+      <p className="muted">Leave a box empty if you don&apos;t offer it.</p>
+      <div className="grid">
+        {COMBOS.map(([paper, colour, duplex, label]) => (
+          <label key={label}>{label}
+            <input type="number" min="0" step="0.5" inputMode="decimal" value={values[key(paper, colour, duplex)] ?? ""} onChange={(e) => { setSaved(false); setValues({ ...values, [key(paper, colour, duplex)]: e.target.value }); }} />
+          </label>
+        ))}
+      </div>
+      <Problem text={action.error} />
+      <button style={{ marginTop: ".8rem" }} disabled={action.busy} onClick={save}>{saved ? "Saved" : "Save prices"}</button>
+    </section>
+  );
+}
+
+function Standee({ name, slug }: { name: string; slug: string }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => setUrl(`${location.origin}/p/${slug}`), [slug]);
+  if (!url) return null;
+  const qr = qrcode(0, "M");
+  qr.addData(url);
+  qr.make();
+  const png = () => {
+    const modules = qr.getModuleCount(), cell = 20, margin = 4 * cell;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = modules * cell + margin * 2;
+    const g = canvas.getContext("2d")!;
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.fillStyle = "#000";
+    for (let r = 0; r < modules; r++) for (let c = 0; c < modules; c++) if (qr.isDark(r, c)) g.fillRect(margin + c * cell, margin + r * cell, cell, cell);
+    const a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = `printley-qr-${slug}.png`;
+    a.click();
+  };
+  return (
+    <>
+      <div className="standee">
+        <div className="standee-top">
+          <h1>Scan, Pay, Print</h1>
+          <p lang="ur" dir="rtl">اپنے فون سے پرنٹ کرنے کے لیے اسکین کریں</p>
+        </div>
+        <div className="standee-body">
+          <h2>{name}</h2>
+          <div dangerouslySetInnerHTML={{ __html: qr.createSvgTag({ cellSize: 6, margin: 12, scalable: true }) }} />
+          <p className="muted" style={{ wordBreak: "break-all" }}>{url}</p>
+          <div className="brandline"><img src="/brand/mark.png" alt="" /><img src="/brand/wordmark.png" alt="PrintLey" style={{ height: 18 }} /></div>
+        </div>
+      </div>
+      <div className="row" style={{ justifyContent: "center", marginTop: "1rem" }}>
+        <button onClick={() => window.print()}><Printer size={18} aria-hidden />Print or save as PDF</button>
+        <button className="ghost" onClick={png}><Download size={18} aria-hidden />Download PNG</button>
+      </div>
+    </>
+  );
+}
+
+function Staff() {
+  const { data, error, reload } = useLoad<any[]>("/shop/staff");
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "counter" });
+  const action = useAction();
+  return (
+    <>
+      <Problem text={error?.message ?? action.error} />
+      <section className="card">
+        {data?.filter((u) => u.active).map((u) => (
+          <div className="row between" key={u.id}>
+            <span>{u.name} · {u.email} <span className="tag">{u.role}</span></span>
+            {u.role !== "owner" && <button className="danger" onClick={() => confirm(`Remove ${u.name}?`) && action.run(async () => { await api(`/shop/staff/${u.id}/remove`, { body: {} }); await reload(); })}>Remove</button>}
+          </div>
+        ))}
+      </section>
+      <form className="card" onSubmit={(e) => { e.preventDefault(); void action.run(async () => { await api("/shop/staff", { body: form }); setForm({ name: "", email: "", password: "", role: "counter" }); await reload(); }); }}>
+        <h2>Add a staff login</h2>
+        <label>Name<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+        <label>Email<input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
+        <label>Password<input type="password" autoComplete="new-password" required minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
+        <label>Role
+          <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+            <option value="counter">Counter (queue and cash)</option>
+            <option value="manager">Manager (also refunds, prices, printers)</option>
+          </select>
+        </label>
+        <button disabled={action.busy}>Add</button>
+      </form>
+    </>
+  );
+}
+
+const QR_NAMES: [string, string][] = [["jazzcash", "JazzCash"], ["easypaisa", "Easypaisa"], ["bank", "Bank"]];
+
+function QrCodes({ branch, kinds, reload }: { branch: any; kinds: string[]; reload: () => void }) {
+  const action = useAction();
+  const [version, setVersion] = useState(0);
+  const upload = (kind: string, file: Blob) =>
+    action.run(async () => {
+      await api(`/shop/qr/${kind}?branch=${branch.id}`, { raw: file });
+      setVersion((v) => v + 1);
+      reload();
+    });
+  return (
+    <section className="card">
+      <h2>Your payment QR codes</h2>
+      <p className="muted">Customers who pay by transfer see these and can save them to their phone. You still check each payment before it prints.</p>
+      <Problem text={action.error} />
+      <div className="grid">
+        {QR_NAMES.map(([kind, name]) => (
+          <div key={kind} className="qr-slot">
+            <strong>{name}</strong>
+            {kinds.includes(kind) ? <img src={`/api/public/shops/${branch.slug}/qr/${kind}?v=${version}`} alt={`${name} QR code`} /> : <span className="muted">No QR yet</span>}
+            <label>{kinds.includes(kind) ? "Replace picture" : "Upload picture"}
+              <input type="file" accept="image/png,image/jpeg" disabled={action.busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(kind, f); e.target.value = ""; }} />
+            </label>
+            {kinds.includes(kind) && <button className="danger" disabled={action.busy} onClick={() => confirm(`Remove the ${name} QR?`) && upload(kind, new Blob([]))}>Remove</button>}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Settings({ data, role, reload }: { data: any; role: string; reload: () => void }) {
+  const b = data.branch;
+  const [open, setOpen] = useState(b.openingHours?.open ?? "");
+  const [close, setClose] = useState(b.openingHours?.close ?? "");
+  const [transfer, setTransfer] = useState(b.transferDetails);
+  const action = useAction();
+  const save = (patch: object) => action.run(async () => { await api("/shop/branch", { body: { branchId: b.id, ...patch } }); reload(); });
+  return (
+    <>
+      <Problem text={action.error} />
+      <section className="card">
+        <label className="check"><input type="checkbox" checked={b.acceptCash} onChange={(e) => save({ acceptCash: e.target.checked })} />Accept cash at the counter</label>
+        <label className="check"><input type="checkbox" checked={b.listed} onChange={(e) => save({ listed: e.target.checked })} />Show my shop in the app&apos;s &ldquo;Find shops&rdquo; list</label>
+      </section>
+      <section className="card">
+        <h2>Opening hours</h2>
+        <p className="muted">Leave both empty to be open all day.</p>
+        <div className="grid">
+          <label>Opens<input type="time" value={open} onChange={(e) => setOpen(e.target.value)} /></label>
+          <label>Closes<input type="time" value={close} onChange={(e) => setClose(e.target.value)} /></label>
+        </div>
+        <button onClick={() => save({ openingHours: open && close ? { open, close } : null })}>Save hours</button>
+      </section>
+      {role === "owner" && <QrCodes branch={b} kinds={data.qr} reload={reload} />}
+      {role === "owner" && (
+        <section className="card">
+          <h2>Bank or wallet transfer</h2>
+          <p className="muted">Customers see this exactly as written. Leave empty to turn transfers off. You check each payment yourself before it prints.</p>
+          <label>Account details<textarea rows={3} value={transfer} onChange={(e) => setTransfer(e.target.value)} placeholder="Bank, account title and number" /></label>
+          <button onClick={() => save({ transferDetails: transfer })}>Save</button>
+        </section>
+      )}
+    </>
+  );
+}
+
+export default function Portal() {
+  const me = useLoad<any>("/auth/me");
+  const [branch, setBranch] = useState("");
+  const overview = useLoad<any>(me.data?.tenantId ? `/shop/overview?branch=${branch}` : null, 10_000);
+  const [tab, setTab] = useState<Tab>("overview");
+  const action = useAction();
+
+  useEffect(() => {
+    if (me.error?.status === 401) location.href = "/login";
+  }, [me.error]);
+
+  const d = overview.data;
+  const role = me.data?.role ?? "";
+  const signOut = async () => {
+    await api("/auth/logout", { body: {} });
+    location.href = "/login";
+  };
+  const sum = (filter: (kind: string) => boolean) => (d?.money ?? []).filter((m: any) => filter(m.kind)).reduce((n: number, m: any) => n + Number(m.paisa), 0);
+
+  return (
+    <>
+      <Header right={<><span className="muted hide-sm">{me.data?.name}</span><button className="ghost" onClick={signOut}><LogOut size={18} aria-hidden />Sign out</button></>} />
+      <main className="wrap">
+        <Problem text={overview.error?.message ?? action.error} />
+        {!d ? (
+          <div aria-busy="true"><div className="skeleton" /><div className="skeleton" /></div>
+        ) : (
+          <>
+            <div className="page-head">
+              <h1>{d.branch.name}</h1>
+              <div className="row">
+                {d.branches.length > 1 && (
+                  <select value={d.branch.id} onChange={(e) => setBranch(e.target.value)} aria-label="Branch">
+                    {d.branches.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                )}
+                <span className={`tag dot ${d.kiosk.open ? "good" : "warn"}`}>{d.kiosk.open ? "Taking prints" : "Not taking prints"}</span>
+                {role !== "counter" && (
+                  <button className="ghost" onClick={() => action.run(async () => { await api("/shop/branch", { body: { branchId: d.branch.id, paused: !d.branch.paused } }); await overview.reload(); })}>
+                    {d.branch.paused ? <><Play size={18} aria-hidden />Resume</> : <><Pause size={18} aria-hidden />Pause</>}
+                  </button>
+                )}
+              </div>
+            </div>
+            <nav className="tabs" aria-label="Sections">
+              {TABS.filter((t) => t[2].includes(role)).map(([id, label, , Icon]) => (
+                <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}><Icon size={18} aria-hidden />{label}</button>
+              ))}
+            </nav>
+
+            {tab === "overview" && (
+              <>
+                {d.kiosk.checks.some((c: any) => !c.ok) && (
+                  <section className="card">
+                    <h2>Before customers can print</h2>
+                    {d.kiosk.checks.map((c: any) => (
+                      <div className="row" key={c.key}><span className={`tag ${c.ok ? "good" : "warn"}`}>{c.ok ? "Done" : "To do"}</span>{c.label}</div>
+                    ))}
+                    {d.tenant.approval_note && <div className="note warn">{d.tenant.approval_note}</div>}
+                  </section>
+                )}
+                <div className="grid">
+                  {d.money && (
+                    <div className="card stat">
+                      <span className="icon-chip solid"><Banknote size={22} aria-hidden /></span>
+                      <div>
+                        <div className="muted">Money today</div>
+                        <div className="big">{rupees(sum(() => true))}</div>
+                        <div className="muted">Cash {rupees(sum((k) => k === "sale_cash"))} · Transfer {rupees(sum((k) => k === "sale_transfer"))} · Online {rupees(sum((k) => k === "sale_online"))} · Wallet {rupees(sum((k) => k === "sale_wallet"))} · Refunds {rupees(sum((k) => k === "refund"))}</div>
+                      </div>
+                    </div>
+                  )}
+                  {d.walletOwedPaisa > 0 && (
+                    <div className="card stat"><span className="icon-chip"><Wallet size={22} aria-hidden /></span><div><div className="muted">PrintLey owes you</div><div className="big">{rupees(d.walletOwedPaisa)}</div><div className="muted">From wallet prints</div></div></div>
+                  )}
+                  <div className="card stat"><span className="icon-chip good"><CheckCircle2 size={22} aria-hidden /></span><div><div className="muted">Printed today</div><div className="big">{d.jobs.printed}</div><div className="muted">{d.jobs.pages} pages</div></div></div>
+                  <div className="card stat"><span className="icon-chip"><ListOrdered size={22} aria-hidden /></span><div><div className="muted">Waiting to print</div><div className="big">{d.jobs.waiting}</div></div></div>
+                  <div className="card stat"><span className={`icon-chip${d.jobs.attention ? " warn" : ""}`}><AlertTriangle size={22} aria-hidden /></span><div><div className="muted">Need you</div><div className="big">{d.jobs.attention}</div></div></div>
+                </div>
+                {d.invoices.length > 0 && (
+                  <section className="card scroll" style={{ marginTop: ".8rem" }}>
+                    <h2>{d.tenant.plan} plan invoices</h2>
+                    <table><tbody>
+                      {d.invoices.map((i: any) => (
+                        <tr key={i.number}><td>{i.number}</td><td>{rupees(i.amount_paisa)}</td><td><span className={`tag ${i.status === "paid" ? "good" : "warn"}`}>{i.status}</span></td></tr>
+                      ))}
+                    </tbody></table>
+                  </section>
+                )}
+              </>
+            )}
+            {tab === "queue" && <Queue branch={d.branch.id} role={role} />}
+            {tab === "printers" && <Printers key={d.branch.id} shop={d.branch} reload={overview.reload} />}
+            {tab === "rates" && <Rates key={d.branch.id} branch={d.branch.id} rates={d.rates} reload={overview.reload} />}
+            {tab === "qr" && <Standee name={d.branch.name} slug={d.branch.slug} />}
+            {tab === "staff" && <Staff />}
+            {tab === "settings" && <Settings key={d.branch.id} data={d} role={role} reload={overview.reload} />}
+          </>
+        )}
+      </main>
+    </>
+  );
+}

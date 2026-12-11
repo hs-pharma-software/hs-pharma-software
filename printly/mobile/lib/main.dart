@@ -1,0 +1,202 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'api.dart';
+import 'customer.dart';
+import 'files.dart';
+import 'home.dart';
+import 'settings.dart';
+import 'shelf.dart';
+import 'store.dart';
+import 'words.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final store = Store();
+  try {
+    language.value = Lang.values.asNameMap()[await store.read('lang')] ?? Lang.en;
+    darkMode.value = await store.read('dark') == '1';
+  } catch (_) {
+    // A phone that can't read its settings still opens, in English and light.
+  }
+  runApp(PrintlyApp(api: Api(), store: store, shelf: Shelf()));
+}
+
+// The logo's colours.
+const brand = Color(0xFF7405BC);
+const brandDeep = Color(0xFF4B0487);
+const brandViolet = Color(0xFF8307D2);
+const ink = Color(0xFF2B3040);
+const brandGradient = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [brandDeep, brandViolet]);
+
+ThemeData appTheme({required bool dark, required bool urdu}) {
+  final scheme = ColorScheme.fromSeed(
+    seedColor: brand,
+    brightness: dark ? Brightness.dark : Brightness.light,
+    primary: dark ? const Color(0xFFD9A8FF) : brand,
+    onSurface: dark ? const Color(0xFFF1ECF7) : ink,
+    surface: dark ? const Color(0xFF1E1829) : Colors.white,
+  );
+  final line = dark ? const Color(0xFF352C45) : const Color(0xFFEAE3F4);
+  return ThemeData(
+    colorScheme: scheme,
+    useMaterial3: true,
+    fontFamily: urdu ? 'Nastaliq' : 'Jakarta',
+    // Urdu words inside an English screen still come out in Nastaliq.
+    fontFamilyFallback: const ['Nastaliq'],
+    scaffoldBackgroundColor: dark ? const Color(0xFF14101C) : const Color(0xFFF8F6FC),
+    appBarTheme: AppBarTheme(backgroundColor: scheme.surface, foregroundColor: scheme.onSurface, surfaceTintColor: Colors.transparent),
+    cardTheme: CardThemeData(
+      color: scheme.surface,
+      elevation: 0,
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: line)),
+    ),
+    navigationBarTheme: NavigationBarThemeData(backgroundColor: scheme.surface, indicatorColor: dark ? const Color(0xFF432A5E) : const Color(0xFFEFE0FA)),
+    filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)))),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)))),
+  );
+}
+
+class PrintlyApp extends StatelessWidget {
+  const PrintlyApp({super.key, required this.api, required this.store, required this.shelf});
+  final Api api;
+  final Store store;
+  final Shelf shelf;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([language, darkMode]),
+        builder: (context, _) => MaterialApp(
+          title: 'PrintLey',
+          debugShowCheckedModeBanner: false,
+          theme: appTheme(dark: darkMode.value, urdu: language.value == Lang.ur),
+          builder: (context, child) => Directionality(textDirection: language.value == Lang.ur ? TextDirection.rtl : TextDirection.ltr, child: child!),
+          home: Home(api: api, store: store, shelf: shelf),
+        ),
+      );
+}
+
+class Home extends StatefulWidget {
+  const Home({super.key, required this.api, required this.store, required this.shelf});
+  final Api api;
+  final Store store;
+  final Shelf shelf;
+
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  /// 0 Home, 1 Files, 3 My prints, 4 Settings. 2 is the Print button.
+  int _tab = 0;
+
+  /// Bumped after a print so the open tab reads the new order.
+  int _visit = 0;
+
+  Future<void> _go(int tab) async {
+    if (tab != 2) {
+      setState(() => _tab = tab);
+      return;
+    }
+    await startPrint(context, widget.api, widget.store);
+    if (mounted) setState(() => _visit++);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([language, darkMode]),
+        builder: (context, _) => Scaffold(
+          body: SafeArea(
+            bottom: false,
+            // Only the open tab is built, so each one reads the phone's latest files and orders.
+            child: KeyedSubtree(
+              key: ValueKey(_visit),
+              child: switch (_tab) {
+                1 => FilesTab(api: widget.api, store: widget.store, shelf: widget.shelf),
+                3 => HistoryTab(api: widget.api, store: widget.store),
+                4 => SettingsTab(api: widget.api, store: widget.store, shelf: widget.shelf),
+                _ => HomeTab(api: widget.api, store: widget.store, shelf: widget.shelf, onTab: _go),
+              },
+            ),
+          ),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _tab,
+            onDestinationSelected: _go,
+            destinations: [
+              NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home), label: t('Home')),
+              NavigationDestination(icon: const Icon(Icons.folder_outlined), selectedIcon: const Icon(Icons.folder), label: t('Files')),
+              NavigationDestination(
+                icon: Container(
+                  width: 52,
+                  height: 36,
+                  decoration: BoxDecoration(gradient: brandGradient, borderRadius: BorderRadius.circular(18)),
+                  child: const Icon(Icons.qr_code_scanner, color: Colors.white),
+                ),
+                label: t('Print'),
+              ),
+              NavigationDestination(icon: const Icon(Icons.receipt_long_outlined), selectedIcon: const Icon(Icons.receipt_long), label: t('My prints')),
+              NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings), label: t('Settings')),
+            ],
+          ),
+        ),
+      );
+}
+
+/// An error where the person is looking.
+class Problem extends StatelessWidget {
+  const Problem(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => text.isEmpty
+      ? const SizedBox.shrink()
+      : Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: const Color(0xFFFDECEB), borderRadius: BorderRadius.circular(10)),
+          child: Text(text, style: const TextStyle(color: Color(0xFFB42318))),
+        );
+}
+
+/// A soft square with an icon in it, used for lists and tool buttons.
+class IconChip extends StatelessWidget {
+  const IconChip(this.icon, {super.key, this.size = 44});
+  final IconData icon;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(size * 0.3)),
+      child: Icon(icon, color: scheme.primary, size: size * 0.52),
+    );
+  }
+}
+
+/// A friendly "nothing here" with an icon.
+class Nothing extends StatelessWidget {
+  const Nothing(this.icon, this.title, this.detail, {super.key});
+  final IconData icon;
+  final String title;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(children: [
+            IconChip(icon, size: 56),
+            const SizedBox(height: 12),
+            Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
+            if (detail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(detail, textAlign: TextAlign.center)),
+          ]),
+        ),
+      );
+}

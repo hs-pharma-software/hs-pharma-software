@@ -1,0 +1,11 @@
+{$PRINTLY_DOMAIN} {
+	# The apps offered on the website.
+	handle_path /downloads/* {
+		root * /srv/downloads
+		header Content-Disposition attachment
+		file_server
+	}
+	handle {
+		reverse_proxy web:3100
+	}
+}

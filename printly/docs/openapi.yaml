@@ -1,0 +1,120 @@
+openapi: 3.1.0
+info:
+  title: PrintLey API
+  version: 0.1.0
+  description: Money is integer paisa. Errors are {"error": "message for the user", "code": "machine_code"}.
+servers: [{ url: /api }]
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: printly_session }
+    appToken: { type: http, scheme: bearer, description: Session token for the mobile app (login with client=app) }
+    agent: { type: http, scheme: bearer, description: Device token from /agent/pair }
+    upload: { type: apiKey, in: header, name: x-upload-token }
+    tracking: { type: apiKey, in: header, name: x-tracking-token }
+  schemas:
+    PrintOptions:
+      type: object
+      properties:
+        paper: { enum: [A4, A3, A5, Letter, Legal] }
+        colour: { type: boolean }
+        duplex: { enum: [none, long, short] }
+        copies: { type: integer, minimum: 1, maximum: 50 }
+        pages: { type: string, example: "1-3,5" }
+        orientation: { enum: [auto, portrait, landscape] }
+        scaling: { enum: [fit, actual] }
+    Items:
+      type: array
+      items:
+        type: object
+        required: [documentId, options]
+        properties:
+          documentId: { type: string, format: uuid }
+          options: { $ref: "#/components/schemas/PrintOptions" }
+paths:
+  /health: { get: { summary: Server and database are up } }
+  /public/plans: { get: { summary: Plans and prices } }
+  /public/shops: { get: { summary: "Find shops, optionally ?city=; owners can opt out" } }
+  /public/shops/{slug}: { get: { summary: "Shop page: open state, services, rates" } }
+  /public/shops/{slug}/sessions: { post: { summary: Start an upload session } }
+  /public/documents:
+    get: { summary: Files in this session, security: [{ upload: [] }] }
+    post: { summary: "Upload one file (raw body, x-file-name header)", security: [{ upload: [] }] }
+  /public/documents/{id}: { delete: { summary: Remove a file, security: [{ upload: [] }] } }
+  /public/documents/{id}/preview: { get: { summary: The PDF that will be printed, security: [{ upload: [] }] } }
+  /public/quote:
+    post:
+      summary: Server price for the chosen settings
+      security: [{ upload: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { items: { $ref: "#/components/schemas/Items" } } } } } }
+  /public/orders:
+    post:
+      summary: "Place the order. 409 price_changed if expectedTotalPaisa differs"
+      security: [{ upload: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                items: { $ref: "#/components/schemas/Items" }
+                payMethod: { enum: [cash, transfer, online] }
+                expectedTotalPaisa: { type: integer }
+  /public/order: { get: { summary: Track an order, security: [{ tracking: [] }] } }
+  /public/order/cancel: { post: { summary: Cancel an unpaid order, security: [{ tracking: [] }] } }
+  /public/order/problem: { post: { summary: "{message}; once per paid order, within 7 days. Moves no money", security: [{ tracking: [] }] } }
+  /public/order/transfer: { post: { summary: "Report a transfer {reference}; stays pending", security: [{ tracking: [] }] } }
+  /public/order/pay-online: { post: { summary: Start online payment (demo provider only, never in production), security: [{ tracking: [] }] } }
+  /webhooks/demo: { post: { summary: Demo provider callback, signed in x-signature; not available in production } }
+  /auth/signup: { post: { summary: Register a shop } }
+  /auth/login: { post: { summary: "{email, password, client?}" } }
+  /auth/logout: { post: { security: [{ session: [] }, { appToken: [] }] } }
+  /auth/me: { get: { security: [{ session: [] }, { appToken: [] }] } }
+  /shop/overview: { get: { summary: Today, kiosk checks, rates, invoices, security: [{ session: [] }, { appToken: [] }] } }
+  /shop/queue: { get: { summary: Orders and jobs (no file names), security: [{ session: [] }, { appToken: [] }] } }
+  /shop/notifications: { get: { summary: Unread notices, security: [{ session: [] }, { appToken: [] }] } }
+  /shop/devices: { get: { summary: Agents and printers, security: [{ session: [] }, { appToken: [] }] } }
+  /shop/staff:
+    get: { summary: Owner only, security: [{ session: [] }] }
+    post: { summary: "{name, email, password, role}", security: [{ session: [] }] }
+  /shop/staff/{id}/remove: { post: { security: [{ session: [] }] } }
+  /shop/orders/{id}/cash: { post: { summary: "Confirm cash {amountPaisa}; releases once", security: [{ session: [] }, { appToken: [] }] } }
+  /shop/orders/{id}/transfer: { post: { summary: "{approve}", security: [{ session: [] }, { appToken: [] }] } }
+  /shop/orders/{id}/refund: { post: { summary: "{reason}", security: [{ session: [] }] } }
+  /shop/orders/{id}/problem/close: { post: { summary: Close a reported problem without a refund, security: [{ session: [] }, { appToken: [] }] } }
+  /shop/refunds/{id}/complete: { post: { summary: "{reference}; cash and transfer only", security: [{ session: [] }] } }
+  /shop/jobs/{id}/resolve: { post: { summary: "{decision: printed|reprint|refund}", security: [{ session: [] }, { appToken: [] }] } }
+  /shop/rates: { post: { summary: Replace the rate card, security: [{ session: [] }] } }
+  /shop/branch: { post: { summary: Pause, cash, transfer details, hours, security: [{ session: [] }, { appToken: [] }] } }
+  /shop/pairing-code: { post: { summary: One-time code, 10 minutes, security: [{ session: [] }] } }
+  /shop/printers/{id}: { post: { summary: "{enabled?, test?}", security: [{ session: [] }] } }
+  /shop/agents/{id}/revoke: { post: { security: [{ session: [] }] } }
+  /admin/shops: { get: { security: [{ session: [] }] } }
+  /admin/health: { get: { security: [{ session: [] }] } }
+  /admin/audit: { get: { security: [{ session: [] }] } }
+  /admin/shops/{id}/decision: { post: { summary: "{decision: approved|rejected|suspended, note}", security: [{ session: [] }] } }
+  /admin/invoices/{id}/paid: { post: { summary: "{reference}; starts the subscription", security: [{ session: [] }] } }
+  /admin/plans/{id}: { post: { security: [{ session: [] }] } }
+  /agent/pair: { post: { summary: "{code, name} → device token" } }
+  /agent/heartbeat: { post: { summary: "{version, printers[]} about every 20 s", security: [{ agent: [] }] } }
+  /public/shops/{slug}/qr/{kind}: { get: { summary: "The shop's payment QR image; ?download=1 to save" } }
+  /customer/signup: { post: { summary: "{name, phone, password, inviteCode?} returns {token}" } }
+  /customer/login: { post: { summary: "{phone, password} returns {token}" } }
+  /customer/logout: { post: { summary: "Header x-customer-token" } }
+  /customer/me: { get: { summary: "User ID, balance, invite and follow rewards (x-customer-token)" } }
+  /customer/history: { get: { summary: Wallet entries and top-ups (x-customer-token) } }
+  /customer/topups: { post: { summary: "{method, amountPaisa, reference}; waits for approval (x-customer-token)" } }
+  /customer/follow/{page}: { post: { summary: Claim a follow reward once (x-customer-token) } }
+  /shop/printing: { post: { summary: "{bwPrinterId?, colourPrinterId?, autoPrint?}", security: [{ session: [] }, { appToken: [] }] } }
+  /shop/qr/{kind}: { post: { summary: "Raw PNG/JPG body; empty removes it. Owner only", security: [{ session: [] }] } }
+  /shop/orders/{id}/print: { post: { summary: Print a paid order held because auto-print is off, security: [{ session: [] }, { appToken: [] }] } }
+  /admin/wallet: { get: { security: [{ session: [] }] } }
+  /admin/wallet/settings: { post: { summary: Switch the wallet on, accounts, rewards, social pages, security: [{ session: [] }] } }
+  /admin/topups/{id}/decision: { post: { summary: "{approve}", security: [{ session: [] }] } }
+  /admin/settlements: { post: { summary: "{tenantId, amountPaisa, reference} paid to a shop", security: [{ session: [] }] } }
+  /admin/gateways: { get: { summary: Never returns secrets, security: [{ session: [] }] } }
+  /admin/gateways/{key}: { post: { summary: "{merchantId?, username?, password?, secretKey?, live?}", security: [{ session: [] }] } }
+  /agent/settings: { get: { security: [{ agent: [] }] }, post: { summary: "{bwPrinterId?, colourPrinterId?, autoPrint?}", security: [{ agent: [] }] } }
+  /agent/claim: { post: { summary: Claim the next job, or null, security: [{ agent: [] }] } }
+  /agent/rotate: { post: { summary: New device token, security: [{ agent: [] }] } }
+  /agent/jobs/{id}/document: { get: { summary: "The PDF, for the current attempt only (?attempt=)", security: [{ agent: [] }] } }
+  /agent/jobs/{id}/status: { post: { summary: "{attemptId, status: submitting|submitted|printing|completed|failed|uncertain, detail}", security: [{ agent: [] }] } }
