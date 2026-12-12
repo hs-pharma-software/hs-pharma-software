@@ -151,12 +151,15 @@ class ProductRow {
 }
 
 class Party {
-  Party({required this.id, required this.name, this.phone, this.detail});
-  factory Party.fromJson(Map<String, dynamic> j) => Party(id: '${j['id']}', name: '${j['name']}', phone: _str(j['phone']), detail: _str(j['detail']));
+  Party({required this.id, required this.name, this.phone, this.detail, this.extraDiscount = false});
+  factory Party.fromJson(Map<String, dynamic> j) => Party(id: '${j['id']}', name: '${j['name']}', phone: _str(j['phone']), detail: _str(j['detail']), extraDiscount: j['extraDiscount'] == true);
   final String id;
   final String name;
   final String? phone;
   final String? detail;
+
+  /// A customer the owner allowed an Extra Discount: the invoice shows Extra Disc % for them.
+  final bool extraDiscount;
 }
 
 /// A sale or purchase as the server works it out (preview) before saving.
@@ -174,6 +177,7 @@ class DocTotals {
               price: (x as Map)['price'] == null ? null : _num(x['price']),
               taxPct: x['taxPct'] == null ? null : _num(x['taxPct']),
               discountPct: x['discountPct'] == null ? null : _num(x['discountPct']),
+              extraPct: x['extraPct'] == null ? null : _num(x['extraPct']),
               batch: _str(x['batch']),
               avail: x['avail'] == null ? null : _num(x['avail']),
             ),
@@ -190,10 +194,11 @@ class DocTotals {
 }
 
 class LineInfo {
-  const LineInfo({this.price, this.taxPct, this.discountPct, this.batch, this.avail});
+  const LineInfo({this.price, this.taxPct, this.discountPct, this.extraPct, this.batch, this.avail});
   final double? price;
   final double? taxPct;
   final double? discountPct;
+  final double? extraPct;
   final String? batch;
   final double? avail;
 }

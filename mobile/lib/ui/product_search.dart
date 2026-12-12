@@ -7,6 +7,7 @@ import '../core/api.dart';
 import '../core/format.dart';
 import '../core/models.dart';
 import '../main.dart';
+import 'scanner_page.dart';
 import 'theme.dart';
 
 /// The search that adds products to an invoice or purchase, right on the
@@ -73,6 +74,26 @@ class ProductSearch extends ChangeNotifier {
 
   bool canAdd(ProductRow p) => !sale || p.qty > 0;
 
+  /// The product a scanned code belongs to: the one whose barcode is exactly this, else the only match.
+  /// A QR or Data Matrix on a pharma pack carries the 14-digit GTIN after "01"; that is tried too.
+  Future<ScanResult> lookup(String code, void Function(ProductRow) add) async {
+    final tries = scanCandidates(code);
+    try {
+      for (final c in tries) {
+        final page = ProductPage.fromJson(await api.get('/api/app/products/', {'q': c, if (!sale) 'for': 'purchase'}));
+        final exact = page.rows.where((p) => p.barcode != null && p.barcode!.toUpperCase() == c.toUpperCase()).toList();
+        final p = exact.isNotEmpty ? exact.first : (page.rows.length == 1 ? page.rows.first : null);
+        if (p == null) continue;
+        if (!canAdd(p)) return (message: '${p.name} is out of stock.', found: false);
+        add(p);
+        return (message: 'Added: ${p.name}', found: true);
+      }
+    } on ApiException catch (e) {
+      return (message: e.message, found: false);
+    }
+    return (message: 'No product has the barcode ${tries.first}.', found: false);
+  }
+
   /// After adding: empty again and ready for the next product.
   void clear() {
     text.clear();
@@ -88,12 +109,28 @@ class ProductSearch extends ChangeNotifier {
   }
 }
 
+/// The code as read, then (for a GS1 QR or Data Matrix) the GTIN inside it, with and without its leading zero.
+List<String> scanCandidates(String raw) {
+  final code = raw.trim();
+  final out = <String>[code];
+  final gs1 = RegExp(r'^\(?01\)?(\d{14})').firstMatch(code);
+  if (gs1 != null) {
+    final gtin = gs1.group(1)!;
+    out.add(gtin);
+    if (gtin.startsWith('0')) out.add(gtin.substring(1));
+  }
+  return out;
+}
+
 /// The website's "Barcode/Product Name" input (placeholder "Type to search...").
 /// Enter adds the barcode match or the only match; the keyboard stays up.
 class ProductSearchField extends StatelessWidget {
-  const ProductSearchField({super.key, required this.search, required this.onPick});
+  const ProductSearchField({super.key, required this.search, required this.onPick, this.camera});
   final ProductSearch search;
   final ValueChanged<ProductRow> onPick;
+
+  /// Replaces the camera in tests.
+  final Widget Function(void Function(String code) detected)? camera;
 
   @override
   Widget build(BuildContext context) {
@@ -114,7 +151,16 @@ class ProductSearchField extends StatelessWidget {
           prefixIcon: const Icon(Icons.search_rounded, size: 20),
           suffixIcon: search.open
               ? IconButton(tooltip: 'Clear', icon: const Icon(Icons.close_rounded, size: 19), onPressed: search.clear)
-              : const Icon(Icons.qr_code_scanner_rounded, size: 19),
+              : IconButton(
+                  tooltip: 'Scan barcode or QR',
+                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 22),
+                  onPressed: () async {
+                    FocusScope.of(context).unfocus();
+                    // The camera stays open: each code adds its product, so a whole basket can be scanned.
+                    await Navigator.push(context, MaterialPageRoute(builder: (_) => ScannerPage(camera: camera, onCode: (code) => search.lookup(code, onPick))));
+                    search.focus.unfocus();
+                  },
+                ),
         ),
       ),
     );

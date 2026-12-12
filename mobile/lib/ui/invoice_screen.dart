@@ -25,6 +25,9 @@ class _SaleLine {
   final bonus = TextEditingController();
   final disc = TextEditingController();
 
+  /// The customer's Extra Disc %, after Disc % (only for a customer allowed it).
+  final extra = TextEditingController();
+
   /// The cashier's Sale Price in the line's unit; empty = the price list's.
   final price = TextEditingController();
   final key = UniqueKey();
@@ -39,6 +42,7 @@ class _SaleLine {
     qty.dispose();
     bonus.dispose();
     disc.dispose();
+    extra.dispose();
     price.dispose();
   }
 }
@@ -89,6 +93,19 @@ class InvoiceScreenState extends State<InvoiceScreen> with BackGuard {
 
   bool get _dirty => _lines.isNotEmpty;
 
+  /// As the website: Extra Disc % shows only for a chosen customer who has Extra Discount on.
+  bool get _extraOn => _customer?.extraDiscount == true;
+
+  /// A new customer (or none): extra discounts typed for the last one are dropped, as the server would refuse them.
+  void _setCustomer(Party? c) {
+    _customer = c;
+    if (!_extraOn) {
+      for (final l in _lines) {
+        l.extra.clear();
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -133,6 +150,7 @@ class InvoiceScreenState extends State<InvoiceScreen> with BackGuard {
               'qty': l.q,
               'bonus': numOf(l.bonus),
               if (l.disc.text.trim().isNotEmpty) 'discountPct': numOf(l.disc).clamp(0, 100),
+              if (_extraOn && l.extra.text.trim().isNotEmpty) 'extraPct': numOf(l.extra).clamp(0, 100),
               if (l.price.text.trim().isNotEmpty) 'salePrice': numOf(l.price),
             },
         ],
@@ -224,7 +242,7 @@ class InvoiceScreenState extends State<InvoiceScreen> with BackGuard {
   Future<void> _pickCustomer() async {
     final c = await Navigator.push<Party>(context, MaterialPageRoute(builder: (_) => const PartyPicker(kind: 'customer')));
     if (c == null) return;
-    _customer = c;
+    _setCustomer(c);
     _name.text = c.name;
     if (c.phone != null) _phone.text = c.phone!;
     _changed();
@@ -235,7 +253,7 @@ class InvoiceScreenState extends State<InvoiceScreen> with BackGuard {
     final created = await showModalBottomSheet<Party>(context: context, isScrollControlled: true, builder: (_) => _QuickAddSheet(kind: kind));
     if (created == null || !mounted) return;
     if (kind == 'customer') {
-      _customer = created;
+      _setCustomer(created);
       _name.text = created.name;
       if (created.phone != null) _phone.text = created.phone!;
     } else {
@@ -531,7 +549,7 @@ class InvoiceScreenState extends State<InvoiceScreen> with BackGuard {
                         onClear: _customer == null
                             ? null
                             : () {
-                                _customer = null;
+                                _setCustomer(null);
                                 _name.clear();
                                 _phone.clear();
                                 _changed();
@@ -660,6 +678,7 @@ class InvoiceScreenState extends State<InvoiceScreen> with BackGuard {
                 info: match && i < t.details.length ? t.details[i] : null,
                 total: match ? t.lines[i] : null,
                 onChanged: _changed,
+                extraOn: _extraOn,
                 onUnit: (loose) => _setUnit(_lines[i], loose),
                 onRemove: () {
                   _lines.removeAt(i).dispose();
@@ -730,13 +749,16 @@ String money2(double v) => v.toStringAsFixed(2).replaceAllMapped(RegExp(r'\B(?=(
 /// A line as the website's phone card: the product with Remove, the
 /// Pack | Tab toggle, then LABEL: value cells.
 class _LineCard extends StatelessWidget {
-  const _LineCard({super.key, required this.line, required this.info, required this.total, required this.onChanged, required this.onUnit, required this.onRemove});
+  const _LineCard({super.key, required this.line, required this.info, required this.total, required this.onChanged, required this.onUnit, required this.onRemove, this.extraOn = false});
   final _SaleLine line;
   final LineInfo? info;
   final double? total;
   final VoidCallback onChanged;
   final ValueChanged<bool> onUnit;
   final VoidCallback onRemove;
+
+  /// The customer has Extra Discount on: the line shows Extra Disc %.
+  final bool extraOn;
 
   @override
   Widget build(BuildContext context) {
@@ -779,6 +801,10 @@ class _LineCard extends StatelessWidget {
             const SizedBox(height: 8),
             Row(children: [
               Expanded(child: _Cell('Tax %', Text(i?.taxPct == null ? '—' : qty(i!.taxPct!), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)))),
+              if (extraOn) ...[
+                const SizedBox(width: 8),
+                Expanded(flex: 2, child: _Cell('Extra Disc %', _MiniNum(controller: l.extra, onChanged: onChanged, hint: i?.extraPct == null ? '' : qty(i!.extraPct!)))),
+              ],
               const Spacer(),
               const SmallCaps('Total', color: muted),
               const SizedBox(width: 8),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
@@ -7,6 +8,7 @@ import '../core/doc_id.dart';
 import '../core/format.dart';
 import '../core/models.dart';
 import '../main.dart';
+import 'bill_photo.dart';
 import 'catalog_prices.dart';
 import 'form_bits.dart';
 import 'invoice_screen.dart' show WebActionBar, money2;
@@ -182,6 +184,65 @@ class PurchaseScreenState extends State<PurchaseScreen> with BackGuard {
       _open = _lines.length - 1;
     });
     _changed();
+  }
+
+  /// A photo of the supplier's bill: its products are read and matched, the user checks them, and they join the lines.
+  Future<void> _photo() async {
+    final src = await showModalBottomSheet<ImageSource>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Take a photo of the bill'), onTap: () => Navigator.pop(c, ImageSource.camera)),
+          ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose a picture'), onTap: () => Navigator.pop(c, ImageSource.gallery)),
+        ]),
+      ),
+    );
+    if (src == null || !mounted) return;
+    final api = AppScope.read(context).api;
+    final XFile? f;
+    try {
+      f = await ImagePicker().pickImage(source: src, maxWidth: 2600, imageQuality: 90);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('The camera could not be opened.'), behavior: SnackBarBehavior.floating));
+      return;
+    }
+    if (f == null || !mounted) return;
+    final got = await Navigator.push<List<BillLineResult>>(context, MaterialPageRoute(builder: (_) => BillReviewScreen(api: api, path: f!.path)));
+    if (got == null || got.isEmpty || !mounted) return;
+    addFromBill(got);
+  }
+
+  /// Rows from the checked bill; a cost rate missing on the bill starts from the product's latest purchase price.
+  void addFromBill(List<BillLineResult> got) {
+    setState(() {
+      for (final g in got) {
+        final l = _PurLine(g.product, rate: g.rate, sale: g.product.salePrice);
+        if (g.qty != null) l.qtyC.text = qty(g.qty!);
+        if (g.bonus != null) l.bonus.text = qty(g.bonus!);
+        l.batch.text = g.batch;
+        l.expiry.text = g.expiry;
+        _lines.add(l);
+      }
+      _open = -1;
+    });
+    _changed();
+    for (final l in _lines.where((l) => l.rate.text.isEmpty).toList()) {
+      _fillRate(l);
+    }
+  }
+
+  Future<void> _fillRate(_PurLine l) async {
+    try {
+      final d = ProductDetail.fromJson(await AppScope.read(context).api.get('/api/app/products/', {'id': l.p.id}));
+      final withPrice = d.batches.where((b) => b.purchasePrice != null).toList();
+      if (withPrice.isNotEmpty && mounted && l.rate.text.isEmpty) {
+        l.rate.text = qty(withPrice.last.purchasePrice!);
+        _changed();
+      }
+    } on ApiException {
+      // Typed by hand.
+    }
   }
 
   Future<void> _pickExpiry(_PurLine l) async {
@@ -444,6 +505,8 @@ class PurchaseScreenState extends State<PurchaseScreen> with BackGuard {
           WebCard(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               LabeledField(label: 'Barcode/Product Name', child: ProductSearchField(search: _search, onPick: _addProduct)),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(onPressed: _photo, icon: const Icon(Icons.document_scanner_outlined, size: 20), label: const Text("Add from a photo of the supplier's bill")),
               if (_search.open) ...[
                 const SizedBox(height: 6),
                 ProductSearchDropdown(search: _search, onPick: _addProduct),
