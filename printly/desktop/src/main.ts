@@ -19,6 +19,10 @@ import { openTools, registerToolsScheme, setupTools } from "./tools.ts";
 // The PDF printer that comes inside the installer, used before any copy already on the computer.
 process.env.PRINTLY_SUMATRA ||= join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "vendor"), "SumatraPDF", "SumatraPDF.exe");
 
+// On some internet connections the app's browser has every HTTP/2 page reset
+// (ERR_CONNECTION_RESET) while HTTP/1.1 goes through, so HTTP/1.1 is used.
+app.commandLine.appendSwitch("disable-http2");
+
 const root = join(import.meta.dirname, "..");
 const dir = process.env.PRINTLY_AGENT_DIR || join(process.env.LOCALAPPDATA || app.getPath("userData"), "PrintLeyAgent");
 const configFile = join(dir, "config.json");
@@ -61,21 +65,25 @@ async function knownPrinter(name: unknown) {
   return found.systemName;
 }
 
-/** A shop's internet drops now and then, so one failed try isn't the answer. A
- * window that never loaded is closed, so the next click starts afresh. */
+/** A shop's internet drops now and then, so one failed try isn't the answer. If
+ * it still won't load, the window stays and says why, with a way to try again. */
 async function loadPortal(target: BrowserWindow, url: string) {
-  for (let attempt = 1; ; attempt++) {
+  let code = "no connection";
+  for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       return await target.loadURL(url);
     } catch (e) {
       if (target.isDestroyed()) return;
-      note(`Orders page didn't load: ${(e as { code?: string }).code ?? "no connection"}`);
-      if (attempt === 3) break;
-      await new Promise((r) => setTimeout(r, attempt * 2000));
+      code = (e as { code?: string }).code ?? code;
+      // The page moved itself on (to sign in, say) before it finished; that is not a failure.
+      if (code === "ERR_ABORTED") return;
+      note(`Orders page didn't load: ${code}`);
+      if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 2000));
     }
   }
-  target.destroy();
-  throw new Error("Couldn't reach PrintLey. Check the internet connection, then open the orders again.");
+  if (target.isDestroyed()) return;
+  const page = `<!doctype html><meta charset="utf-8"><title>PrintLey orders</title><body style="font:16px system-ui;text-align:center;padding:60px"><h2>Couldn't reach PrintLey</h2><p>Check the internet connection, then try again.</p><p><a href="${url}">Try again</a></p><p style="color:#777;font-size:13px">${code.replace(/[^A-Z_0-9 a-z]/g, "")}</p>`;
+  await target.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`).catch(() => {});
 }
 
 const handlers: Record<string, (value: any) => Promise<unknown>> = {
