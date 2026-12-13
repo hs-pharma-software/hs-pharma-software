@@ -204,9 +204,13 @@ const within = (max: number, count: number) => max < 0 || count < max;
 export async function createPairingCode(db: Db, s: Session, branchId?: string) {
   requireShop(s, "manage");
   const branch = await ownBranch(db, s, branchId);
+  return newPairingCode(db, s.tenantId!, branch.id, s.userId);
+}
+
+export async function newPairingCode(db: Db, tenantId: string, branchId: string, userId: string) {
   const code = `${shortCode(4)}-${shortCode(4)}`;
-  await db.query("INSERT INTO pairing_codes (code_hash, branch_id, created_by, expires_at) VALUES ($1,$2,$3, now() + interval '10 minutes')", [sha256(code), branch.id, s.userId]);
-  await audit(db, s.tenantId, s.userId, "agent.pairing_code", branch.id);
+  await db.query("INSERT INTO pairing_codes (code_hash, branch_id, created_by, expires_at) VALUES ($1,$2,$3, now() + interval '10 minutes')", [sha256(code), branchId, userId]);
+  await audit(db, tenantId, userId, "agent.pairing_code", branchId);
   return { code, expiresMinutes: 10 };
 }
 

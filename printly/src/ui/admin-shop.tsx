@@ -13,6 +13,7 @@ export function AdminShop({ id, role, onBack }: { id: string; role: string; onBa
   const shop = useLoad<any>(`/admin/shops/${id}`);
   const action = useAction();
   const [editing, setEditing] = useState(false);
+  const [code, setCode] = useState("");
   const [given, setGiven] = useState<{ name: string; login: string; password: string } | null>(null);
   const canEdit = role === "admin" || role === "operations";
   const canBill = role === "admin" || role === "finance";
@@ -92,6 +93,11 @@ export function AdminShop({ id, role, onBack }: { id: string; role: string; onBa
           ))}
           {s.printers.map((p: any) => (
             <div className="row between muted" key={p.id}><span>{p.system_name}</span><span>{p.enabled ? p.health.replace("_", " ") : "switched off"}</span></div>
+          ))}
+          {canEdit && (code ? (
+            <div className="note">Connection code. Type it in PrintLey Shop on the shop computer within 10 minutes: <div className="code">{code}</div></div>
+          ) : (
+            <button className="ghost" disabled={action.busy} onClick={() => action.run(async () => setCode((await api(`/admin/shops/${id}/pairing-code`, { body: {} })).code))}>Get a connection code</button>
           ))}
         </div>
       </div>

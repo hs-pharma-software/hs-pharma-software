@@ -101,3 +101,13 @@ test("Super Admin switches a shop's scan and PDF tools off and on", async () => 
   assert.equal((await set([])).status, 200);
   assert.deepEqual(await seen(), []);
 });
+
+test("staff can make a connection code that connects a computer to that shop only", async () => {
+  const made = await w.ok("POST", `/admin/shops/${shop.tenantId}/pairing-code`, { token: w.admin, body: {} });
+  const paired = await w.ok("POST", "/agent/pair", { body: { code: made.code, name: "COUNTER-PC" } });
+  assert.ok(paired.token);
+  assert.ok((await details()).computers.some((c: any) => c.name === "COUNTER-PC"));
+  const theirs = await w.ok("GET", `/admin/shops/${other.tenantId}`, { token: w.admin });
+  assert.ok(!theirs.computers.some((c: any) => c.name === "COUNTER-PC"));
+  assert.equal((await w.call("POST", `/admin/shops/${shop.tenantId}/pairing-code`, { body: {} })).status, 401);
+});

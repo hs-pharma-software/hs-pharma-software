@@ -5,7 +5,7 @@ import { checkLogin, requirePlatform } from "./auth.ts";
 import type { Session } from "./auth.ts";
 import { limits } from "./config.ts";
 import type { Db } from "./db.ts";
-import { kioskState } from "./shop.ts";
+import { kioskState, newPairingCode } from "./shop.ts";
 import { audit, bad, conflict, missing, text, uuid, whole } from "./util.ts";
 
 export async function listShops(db: Db, s: Session) {
@@ -57,6 +57,15 @@ export async function getShop(db: Db, s: Session, tenantId: string) {
   );
   const checks = branches.length ? (await kioskState(db, branches[0].id)).checks : [];
   return { ...shop, branches, people, subscription: subscription ?? null, invoices, computers, printers, orders, checks };
+}
+
+/** A connection code for the shop's computer, made by staff helping the shop set it up. */
+export async function createShopPairingCode(db: Db, s: Session, tenantId: string) {
+  requirePlatform(s, "operations");
+  const id = uuid(tenantId, "Shop");
+  const [branch] = await db.query<{ id: string }>("SELECT id FROM branches WHERE tenant_id=$1 ORDER BY created_at LIMIT 1", [id]);
+  if (!branch) throw missing("That shop");
+  return newPairingCode(db, id, branch.id, s.userId);
 }
 
 /** Corrects a shop's details. The QR address stays the same, so printed posters keep working. */
