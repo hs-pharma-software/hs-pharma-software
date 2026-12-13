@@ -6,6 +6,7 @@ import { createWorker } from "tesseract.js";
 import * as pdf from "./pdf.ts";
 import type { Box, Field, Word } from "./pdf.ts";
 import { draw, encode, FILTERS, untouched } from "./picture.ts";
+import { fitPicture, PDF_STEPS } from "./target.ts";
 import type { Edit, Filter, ImageType } from "./picture.ts";
 
 declare global {
@@ -434,40 +435,83 @@ function manyFiles(accept: string, root: HTMLElement, controls: HTMLElement[], g
 }
 
 const compressPdf = onePdf(({ name, bytes, doc }, body) => {
-  const level = select([["tidy", "Light: text stays exactly as it is"], ["150", "Medium: pages become pictures (150 dpi)"], ["100", "Smallest: pages become pictures (100 dpi)"]], "150");
+  const level = select(
+    [["kb200", "At most 200 KB"], ["kb500", "At most 500 KB"], ["tidy", "Low: text stays exactly as it is"], ["150", "Medium: pages become pictures"], ["100", "High: smallest file, pages become pictures"]],
+    "150",
+  );
+  const tidy = () => qpdf(bytes, ["--object-streams=generate", "--compress-streams=y", "--recompress-flate", "--compression-level=9"]);
+  /** Every page as a picture; null as soon as the pictures alone pass the limit. */
+  const asPictures = async (dpi: number, quality: number, limit = Infinity) => {
+    const pictures = [];
+    let total = 0;
+    for (let i = 0; i < doc.numPages; i++) {
+      say(`Page ${i + 1} of ${doc.numPages}…`);
+      const { canvas, points } = await pageCanvas(doc, i, { dpi });
+      const picture = await encode(canvas, "jpg", quality);
+      if ((total += picture.length) > limit) return null;
+      pictures.push({ bytes: picture, size: points });
+    }
+    return pdf.fromPictures(pictures);
+  };
+  const finish = async (out: Uint8Array, note = "") => {
+    await save(`${base(name)} compressed.pdf`, out);
+    say(`${size(bytes.length)} → ${size(out.length)}. Saved.${note}`, note ? "bad" : "good");
+  };
   body.append(field("How much", level), button("Compress", () =>
     void run(async () => {
-      let out: Uint8Array;
-      if (level.value === "tidy") out = await qpdf(bytes, ["--object-streams=generate", "--compress-streams=y", "--recompress-flate", "--compression-level=9"]);
-      else {
-        const pictures = [];
-        for (let i = 0; i < doc.numPages; i++) {
-          say(`Page ${i + 1} of ${doc.numPages}…`);
-          const { canvas, points } = await pageCanvas(doc, i, { dpi: Number(level.value) });
-          pictures.push({ bytes: await encode(canvas, "jpg", level.value === "150" ? 0.7 : 0.55), size: points });
+      if (level.value.startsWith("kb")) {
+        const kb = Number(level.value.slice(2));
+        const limit = kb * 1024;
+        if (bytes.length <= limit) return say(`This file is already under ${kb} KB (it is ${size(bytes.length)}).`, "good");
+        // Text stays as text when that is enough.
+        const light = await tidy();
+        if (light.length <= limit) return finish(light);
+        for (const [dpi, quality] of PDF_STEPS) {
+          const out = await asPictures(dpi, quality, limit);
+          if (out && out.length <= limit) return finish(out);
         }
-        out = await pdf.fromPictures(pictures);
+        const [dpi, quality] = PDF_STEPS[PDF_STEPS.length - 1];
+        const out = (await asPictures(dpi, quality))!;
+        const note = ` It couldn't be brought under ${kb} KB; try splitting it into fewer pages.`;
+        if (out.length >= bytes.length) return say(`This file couldn't be brought under ${kb} KB. Try splitting it into fewer pages.`, "bad");
+        return finish(out, note);
       }
+      const out = level.value === "tidy" ? await tidy() : (await asPictures(Number(level.value), level.value === "150" ? 0.7 : 0.55))!;
       if (out.length >= bytes.length) return say(`This file can't be made smaller this way (it is ${size(bytes.length)}). Try another level.`, "bad");
-      await save(`${base(name)} compressed.pdf`, out);
-      say(`${size(bytes.length)} → ${size(out.length)}. Saved.`, "good");
+      await finish(out);
     }), "main"));
 });
 
 function compressPictures(root: HTMLElement) {
+  const target = select([["20", "At most 20 KB"], ["50", "At most 50 KB"], ["500", "At most 500 KB"], ["800", "At most 800 KB"], ["0", "Choose the quality myself"]], "500");
   const quality = range(20, 95, 65, 5);
+  const byQuality = field("Quality", quality);
+  byQuality.hidden = true;
+  target.onchange = () => (byQuality.hidden = target.value !== "0");
   const longest = select([["0", "Keep the same size"], ["2000", "At most 2000 dots wide or tall"], ["1200", "At most 1200 dots"], ["800", "At most 800 dots"]]);
-  manyFiles("image/*", root, [field("Quality", quality), field("Dimensions", longest)], async (files) => {
+  manyFiles("image/*", root, [field("File size", target), byQuality, field("Dimensions", longest)], async (files) => {
+    const limit = Number(target.value) * 1024;
     let before = 0;
     let after = 0;
-    for (const file of files) {
+    let over = 0;
+    for (const [i, file] of files.entries()) {
+      say(`Picture ${i + 1} of ${files.length}…`);
       const image = await createImageBitmap(file, { imageOrientation: "from-image" });
-      const out = await encode(draw(image, untouched(), Number(longest.value) || Math.max(image.width, image.height)), "jpg", Number(quality.value) / 100);
+      const side = Math.min(Number(longest.value) || Infinity, Math.max(image.width, image.height));
+      const at = (scale: number, q: number) => encode(draw(image, untouched(), Math.max(1, Math.round(side * scale))), "jpg", q);
+      let out: Uint8Array;
+      // A JPG that is already small enough, at the size asked for, is left as it is.
+      if (limit && file.type === "image/jpeg" && file.size <= limit && side >= Math.max(image.width, image.height)) out = await bytesOf(file);
+      else if (limit) {
+        const made = await fitPicture(at, limit);
+        out = made.bytes;
+        if (!made.fits) over++;
+      } else out = await at(1, Number(quality.value) / 100);
       before += file.size;
       after += out.length;
       await save(`${base(file.name)} small.jpg`, out);
     }
-    say(`${size(before)} → ${size(after)}. Saved ${files.length} picture${files.length === 1 ? "" : "s"}.`, "good");
+    say(`${size(before)} → ${size(after)}. Saved ${files.length} picture${files.length === 1 ? "" : "s"}.${over ? ` ${over} couldn't be brought under ${target.value} KB.` : ""}`, over ? "bad" : "good");
   }, "Compress");
 }
 
