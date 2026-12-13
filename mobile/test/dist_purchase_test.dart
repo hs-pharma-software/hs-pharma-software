@@ -159,4 +159,27 @@ void main() {
     expect(server.posted.length, 1);
     expect(find.text('Purchase #1 saved'), findsOneWidget);
   });
+
+  testWidgets('a photo of the company bill: matched from the list on the phone, works without internet, then in the draft', (t) async {
+    t.view.physicalSize = const Size(1080, 2600);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final server = Fake();
+    final stores = <String, MemoryStore>{};
+    final state = AppState(api: Api(client: server.client)..token = 'tok', stores: (s) => stores.putIfAbsent(s, MemoryStore.new))
+      ..boot = Bootstrap.fromJson({'user': {'id': 'u1', 'role': 'owner'}, 'business': {'id': 't1', 'type': 'distributor'}, 'sections': []});
+    await t.pumpWidget(AppScope(
+      state: state,
+      child: MaterialApp(theme: mavinTheme(), home: const DistPurchaseScreen(billRows: ['Risek 20 12 430 5160 RK77 06/2028'])),
+    ));
+    await t.pumpAndSettle();
+    server.down = true;
+    await t.tap(find.text("Add from a photo of the supplier's bill"));
+    await t.pumpAndSettle();
+    expect(find.text('Matched'), findsOneWidget);
+    await t.tap(find.text('Add 1 product to purchase'));
+    await t.pumpAndSettle();
+    final line = (await state.localStore.read('purchase_draft'))!['lines'][0] as Map;
+    expect([line['productId'], line['qty'], line['cost'], line['batch'], line['expiry']], ['p1', '12', '430', 'RK77', '2028-06-30']);
+  });
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
@@ -21,6 +22,27 @@ class BillLineResult {
   final double? rate;
   final String batch;
   final String expiry;
+}
+
+/// Asks for a photo of the bill, taken now or chosen from the phone. Null when the user gives up.
+Future<String?> pickBillPhoto(BuildContext context) async {
+  final src = await showModalBottomSheet<ImageSource>(
+    context: context,
+    showDragHandle: true,
+    builder: (c) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Take a photo of the bill'), onTap: () => Navigator.pop(c, ImageSource.camera)),
+        ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose a picture'), onTap: () => Navigator.pop(c, ImageSource.gallery)),
+      ]),
+    ),
+  );
+  if (src == null || !context.mounted) return null;
+  try {
+    return (await ImagePicker().pickImage(source: src, maxWidth: 2600, imageQuality: 90))?.path;
+  } catch (_) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('The camera could not be opened.'), behavior: SnackBarBehavior.floating));
+    return null;
+  }
 }
 
 /// The text of a photo as rows: lines whose heights overlap are one row, read left to right.
@@ -65,9 +87,13 @@ Future<List<String>> readPhotoRows(String path) async {
 /// A photographed supplier bill: its products are read and looked up on their own,
 /// then shown for the user to check. Change what is wrong; "Add to purchase" hands the rest back.
 class BillReviewScreen extends StatefulWidget {
-  const BillReviewScreen({super.key, required this.api, required this.path, this.rows});
+  const BillReviewScreen({super.key, required this.api, required this.path, this.rows, this.local});
   final Api api;
   final String path;
+
+  /// The products kept on the phone (a distributor's list): matched there, so it
+  /// works without internet. Otherwise MAVIN.pk is searched.
+  final List<ProductRow>? local;
 
   /// Rows already read (tests); otherwise the picture is read here.
   final List<String>? rows;
@@ -128,6 +154,12 @@ class _BillReviewState extends State<BillReviewScreen> {
       for (final row in parsed) {
         final found = <String, ProductRow>{};
         for (final t in searchTerms(row.name)) {
+          if (widget.local != null) {
+            for (final p in widget.local!.where((p) => p.name.toLowerCase().contains(t))) {
+              found[p.id] = p;
+            }
+            continue;
+          }
           try {
             final page = ProductPage.fromJson(await widget.api.get('/api/app/products/', {'q': t, 'for': 'purchase'}));
             for (final p in page.rows) {
@@ -158,7 +190,7 @@ class _BillReviewState extends State<BillReviewScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _ChangeProduct(api: widget.api, start: x.item.row.name, options: x.item.options),
+      builder: (_) => _ChangeProduct(api: widget.api, local: widget.local, options: x.item.options),
     );
     if (p == null) return;
     setState(() {
@@ -286,9 +318,9 @@ class _BillReviewState extends State<BillReviewScreen> {
 
 /// Pick another product for a bill row: the likely ones first, then a search.
 class _ChangeProduct extends StatefulWidget {
-  const _ChangeProduct({required this.api, required this.start, required this.options});
+  const _ChangeProduct({required this.api, required this.options, this.local});
   final Api api;
-  final String start;
+  final List<ProductRow>? local;
   final List<ProductRow> options;
 
   @override
@@ -297,6 +329,13 @@ class _ChangeProduct extends StatefulWidget {
 
 class _ChangeProductState extends State<_ChangeProduct> {
   late final ProductSearch _s = ProductSearch(api: widget.api, sale: false);
+
+  /// What the search shows: from the phone's list, or what MAVIN.pk answered.
+  List<ProductRow> get _found {
+    if (widget.local == null) return _s.results;
+    final q = _s.query.toLowerCase();
+    return widget.local!.where((p) => p.name.toLowerCase().contains(q) || (p.barcode ?? '').toLowerCase() == q).take(40).toList();
+  }
 
   @override
   void dispose() {
@@ -318,13 +357,13 @@ class _ChangeProductState extends State<_ChangeProduct> {
               child: TextField(
                 controller: _s.text,
                 autofocus: false,
-                onChanged: (_) => _s.changed(),
+                onChanged: (_) => widget.local == null ? _s.changed() : setState(() {}),
                 decoration: const InputDecoration(hintText: 'Search product name', prefixIcon: Icon(Icons.search_rounded)),
               ),
             ),
             Expanded(
               child: ListView(children: [
-                for (final p in _s.open ? _s.results : widget.options)
+                for (final p in _s.open ? _found : widget.options)
                   ListTile(title: Text(p.name), subtitle: Text('In stock ${qty(p.qty)}'), onTap: () => Navigator.pop(context, p)),
                 if (!_s.open && widget.options.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('No likely product. Type a name to search.', style: TextStyle(color: muted))),
               ]),

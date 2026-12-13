@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
@@ -188,27 +187,10 @@ class PurchaseScreenState extends State<PurchaseScreen> with BackGuard {
 
   /// A photo of the supplier's bill: its products are read and matched, the user checks them, and they join the lines.
   Future<void> _photo() async {
-    final src = await showModalBottomSheet<ImageSource>(
-      context: context,
-      showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Take a photo of the bill'), onTap: () => Navigator.pop(c, ImageSource.camera)),
-          ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose a picture'), onTap: () => Navigator.pop(c, ImageSource.gallery)),
-        ]),
-      ),
-    );
-    if (src == null || !mounted) return;
     final api = AppScope.read(context).api;
-    final XFile? f;
-    try {
-      f = await ImagePicker().pickImage(source: src, maxWidth: 2600, imageQuality: 90);
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('The camera could not be opened.'), behavior: SnackBarBehavior.floating));
-      return;
-    }
-    if (f == null || !mounted) return;
-    final got = await Navigator.push<List<BillLineResult>>(context, MaterialPageRoute(builder: (_) => BillReviewScreen(api: api, path: f!.path)));
+    final path = await pickBillPhoto(context);
+    if (path == null || !mounted) return;
+    final got = await Navigator.push<List<BillLineResult>>(context, MaterialPageRoute(builder: (_) => BillReviewScreen(api: api, path: path)));
     if (got == null || got.isEmpty || !mounted) return;
     addFromBill(got);
   }

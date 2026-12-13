@@ -52,4 +52,16 @@ void main() {
   test('search terms', () {
     expect(searchTerms('Panadol 500mg Tab'), ['panadol']);
   });
+
+  test('a strength written without a unit tells products apart and is not taken as the quantity', () {
+    final list = [p('1', 'Risek 20'), p('2', 'Risek 40')];
+    final a = rankMatches(parseBillRow('Risek 40 12 700')!, [...list]);
+    final b = rankMatches(parseBillRow('Risek 20 12 430 5160')!, list);
+    expect([b.product!.id, b.match, b.row.qty, b.row.rate], ['1', BillMatch.matched, 12, 430]);
+    expect([a.product!.id, a.row.qty, a.row.rate], ['2', 12, 700]);
+    final c = rankMatches(parseBillRow('Risek 40 Cap 12 700')!, list);
+    expect([c.product!.id, c.match, c.row.qty], ['2', BillMatch.matched, 12]);
+    // No strength on the bill: the user is asked to check.
+    expect(rankMatches(parseBillRow('Risek 12 430')!, list).match, BillMatch.check);
+  });
 }

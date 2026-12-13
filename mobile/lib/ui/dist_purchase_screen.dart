@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../core/api.dart';
 import '../core/dist.dart';
 import '../core/format.dart';
+import '../core/models.dart';
 import '../main.dart';
+import 'bill_photo.dart';
 import 'dist_common.dart';
 import 'form_bits.dart';
 import 'scanner_page.dart';
@@ -18,10 +20,13 @@ import 'web_section.dart';
 /// as it is typed; Save puts the purchase in the phone's queue and sends it, so
 /// without internet it waits there and is sent once later.
 class DistPurchaseScreen extends StatefulWidget {
-  const DistPurchaseScreen({super.key, this.camera});
+  const DistPurchaseScreen({super.key, this.camera, this.billRows});
 
   /// Replaces the camera in tests.
   final Widget Function(void Function(String code) detected)? camera;
+
+  /// Replaces the photo and its reading in tests.
+  final List<String>? billRows;
 
   @override
   State<DistPurchaseScreen> createState() => _DistPurchaseScreenState();
@@ -141,6 +146,50 @@ class _DistPurchaseScreenState extends State<DistPurchaseScreen> {
     _open = line;
     _rev++;
     _changed();
+  }
+
+  /// A photo of the company's bill: its products are matched against the list on
+  /// the phone, the user checks them, and they join the lines.
+  Future<void> _photo() async {
+    FocusScope.of(context).unfocus();
+    final catalog = _catalog!;
+    final path = widget.billRows != null ? '' : await pickBillPhoto(context);
+    if (path == null || !mounted) return;
+    final got = await Navigator.push<List<BillLineResult>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BillReviewScreen(
+          api: _state.api,
+          path: path,
+          rows: widget.billRows,
+          local: [for (final p in catalog.products) ProductRow(id: p.id, name: p.name, qty: p.stock, salePrice: 0, unit: p.unit, barcode: p.barcode)],
+        ),
+      ),
+    );
+    if (got == null || got.isEmpty || !mounted) return;
+    var kept = 0;
+    String text(double? v) => v == null ? '' : plain(v);
+    for (final g in got) {
+      final p = catalog.products.firstWhere((p) => p.id == g.product.id);
+      final line = DraftLine.of(p)
+        ..qty = text(g.qty)
+        ..bonus = text(g.bonus)
+        ..batch = g.batch
+        ..expiry = g.expiry;
+      if (g.rate != null) {
+        // The bill's rate is used only by someone who may change purchase prices.
+        if (p.cost <= 0 || catalog.allows('purchases.edit_price')) {
+          line.cost = plain(g.rate!);
+        } else if (g.rate != p.cost) {
+          kept++;
+        }
+      }
+      _draft.lines.add(line);
+    }
+    _open = null;
+    _rev++;
+    _changed();
+    if (kept > 0) _say('The catalog purchase rate was kept for $kept product${kept == 1 ? '' : 's'}: you cannot change purchase prices.');
   }
 
   Future<ScanResult> _scanned(String code) async {
@@ -312,6 +361,8 @@ class _DistPurchaseScreenState extends State<DistPurchaseScreen> {
         const SizedBox(width: 8),
         FilledButton.icon(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner_rounded), label: const Text('Scan')),
       ]),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(onPressed: _photo, icon: const Icon(Icons.document_scanner_outlined, size: 20), label: const Text("Add from a photo of the supplier's bill")),
       for (final p in matches)
         Material(
           color: Colors.white,

@@ -2,7 +2,7 @@ import 'models.dart';
 
 /// One product row read off a photographed supplier bill, before it is matched.
 class BillRow {
-  BillRow({required this.text, required this.name, this.qty, this.rate, this.batch = '', this.expiry = ''});
+  BillRow({required this.text, required this.name, this.qty, this.rate, this.batch = '', this.expiry = '', this.figures = const []});
   final String text;
 
   /// The product words, strength included ("Panadol 500mg Tab").
@@ -13,6 +13,9 @@ class BillRow {
 
   /// YYYY-MM-DD, or empty.
   final String expiry;
+
+  /// The bare numbers after the name, in the order they are on the bill.
+  final List<double> figures;
 }
 
 final _strengthRe = RegExp(r'(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|ug|gm|g|ml|iu|%|kg|l)\b', caseSensitive: false);
@@ -48,6 +51,31 @@ String _ymd(int y, int m, [int? d]) {
 
 double? _n(String s) => double.tryParse(s.replaceAll(',', '.').replaceAll(RegExp(r'[^0-9.]'), ''));
 
+/// Which figures are the quantity and the rate: quantity x rate = amount settles it.
+({double? qty, double? rate}) _qtyRate(List<double> nums) {
+  bool close(double a, double b) => (a - b).abs() <= 0.02 * (b.abs() + 1);
+  for (var i = 0; i < nums.length; i++) {
+    for (var j = i + 1; j < nums.length; j++) {
+      if (nums[i] <= 0 || nums[j] <= 0 || nums[i] != nums[i].roundToDouble()) continue;
+      for (var k = 0; k < nums.length; k++) {
+        if (k != i && k != j && close(nums[i] * nums[j], nums[k])) return (qty: nums[i], rate: nums[j]);
+      }
+    }
+  }
+  return (qty: nums.isEmpty ? null : nums[0], rate: nums.length > 1 ? nums[1] : null);
+}
+
+/// Numbers in a name that carry no unit ("Risek 20"), pack sizes like 10x10 left out.
+Set<double> _bareNumbers(String name) {
+  final s = name.toLowerCase().replaceAll(_strengthRe, ' ').replaceAll(RegExp(r'\d+\s*[x*]\s*\d+(?:[x*]\s*\d+)?'), ' ');
+  return {for (final m in RegExp(r'(?<![a-z\d.])\d+(?:\.\d+)?(?![a-z\d])').allMatches(s)) double.parse(m[0]!)};
+}
+
+Set<double> _strengthNumbers(String name) => {for (final m in _strengthRe.allMatches(name)) double.parse(m[1]!.replaceAll(',', '.'))};
+
+/// The first figure of a row with a quantity and a rate after it may be the strength written without a unit.
+double? _lead(List<double> figures) => figures.length >= 3 ? figures.first : null;
+
 /// Reads one line of text from a bill; null when it does not look like a product row.
 BillRow? parseBillRow(String raw) {
   var s = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -77,10 +105,16 @@ BillRow? parseBillRow(String raw) {
   final nameParts = <String>[];
   final nums = <double>[];
   var inNumbers = false;
-  for (final t in tokens) {
+  for (var i = 0; i < tokens.length; i++) {
+    final t = tokens[i];
     final clean = t.replaceAll(RegExp(r'^[^\w\u0001]+|[^\w\u0001%]+$'), '');
     if (clean.isEmpty) continue;
     if (_numRe.hasMatch(clean)) {
+      // "Risek 20 Cap": a number before the dosage form is the strength.
+      if (!inNumbers && nameParts.isNotEmpty && i + 1 < tokens.length && _forms.containsKey(tokens[i + 1].toLowerCase().replaceAll('.', ''))) {
+        nameParts.add(clean);
+        continue;
+      }
       // A bare number right after the name words starts the figures.
       if (nameParts.isNotEmpty) inNumbers = true;
       final v = _n(clean);
@@ -97,27 +131,8 @@ BillRow? parseBillRow(String raw) {
   if (RegExp(r'[A-Za-z]').allMatches(name).length < 3) return null;
   if (nums.isEmpty && e.date.isEmpty) return null;
 
-  // quantity x rate = amount settles which figure is which.
-  double? qty, rate;
-  bool close(double a, double b) => (a - b).abs() <= 0.02 * (b.abs() + 1);
-  for (var i = 0; i < nums.length && qty == null; i++) {
-    for (var j = 0; j < nums.length && qty == null; j++) {
-      if (i == j) continue;
-      for (var k = 0; k < nums.length; k++) {
-        if (k == i || k == j) continue;
-        if (nums[i] > 0 && nums[j] > 0 && close(nums[i] * nums[j], nums[k]) && nums[i] == nums[i].roundToDouble() && i < j) {
-          qty = nums[i];
-          rate = nums[j];
-          break;
-        }
-      }
-    }
-  }
-  if (qty == null && nums.isNotEmpty) {
-    qty = nums[0];
-    if (nums.length > 1) rate = nums[1];
-  }
-  return BillRow(text: raw, name: name, qty: qty, rate: rate, batch: batch, expiry: e.date);
+  final f = _qtyRate(nums);
+  return BillRow(text: raw, name: name, qty: f.qty, rate: f.rate, batch: batch, expiry: e.date, figures: nums);
 }
 
 /// A strength as milligrams / millilitres ("0.5 g" = "500 mg") so "500mg" and "0.5g" agree.
@@ -165,7 +180,7 @@ String? formOf(String name) {
 }
 
 /// 0 to 1: how well [p] fits the bill's [name] (words, strength, dosage form).
-double matchScore(String name, String candidate) {
+double matchScore(String name, String candidate, {List<double> figures = const []}) {
   final a = nameWords(name), b = nameWords(candidate);
   if (a.isEmpty || b.isEmpty) return 0;
   // A word matches when equal or one starts the other (a bill's "Amoxil" vs "Amoxicillin"), at 4+ letters.
@@ -180,10 +195,22 @@ double matchScore(String name, String candidate) {
   words -= 0.06 * extra;
   var score = words * 0.7;
   final sa = strengthsOf(name), sb = strengthsOf(candidate);
+  final bare = _bareNumbers(candidate);
+  final lead = _lead(figures);
+  // Every number the bill's row gives for its strength.
+  final written = {..._bareNumbers(name), ..._strengthNumbers(name)};
   if (sa.isNotEmpty && sb.isNotEmpty) {
     score += sa.intersection(sb).isNotEmpty ? 0.25 : -0.25;
+  } else if (bare.isNotEmpty) {
+    if (bare.any((n) => written.contains(n) || n == lead)) {
+      score += 0.25;
+    } else if (written.isNotEmpty) {
+      score -= 0.25;
+    }
   } else if (sa.isEmpty && sb.isEmpty) {
     score += 0.1;
+  } else if (sa.isEmpty && lead != null) {
+    score += _strengthNumbers(candidate).contains(lead) ? 0.25 : 0;
   }
   final fa = formOf(name), fb = formOf(candidate);
   if (fa != null && fb != null) score += fa == fb ? 0.05 : -0.1;
@@ -201,13 +228,21 @@ class BillItem {
   List<ProductRow> options;
   double score;
 
-  BillMatch get match => product == null ? BillMatch.none : (score >= 0.8 ? BillMatch.matched : BillMatch.check);
+  BillMatch get match => product == null ? BillMatch.none : (score >= 0.79 ? BillMatch.matched : BillMatch.check);
 }
 
 /// Ranks [found] against the bill row; the best is chosen when it is close enough to be worth showing.
 BillItem rankMatches(BillRow row, List<ProductRow> found) {
-  final scored = [for (final p in found) (p: p, s: matchScore(row.name, p.name))]..sort((a, b) => b.s.compareTo(a.s));
+  final scored = [for (final p in found) (p: p, s: matchScore(row.name, p.name, figures: row.figures))]..sort((a, b) => b.s.compareTo(a.s));
   final top = scored.where((x) => x.s >= 0.35).toList();
+  // The strength read as a figure is taken out again, so the quantity is not "20" for Risek 20.
+  if (top.isNotEmpty) {
+    final lead = _lead(row.figures), chosen = top.first.p.name;
+    if (lead != null && (_bareNumbers(chosen).contains(lead) || _strengthNumbers(chosen).contains(lead))) {
+      final f = _qtyRate(row.figures.sublist(1));
+      row = BillRow(text: row.text, name: row.name, qty: f.qty, rate: f.rate, batch: row.batch, expiry: row.expiry, figures: row.figures.sublist(1));
+    }
+  }
   return BillItem(
     row,
     product: top.isEmpty ? null : top.first.p,
