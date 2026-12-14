@@ -16,6 +16,7 @@ import 'package:printly/photo.dart';
 import 'package:printly/shelf.dart';
 import 'package:printly/shops.dart';
 import 'package:printly/store.dart';
+import 'package:printly/tools.dart';
 import 'package:printly/words.dart';
 
 class MemoryStore extends Store {
@@ -55,6 +56,28 @@ void main() {
   tearDown(() {
     language.value = Lang.en;
     darkMode.value = false;
+  });
+
+  testWidgets('more pages can be scanned into a file that is ready to print', (tester) async {
+    final folder = Directory.systemTemp.createTempSync('printly_scan');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final file = File('${folder.path}/Scan.pdf')..writeAsBytesSync([1]);
+    await tester.pumpWidget(MaterialApp(
+      home: ReadyScreen(api: shopsApi(), store: MemoryStore(), file: file, pages: [onePixel], scan: (_) async => [onePixel, onePixel]),
+    ));
+    expect(find.text('Pages: 1'), findsOneWidget);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Add more pages'));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Pages: 3'), findsOneWidget);
+    expect(pagesIn(file.readAsBytesSync()), 3);
+  });
+
+  testWidgets('a file that is not a scan has no button to add pages', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: ReadyScreen(api: shopsApi(), store: MemoryStore(), file: File('merged.pdf'))));
+    expect(find.text('Add more pages'), findsNothing);
   });
 
   test('card copies and photo sheets come out as PDFs', () async {

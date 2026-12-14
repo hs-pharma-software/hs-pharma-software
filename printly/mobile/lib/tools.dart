@@ -36,31 +36,69 @@ Future<DocumentScanningResult?> _scanner(BuildContext context, DocumentFormat fo
 
 File _local(String uri) => uri.startsWith('file:') ? File.fromUri(Uri.parse(uri)) : File(uri);
 
+/// One go with the camera: each page as a picture. Null if the person backed out.
+Future<List<Uint8List>?> scanPages(BuildContext context) async {
+  final paths = (await _scanner(context, DocumentFormat.jpeg, 20))?.images;
+  if (paths == null || paths.isEmpty) return null;
+  return [for (final path in paths) await _local(path).readAsBytes()];
+}
+
 /// Scan pages to a PDF, keep it on the phone, and offer to print it.
 Future<void> scanDocument(BuildContext context, Api api, Store store, Shelf shelf, {bool shop = false}) async {
-  final result = await _scanner(context, DocumentFormat.pdf, 20);
-  final pdf = result?.pdf;
-  if (pdf == null || !context.mounted) return;
-  final bytes = await _local(pdf.uri).readAsBytes();
+  final pages = await scanPages(context);
+  if (pages == null || !context.mounted) return;
+  final bytes = await scanPdf(pages);
   if (!context.mounted) return;
-  await finishFile(context, api, store, shelf, '${stamp('Scan')}.pdf', bytes, shop: shop);
+  await finishFile(context, api, store, shelf, '${stamp('Scan')}.pdf', bytes, shop: shop, pages: pages);
 }
 
 /// Keeps a file a tool has made and offers what to do with it.
-Future<void> finishFile(BuildContext context, Api api, Store store, Shelf shelf, String name, Uint8List bytes, {bool shop = false}) async {
+Future<void> finishFile(BuildContext context, Api api, Store store, Shelf shelf, String name, Uint8List bytes, {bool shop = false, List<Uint8List>? pages}) async {
   final file = await shelf.add(name, bytes);
   if (!context.mounted) return;
-  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReadyScreen(api: api, store: store, file: file, shop: shop)));
+  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReadyScreen(api: api, store: store, file: file, shop: shop, pages: pages)));
 }
 
-class ReadyScreen extends StatelessWidget {
-  const ReadyScreen({super.key, required this.api, required this.store, required this.file, this.shop = false});
+class ReadyScreen extends StatefulWidget {
+  const ReadyScreen({super.key, required this.api, required this.store, required this.file, this.shop = false, this.pages, this.scan = scanPages});
   final Api api;
   final Store store;
   final File file;
 
   /// Opened by the shop: it prints on its own printer, not by scanning a shop.
   final bool shop;
+
+  /// The pages of a scan. With these, more pages can be added to the file.
+  final List<Uint8List>? pages;
+  final Future<List<Uint8List>?> Function(BuildContext) scan;
+
+  @override
+  State<ReadyScreen> createState() => _ReadyScreenState();
+}
+
+class _ReadyScreenState extends State<ReadyScreen> {
+  late List<Uint8List>? _pages = widget.pages;
+  bool _busy = false;
+
+  Api get api => widget.api;
+  Store get store => widget.store;
+  File get file => widget.file;
+  bool get shop => widget.shop;
+
+  /// Scans again and puts the new pages at the end of the same file.
+  Future<void> _addPages() async {
+    final more = await widget.scan(context);
+    if (more == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final all = [..._pages!, ...more];
+      await file.writeAsBytes(await scanPdf(all), flush: true);
+      if (mounted) setState(() => _pages = all);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('That did not work. Please try again.'))));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -71,9 +109,29 @@ class ReadyScreen extends StatelessWidget {
           const SizedBox(height: 16),
           Text(fileName(file), textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
           Text(t('Saved to your files'), textAlign: TextAlign.center),
+          if (_pages case final pages?) ...[
+            const SizedBox(height: 16),
+            Text('${t('Pages')}: ${pages.length}', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 120,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: pages.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, i) => Image.memory(pages[i], height: 120, cacheHeight: 360, semanticLabel: '${t('Page')} ${i + 1}'),
+              ),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _addPages,
+              icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.add_a_photo_outlined),
+              label: Text(t('Add more pages')),
+            ),
+          ],
           const SizedBox(height: 32),
           FilledButton.icon(
-            onPressed: () => shop ? Printing.layoutPdf(name: fileName(file), onLayout: (_) => file.readAsBytes()) : printSheet(context, api, store, file),
+            onPressed: _busy ? null : () => shop ? Printing.layoutPdf(name: fileName(file), onLayout: (_) => file.readAsBytes()) : printSheet(context, api, store, file),
             icon: const Icon(Icons.print_outlined),
             label: Text(t('Print')),
           ),

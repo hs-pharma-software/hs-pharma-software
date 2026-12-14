@@ -100,6 +100,8 @@ const words = <String, (String, String)>{
   'per page': ('fi page', 'فی صفحہ'),
   'Price check': ('Qeemat dekhein', 'قیمت دیکھیں'),
   'Pages': ('Pages', 'صفحات'),
+  'Page': ('Page', 'صفحہ'),
+  'Add more pages': ('Aur pages shamil karein', 'مزید صفحات شامل کریں'),
   'Copies': ('Copies', 'کاپیاں'),
   'Colour': ('Rangeen', 'رنگین'),
   'Black & white': ('Black & white', 'بلیک اینڈ وائٹ'),

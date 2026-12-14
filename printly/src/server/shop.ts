@@ -145,8 +145,11 @@ export async function publicShop(db: Db, slug: string) {
   const card = await rates(db, b.id);
   const extra = await extraPrices(db, b.id);
   const presets = await onlinePresets(db, b.id);
-  // Photo paper is offered when the shop has a printer ready for it and a price for it.
-  const photoCaps = presets.photo_normal && (card.some((r) => r.media === "photo") || Object.keys(extra.photos?.photo ?? {}).length) ? normalise(presets.photo_normal.capabilities) : null;
+  // Photo paper is offered when a printer can do it (one the shop set up for it, or one
+  // the shop computer can set up itself) and there is a price for it.
+  const own = presets.photo_normal ? [normalise(presets.photo_normal.capabilities)] : caps.filter((c) => canSetUp(c, { media: "photo" }));
+  const priced = card.some((r) => r.media === "photo") || Object.keys(extra.photos?.photo ?? {}).length > 0;
+  const photoCaps = priced && own.length ? { colour: own.some((c) => c.colour), duplex: own.some((c) => c.duplex), paper: own.flatMap((c) => c.paper) } : null;
   return {
     name: b.name,
     slug: b.slug,
@@ -162,8 +165,8 @@ export async function publicShop(db: Db, slug: string) {
       paper: PAPER_SIZES.filter((s) => caps.some((c) => c.paper.includes(s))),
       photoPaper: photoCaps ? { colour: photoCaps.colour, duplex: photoCaps.duplex, paper: PAPER_SIZES.filter((s) => photoCaps.paper.includes(s)) } : null,
       highQuality: {
-        plain: !!presets.plain_high && extra.high?.plain !== undefined,
-        photo: !!photoCaps && !!presets.photo_high && extra.high?.photo !== undefined,
+        plain: (!!presets.plain_high || caps.some((c) => c.auto)) && extra.high?.plain !== undefined,
+        photo: !!photoCaps && (!!presets.photo_high || caps.some((c) => canSetUp(c, { media: "photo" }))) && extra.high?.photo !== undefined,
       },
     },
     payments: { cash: b.accept_cash, transfer: !!b.transfer_details || qr.length > 0, qr, wallet: (await walletSettings(db)).enabled, online: await liveGateways(db) },

@@ -137,15 +137,20 @@ Future<Uint8List> passportPdf(Uint8List photo, PhotoSize size, int count) {
   return doc.save();
 }
 
+/// Scanned pages: each on a whole A4 sheet, so a copy comes out the size of the original.
+Future<Uint8List> scanPdf(List<Uint8List> pages) => _picturePages(pages, 0);
+
 /// One picture to a page, as large as it fits, the page turned to suit it.
-Future<Uint8List> picturesPdf(List<Uint8List> pictures) {
+Future<Uint8List> picturesPdf(List<Uint8List> pictures) => _picturePages(pictures, _marginMm);
+
+Future<Uint8List> _picturePages(List<Uint8List> pictures, double marginMm) {
   final doc = pw.Document();
   for (final bytes in pictures) {
     final image = pw.MemoryImage(bytes);
     final wide = (image.width ?? 0) > (image.height ?? 0);
     doc.addPage(pw.Page(
       pageFormat: wide ? PdfPageFormat.a4.landscape : PdfPageFormat.a4,
-      margin: pw.EdgeInsets.all(_marginMm * mm),
+      margin: pw.EdgeInsets.all(marginMm * mm),
       build: (_) => pw.Center(child: pw.Image(image, fit: pw.BoxFit.contain)),
     ));
   }

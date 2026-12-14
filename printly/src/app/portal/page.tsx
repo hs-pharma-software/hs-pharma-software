@@ -382,7 +382,7 @@ function Rates({ branch, rates, extra, reload }: { branch: string; rates: any[];
       </section>
       <section className="card">
         <h2>Photo paper, per printed page (Rs)</h2>
-        <p className="muted">Choose the photo paper printer under Printers &rsaquo; Paper settings.</p>
+        <p className="muted">Customers are offered photo paper once a price is set here and a printer with a photo paper setting is online.</p>
         <div className="grid">{combos(["A4"]).map(([paper, colour, duplex, label]) => box(key("photo", paper, colour, duplex), label))}</div>
       </section>
       <section className="card">

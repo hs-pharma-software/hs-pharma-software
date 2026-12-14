@@ -103,3 +103,14 @@ test("a photo size can have its own price, and going back to plain paper drops i
   const source = await w.ok("GET", `/shop/jobs/${job.id}/source`, { token: shop.owner });
   assert.ok(source.length > 0);
 });
+
+test("customers are offered paper type and quality without a hand-set printer, once priced", async () => {
+  const page = async () => (await w.ok("GET", `/public/shops/${shop.slug}`)).services;
+  const rates = [{ paper: "A4", media: "plain", colour: true, duplex: false, perPagePaisa: 4000 }];
+  await w.ok("POST", "/shop/rates", { token: shop.owner, body: { rates, extra: {} } });
+  assert.equal((await page()).photoPaper, null);
+  assert.deepEqual((await page()).highQuality, { plain: false, photo: false });
+  await w.ok("POST", "/shop/rates", { token: shop.owner, body: { rates: [...rates, { ...rates[0], media: "photo", perPagePaisa: 9000 }], extra: { high: { plain: 0, photo: 2000 } } } });
+  assert.deepEqual((await page()).photoPaper, { colour: true, duplex: false, paper: ["A4"] });
+  assert.deepEqual((await page()).highQuality, { plain: true, photo: true });
+});
