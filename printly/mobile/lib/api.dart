@@ -3,8 +3,13 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-/// Set when building: --dart-define=PRINTLY_URL=https://your-domain
-const serverUrl = String.fromEnvironment('PRINTLY_URL', defaultValue: 'http://10.0.2.2:3100');
+/// A release build talks to the live site; any other build to the development
+/// server on this computer, as seen from the emulator. Another address can be
+/// set when building: --dart-define=PRINTLY_URL=https://your-domain
+const serverUrl = String.fromEnvironment(
+  'PRINTLY_URL',
+  defaultValue: bool.fromEnvironment('dart.vm.product') ? 'https://printley.mavin.pk' : 'http://10.0.2.2:3100',
+);
 
 class ApiError implements Exception {
   ApiError(this.message, this.code, this.status);
