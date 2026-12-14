@@ -344,6 +344,21 @@ html { scroll-behavior: smooth; }
 .preview .sheets { flex: 1; overflow: auto; padding: 1rem; text-align: center; background: #ece8f3; }
 .preview canvas { display: block; width: min(100%, 720px); height: auto; margin: 0 auto 1rem; background: #fff; box-shadow: var(--shadow); }
 
+/* The Android app, offered under a shop's upload page */
+.get-app { display: grid; grid-template-columns: auto 1fr; gap: .6rem .75rem; align-items: center; margin-top: 1rem; }
+.get-app img { width: 40px; height: 40px; object-fit: contain; }
+.get-app div { display: flex; flex-direction: column; }
+.get-app .button, .get-app > span { grid-column: 1 / -1; justify-content: center; text-align: center; }
+
+/* "Adjust on screen": the sheet, with the page laid on it */
+.adjust .paper { position: relative; overflow: hidden; margin: 0 auto; background: #fff; box-shadow: var(--shadow); touch-action: none; cursor: grab; user-select: none; }
+.adjust .paper:active { cursor: grabbing; }
+.adjust .paper img { position: absolute; max-width: none; pointer-events: none; }
+.adjust .pager { justify-content: center; margin-top: .6rem; }
+.adjust footer .tools { justify-content: center; }
+.adjust footer .tools button { width: auto; margin: 0; }
+.adjust footer .zoom { width: 100%; max-width: 560px; margin: 0 auto; }
+
 /* Print settings in the shop queue */
 .job-tags { gap: .35rem; margin: .35rem 0; }
 .job-settings { margin-top: .6rem; }

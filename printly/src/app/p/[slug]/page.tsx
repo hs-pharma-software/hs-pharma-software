@@ -1,8 +1,9 @@
 "use client";
 
-import { Banknote, CheckCircle2, Eye, FileImage, FileText, Landmark, LoaderCircle, MapPin, Minus, Plus, Trash2, TriangleAlert, UploadCloud } from "lucide-react";
+import { Banknote, CheckCircle2, Download, Eye, FileImage, FileText, Landmark, LoaderCircle, MapPin, Minus, Plus, Trash2, TriangleAlert, UploadCloud } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 import { api, Powered, Problem, rupees, useAction, useLoad } from "../../../ui/client.tsx";
+import { ANDROID } from "../../../ui/downloads.ts";
 import { Preview } from "../../../ui/preview.tsx";
 import { WORDS } from "../../../ui/words.ts";
 import type { Lang } from "../../../ui/words.ts";
@@ -55,6 +56,9 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
   const [quoteProblem, setQuoteProblem] = useState("");
   const [picked, setMethod] = useState("");
   const [viewing, setViewing] = useState<Doc | null>(null);
+  // An iPhone can't install an Android app.
+  const [apple, setApple] = useState(false);
+  useEffect(() => setApple(/iPhone|iPad|iPod/.test(navigator.userAgent)), []);
   // Converted files the customer has looked at and accepted.
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const upload = useAction();
@@ -308,6 +312,17 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
             </>
           )}
         </>
+      )}
+      {!apple && (
+        <aside className="card get-app">
+          <img src="/brand/mark.png" alt="" />
+          <div>
+            <strong>{t.appTitle}</strong>
+            <span className="muted">{t.appAbout}</span>
+          </div>
+          <a className="button ghost" href={ANDROID.file} download><Download size={18} aria-hidden />{t.appGet}</a>
+          <span className="muted" dir="ltr">{ANDROID.size} · {ANDROID.needs}</span>
+        </aside>
       )}
       <Powered />
       {viewing && (

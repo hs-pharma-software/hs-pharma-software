@@ -126,6 +126,9 @@ export async function addDocument(db: Db, storage: Storage, token: string, fileN
   } else {
     const pdf = await imageToPdf(bytes, kind as "jpg" | "png");
     pages = 1;
+    // Kept so the shop can place the picture itself on photo paper.
+    originalKey = `docs/${id}/original.${kind}`;
+    await storage.put(originalKey, bytes);
     printKey = `docs/${id}/print.pdf`;
     await storage.put(printKey, pdf);
   }

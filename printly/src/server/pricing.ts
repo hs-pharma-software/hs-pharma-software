@@ -1,4 +1,6 @@
 /** Print settings and prices. The server's answer is the only price that counts. */
+import { PHOTO_SIZES, readLayout } from "../layout.ts";
+import type { Layout, PhotoSize } from "../layout.ts";
 import { limits } from "./config.ts";
 import { bad, whole } from "./util.ts";
 
@@ -16,6 +18,11 @@ export interface PrintOptions {
   pages: string;
   orientation: "auto" | "portrait" | "landscape";
   scaling: "fit" | "actual";
+  /** Photo paper only: the size loaded, and its surface. Left out means the paper size above. */
+  photoSize?: PhotoSize;
+  finish?: "glossy" | "matte";
+  /** Set by the shop on screen: where the page sits on the paper. */
+  layout?: Layout;
 }
 
 export interface Rate {
@@ -34,6 +41,8 @@ export interface ExtraPrices {
   cnic?: { bw?: number; bwBulk?: number; colour?: number; colourBulk?: number };
   /** A whole sheet of passport photos, by how many photos are on it. */
   photos?: Partial<Record<Media, Record<string, number>>>;
+  /** One print on a photo paper size, instead of the photo paper page price. */
+  photoSizes?: Record<string, number>;
 }
 
 export interface Product {
@@ -46,6 +55,12 @@ export interface Capabilities {
   colour: boolean;
   duplex: boolean;
   paper: string[];
+  /** The shop computer can set the printer's paper type, quality and size itself. */
+  auto?: boolean;
+  /** The driver has a photo paper setting. */
+  photo?: boolean;
+  /** Photo paper sizes the driver offers. */
+  sizes?: string[];
 }
 
 export const PAPER_SIZES = ["A4", "A3", "A5", "Letter", "Legal"];
@@ -75,12 +90,19 @@ export function readOptions(raw: any, totalPages: number): PrintOptions {
   const pages = String(raw?.pages ?? "all").replace(/\s+/g, "") || "all";
   if (pages.length > 200) throw bad("That page range is too long.", "bad_pages");
   selectedPages(pages, totalPages);
+  const media = raw?.media === "photo" ? "photo" : "plain";
+  const photoSize = media === "photo" ? PHOTO_SIZES.find((s) => s.id === raw?.photoSize)?.id : undefined;
+  const layout = readLayout(raw?.layout);
   return {
     paper,
-    media: raw?.media === "photo" ? "photo" : "plain",
+    media,
+    ...(photoSize ? { photoSize } : {}),
+    ...(media === "photo" && (raw?.finish === "glossy" || raw?.finish === "matte") ? { finish: raw.finish as "glossy" | "matte" } : {}),
+    ...(layout ? { layout } : {}),
     quality: raw?.quality === "high" ? "high" : "normal",
     colour: raw?.colour === true,
-    duplex,
+    // A loose photo sheet has one side.
+    duplex: photoSize ? "none" : duplex,
     copies: whole(raw?.copies ?? 1, "Copies", 1, limits.maxCopies),
     pages,
     orientation,
@@ -88,7 +110,8 @@ export function readOptions(raw: any, totalPages: number): PrintOptions {
   };
 }
 
-export const supports = (c: Capabilities, o: PrintOptions) => c.paper.includes(o.paper) && (!o.colour || c.colour) && (o.duplex === "none" || c.duplex);
+export const supports = (c: Capabilities, o: PrintOptions) =>
+  (o.photoSize ? !!c.sizes?.includes(o.photoSize) : c.paper.includes(o.paper)) && (!o.colour || c.colour) && (o.duplex === "none" || c.duplex);
 
 const describe = (o: PrintOptions, duplex: boolean) => `${o.colour ? "colour" : "black and white"} ${duplex ? "double-sided " : ""}${o.paper}${o.media === "photo" ? " on photo paper" : ""}`;
 
@@ -117,6 +140,8 @@ export function priceOf(options: PrintOptions, totalPages: number, rates: Rate[]
     perCopy = units > CNIC_BULK_OVER ? (bulk ?? single) : single;
   }
   if (product?.kind === "photos") perCopy = extra.photos?.[options.media]?.[String(product.count)];
+  const sized = !product && options.photoSize ? extra.photoSizes?.[options.photoSize] : undefined;
+  if (sized !== undefined) return { printedPages, sheets, pricePaisa: (sized + high) * printedPages };
   if (perCopy !== undefined) return { printedPages, sheets, pricePaisa: perCopy * units + high * printedPages };
 
   const rate = rates.find((r) => r.paper === options.paper && r.colour === options.colour && r.duplex === duplex && r.media === options.media);

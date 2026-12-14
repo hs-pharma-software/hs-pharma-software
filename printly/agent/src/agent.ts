@@ -6,12 +6,13 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 export interface PrinterInfo {
   systemName: string;
   health: "ready" | "offline" | "paper_out" | "jam" | "error" | "unknown";
-  capabilities: { colour: boolean; duplex: boolean; paper: string[] };
+  /** `auto`: this computer can set paper type, quality and size on the printer itself. */
+  capabilities: { colour: boolean; duplex: boolean; paper: string[]; auto?: boolean; photo?: boolean; sizes?: string[] };
 }
 
 export interface PrintOptions {
@@ -22,6 +23,10 @@ export interface PrintOptions {
   pages: string;
   orientation: "auto" | "portrait" | "landscape";
   scaling: "fit" | "actual";
+  media?: "plain" | "photo";
+  quality?: "normal" | "high";
+  finish?: "glossy" | "matte";
+  photoSize?: string;
 }
 
 export interface Driver {

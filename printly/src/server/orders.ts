@@ -248,7 +248,7 @@ export async function printNow(db: Db, s: Session, orderId: string) {
   });
 }
 
-const CHANGEABLE = ["paper", "media", "quality", "colour", "duplex", "copies"] as const;
+const CHANGEABLE = ["paper", "media", "quality", "colour", "duplex", "copies", "photoSize", "finish", "layout"] as const;
 
 /**
  * The shop corrects a job's settings before it prints. While the cash is still
@@ -270,7 +270,9 @@ export async function changeJob(db: Db, s: Session, jobId: string, input: any) {
     for (const key of CHANGEABLE) if (input?.[key] !== undefined) wanted[key] = input[key];
     const options = readOptions(wanted, doc.pages);
     if (!canPrint(await onlinePrinters(q, order.branch_id), options, await onlinePresets(q, order.branch_id))) throw conflict("No printer that is online can print it with those settings.", "unsupported");
-    const priced = priceOf(options, doc.pages, await rates(q, order.branch_id), await extraPrices(q, order.branch_id), productOf(doc));
+    // The shop may raise the quality at the counter; with no extra price set, it costs nothing extra.
+    const extra = await extraPrices(q, order.branch_id);
+    const priced = priceOf(options, doc.pages, await rates(q, order.branch_id), { ...extra, high: { plain: 0, photo: 0, ...extra.high } }, productOf(doc));
     if (order.pay_state === "paid" && priced.pricePaisa !== Number(job.price_paisa)) throw conflict("The customer has already paid, and this change has a different price.", "price_changed");
     await q.query("UPDATE print_jobs SET options=$2::jsonb, printed_pages=$3, sheets=$4, price_paisa=$5 WHERE id=$1", [job.id, JSON.stringify(options), priced.printedPages, priced.sheets, priced.pricePaisa]);
     const [{ total }] = await q.query("SELECT sum(price_paisa)::bigint AS total FROM print_jobs WHERE order_id=$1", [order.id]);

@@ -7,15 +7,17 @@
  * twice on a guess.
  */
 import { randomUUID } from "node:crypto";
+import { PHOTO_SIZES } from "../layout.ts";
 import { requireShop } from "./auth.ts";
 import type { Session } from "./auth.ts";
 import { limits } from "./config.ts";
 import type { Db, Q, Row } from "./db.ts";
 import { deleteFiles } from "./documents.ts";
 import { notify, requireRefund } from "./orders.ts";
+import { compose, needsCompose, pictureAsPage } from "./compose.ts";
 import { supports } from "./pricing.ts";
 import type { PrintOptions } from "./pricing.ts";
-import { applyPrintSettings, presetKey } from "./shop.ts";
+import { applyPrintSettings, canSetUp, presetKey } from "./shop.ts";
 import type { Storage } from "./storage.ts";
 import { AppError, audit, bad, conflict, missing, newToken, rateLimit, sha256, text, uuid } from "./util.ts";
 
@@ -64,6 +66,9 @@ export async function heartbeat(db: Db, agent: Agent, input: any) {
       colour: !!p.capabilities?.colour,
       duplex: !!p.capabilities?.duplex,
       paper: (Array.isArray(p.capabilities?.paper) ? p.capabilities.paper : []).filter((x: unknown) => typeof x === "string").slice(0, 20),
+      auto: !!p.capabilities?.auto,
+      photo: !!p.capabilities?.photo,
+      sizes: PHOTO_SIZES.map((s) => s.id).filter((id) => Array.isArray(p.capabilities?.sizes) && p.capabilities.sizes.includes(id)),
     };
     seen.push(systemName);
     // New printers arrive switched off: the owner chooses which ones take customer jobs.
@@ -125,7 +130,7 @@ export async function claimJob(db: Db, agent: Agent) {
     // Ordinary prints use the switched-on printers, keeping photo-paper ones for last.
     const reserved = new Set(Object.values(route.presets ?? {}));
     const printers = mine.filter((p) => p.enabled).sort((a, b) => Number(reserved.has(a.id)) - Number(reserved.has(b.id)));
-    const able = (p: Row, options: PrintOptions) => supports({ colour: !!p.capabilities.colour, duplex: !!p.capabilities.duplex, paper: p.capabilities.paper ?? [] }, options);
+    const able = (p: Row, options: PrintOptions) => supports({ ...p.capabilities, colour: !!p.capabilities.colour, duplex: !!p.capabilities.duplex, paper: p.capabilities.paper ?? [] }, options);
     // The shop's chosen printer for this kind of work, wherever it is plugged in.
     const chosen = await q.query("SELECT * FROM printers WHERE id IN ($1::uuid, $2::uuid) AND enabled", [route.bw_printer_id, route.colour_printer_id]);
     const waiting = await q.query(
@@ -137,11 +142,14 @@ export async function claimJob(db: Db, agent: Agent) {
     for (const job of waiting) {
       const preset = presetKey(job.options);
       const wanted = chosen.find((p) => p.id === (job.options.colour ? route.colour_printer_id : route.bw_printer_id));
-      // Photo paper and high quality go only to the printer the shop set up for them.
+      const ready = preset ? route.presets?.[preset] : undefined;
+      // Photo paper and high quality go to the printer the shop set up for them, or, with none set up,
+      // to one this computer can set up itself.
+      const fits = (p: Row) => able(p, job.options) && (!preset || canSetUp(p.capabilities, job.options));
       // Otherwise, if the chosen printer can do this job, only it will: a B&W job must not drift to the colour printer.
-      const printer = preset
-        ? mine.find((p) => p.id === route.presets?.[preset] && able(p, job.options))
-        : wanted && able(wanted, job.options) ? printers.find((p) => p.id === wanted.id) : printers.find((p) => able(p, job.options));
+      const printer = ready
+        ? mine.find((p) => p.id === ready && able(p, job.options))
+        : wanted && fits(wanted) ? printers.find((p) => p.id === wanted.id) : printers.find(fits);
       if (!printer) continue;
       const number = job.attempts + 1, attemptId = randomUUID();
       await q.query("UPDATE print_jobs SET state='claimed', agent_id=$2, printer_id=$3, attempts=$4, detail=NULL, lease_until = now() + make_interval(secs => $5) WHERE id=$1", [job.id, agent.id, printer.id, number, limits.leaseSeconds]);
@@ -163,16 +171,29 @@ async function heldJob(q: Q, agent: Agent, jobId: string, attemptId: string) {
   return job;
 }
 
+/** The pages as they were uploaded, before any choice of paper. A picture is
+ * taken at its own shape, without the margin it was given for A4. */
+async function sourcePages(storage: Storage, doc: Row) {
+  const kind = doc.kind as string;
+  if ((kind === "jpg" || kind === "png") && doc.original_key) return pictureAsPage(await storage.get(doc.original_key), kind);
+  return storage.get(doc.print_key);
+}
+
+/** The pages exactly as they will print. */
+async function printedPages(storage: Storage, doc: Row, options: PrintOptions) {
+  return needsCompose(options) ? compose(await sourcePages(storage, doc), options) : storage.get(doc.print_key);
+}
+
 export async function jobDocument(db: Db, storage: Storage, agent: Agent, jobId: string, attemptId: string) {
-  const key = await db.tx(async (q) => {
+  const found = await db.tx(async (q) => {
     const job = await heldJob(q, agent, jobId, attemptId);
     if (job.state !== "claimed" && job.state !== "downloading") throw conflict("This job is not waiting to be downloaded.", "lost_claim");
     await q.query("UPDATE print_jobs SET state='downloading', lease_until = now() + make_interval(secs => $2) WHERE id=$1", [job.id, limits.leaseSeconds]);
-    const [doc] = await q.query("SELECT print_key FROM documents WHERE id=$1 AND deleted_at IS NULL", [job.document_id]);
+    const [doc] = await q.query("SELECT kind, original_key, print_key FROM documents WHERE id=$1 AND deleted_at IS NULL", [job.document_id]);
     if (!doc?.print_key) throw missing("The file");
-    return doc.print_key as string;
+    return { doc, options: job.options as PrintOptions };
   });
-  return storage.get(key);
+  return printedPages(storage, found.doc, found.options);
 }
 
 // What may follow what. "uncertain" and "failed" are handled separately.
@@ -259,15 +280,26 @@ export async function resolveJob(db: Db, storage: Storage, s: Session, jobId: st
   if (done) await deleteIfDone(db, storage, done);
 }
 
-/** The "View" button: the pages exactly as they will print, for this shop's staff. Recorded. */
-export async function fileForShop(db: Db, storage: Storage, s: Session, jobId: string) {
+async function shopJobFile(db: Db, s: Session, jobId: string) {
   requireShop(s, "queue");
-  const [job] = await db.query("SELECT j.id, j.branch_id, j.document_id FROM print_jobs j JOIN branches b ON b.id=j.branch_id WHERE j.id=$1 AND b.tenant_id=$2", [uuid(jobId, "Job"), s.tenantId]);
+  const [job] = await db.query("SELECT j.id, j.branch_id, j.document_id, j.options FROM print_jobs j JOIN branches b ON b.id=j.branch_id WHERE j.id=$1 AND b.tenant_id=$2", [uuid(jobId, "Job"), s.tenantId]);
   if (!job || (s.branchId && job.branch_id !== s.branchId)) throw missing("That file");
-  const [doc] = await db.query("SELECT print_key FROM documents WHERE id=$1 AND deleted_at IS NULL", [job.document_id]);
+  const [doc] = await db.query("SELECT kind, original_key, print_key FROM documents WHERE id=$1 AND deleted_at IS NULL", [job.document_id]);
   if (!doc?.print_key) throw missing("The file");
   await audit(db, s.tenantId, s.userId, "document.viewed", job.id);
-  return storage.get(doc.print_key);
+  return { doc, options: job.options as PrintOptions };
+}
+
+/** The "View" button: the pages exactly as they will print, for this shop's staff. Recorded. */
+export async function fileForShop(db: Db, storage: Storage, s: Session, jobId: string) {
+  const { doc, options } = await shopJobFile(db, s, jobId);
+  return printedPages(storage, doc, options);
+}
+
+/** What the "Adjust on screen" window moves about on the paper. */
+export async function sourceForShop(db: Db, storage: Storage, s: Session, jobId: string) {
+  const { doc } = await shopJobFile(db, s, jobId);
+  return sourcePages(storage, doc);
 }
 
 /** A job the customer asked the shop to print by hand, for this shop's staff only, once it is paid. */

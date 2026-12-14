@@ -139,6 +139,7 @@ route("GET", "/shop/jobs/:id/original", async (c) => {
   return new Response(new Uint8Array(f.bytes), { headers: { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="file.${f.kind}"; filename*=UTF-8''${name}`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 });
 route("GET", "/shop/jobs/:id/file", async (c) => pdf(await printing.fileForShop(c.db, c.storage, await c.session(), c.params[0])));
+route("GET", "/shop/jobs/:id/source", async (c) => pdf(await printing.sourceForShop(c.db, c.storage, await c.session(), c.params[0])));
 route("POST", "/shop/jobs/:id/settings", async (c) => orders.changeJob(c.db, await c.session(), c.params[0], await c.body()));
 route("POST", "/shop/jobs/:id/printed", async (c) => (await printing.printedByHand(c.db, c.storage, await c.session(), c.params[0]), ok));
 route("POST", "/shop/jobs/:id/resolve", async (c) => (await printing.resolveJob(c.db, c.storage, await c.session(), c.params[0], (await c.body()).decision), ok));

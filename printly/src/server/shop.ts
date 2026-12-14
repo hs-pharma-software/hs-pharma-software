@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { checkEmail, checkNewPassword, ownBranch, requireShop } from "./auth.ts";
 import type { Session } from "./auth.ts";
+import { PHOTO_SIZES } from "../layout.ts";
 import { limits } from "./config.ts";
 import type { Db, Q } from "./db.ts";
 import { liveGateways } from "./gateways.ts";
@@ -26,14 +27,24 @@ export const presetKey = (o: Pick<PrintOptions, "media" | "quality">) => {
 };
 export const PRESET_KEYS = ["plain_high", "photo_normal", "photo_high"];
 
-/** The shop's ready-made settings whose printer is online right now. They needn't be switched on for ordinary prints. */
-export async function onlinePresets(q: Q, branchId: string) {
-  const [b] = await q.query<{ presets: Record<string, string> }>("SELECT presets FROM branches WHERE id=$1", [branchId]);
-  const online = await q.query<{ id: string; capabilities: Capabilities }>(
+/** What the shop computer can set up by itself, across the printers that are online. */
+async function autoChoices(q: Q, branchId: string) {
+  const all = (await onlineAll(q, branchId)).map((p) => normalise(p.capabilities)).filter((c) => c.auto);
+  return { auto: all.length > 0, photo: all.some((c) => c.photo), sizes: PHOTO_SIZES.map((s) => s.id).filter((id) => all.some((c) => c.sizes!.includes(id))) };
+}
+
+/** Every printer of the branch that is online, switched on for ordinary prints or not. */
+const onlineAll = (q: Q, branchId: string) =>
+  q.query<{ id: string; capabilities: Capabilities }>(
     `SELECT p.id, p.capabilities FROM printers p JOIN agents a ON a.id = p.agent_id
      WHERE p.branch_id=$1 AND p.health IN ('ready','unknown') AND a.revoked_at IS NULL AND a.last_seen_at > now() - make_interval(secs => $2)`,
     [branchId, limits.agentOfflineSeconds],
   );
+
+/** The shop's ready-made settings whose printer is online right now. They needn't be switched on for ordinary prints. */
+export async function onlinePresets(q: Q, branchId: string) {
+  const [b] = await q.query<{ presets: Record<string, string> }>("SELECT presets FROM branches WHERE id=$1", [branchId]);
+  const online = await onlineAll(q, branchId);
   const found: Record<string, { capabilities: Capabilities }> = {};
   for (const key of PRESET_KEYS) {
     const printer = online.find((p) => p.id === b?.presets?.[key]);
@@ -42,13 +53,16 @@ export async function onlinePresets(q: Q, branchId: string) {
   return found;
 }
 
+/** A printer the shop computer can set up for this paper type and quality by itself. */
+export const canSetUp = (c: Partial<Capabilities>, o: Pick<PrintOptions, "media">) => !!c.auto && (o.media !== "photo" || !!c.photo);
+
 export function canPrint(printers: { capabilities: Capabilities }[], options: PrintOptions, presets: Record<string, { capabilities: Capabilities }> = {}) {
   const key = presetKey(options);
-  const able = key ? (presets[key] ? [presets[key]] : []) : printers;
+  const able = !key ? printers : presets[key] ? [presets[key]] : printers.filter((p) => canSetUp(p.capabilities, options));
   return able.some((p) => supports(normalise(p.capabilities), options));
 }
 
-const normalise = (c: Partial<Capabilities>): Capabilities => ({ colour: !!c.colour, duplex: !!c.duplex, paper: Array.isArray(c.paper) ? c.paper : [] });
+const normalise = (c: Partial<Capabilities>): Capabilities => ({ colour: !!c.colour, duplex: !!c.duplex, paper: Array.isArray(c.paper) ? c.paper : [], auto: !!c.auto, photo: !!c.photo, sizes: Array.isArray(c.sizes) ? c.sizes : [] });
 
 export const rates = (q: Q, branchId: string) => q.query<Rate>("SELECT paper, colour, duplex, media, per_page_paisa FROM rate_cards WHERE branch_id=$1 ORDER BY media DESC, paper, colour, duplex", [branchId]);
 
@@ -66,6 +80,7 @@ function readExtraPrices(raw: any): ExtraPrices {
       colour: money(raw?.cnic?.colour, "CNIC copy price"), colourBulk: money(raw?.cnic?.colourBulk, "CNIC copy price"),
     }),
     photos: { plain: photos(raw?.photos?.plain), photo: photos(raw?.photos?.photo) },
+    photoSizes: clean(Object.fromEntries(PHOTO_SIZES.map((s) => [s.id, money(raw?.photoSizes?.[s.id], `${s.label} photo`)]))) as Record<string, number>,
   };
 }
 
@@ -392,7 +407,7 @@ export async function overview(db: Db, s: Session, branchId?: string) {
     tenant, branches, invoices, jobs, money, kiosk: state,
     walletOwedPaisa: s.role === "counter" ? null : await owedTo(db, s.tenantId!),
     qr: await qrKinds(db, branch.id),
-    branch: { id: branch.id, name: branch.name, slug: branch.slug, autoPrint: branch.auto_print, bwPrinterId: branch.bw_printer_id, colourPrinterId: branch.colour_printer_id, paused: branch.paused, acceptCash: branch.accept_cash, listed: branch.listed, transferDetails: branch.transfer_details, openingHours: branch.opening_hours, presets: branch.presets },
+    branch: { id: branch.id, name: branch.name, slug: branch.slug, autoPrint: branch.auto_print, bwPrinterId: branch.bw_printer_id, colourPrinterId: branch.colour_printer_id, paused: branch.paused, acceptCash: branch.accept_cash, listed: branch.listed, transferDetails: branch.transfer_details, openingHours: branch.opening_hours, presets: branch.presets, printing: await autoChoices(db, branch.id) },
     rates: await rates(db, branch.id),
     extraPrices: branch.extra_prices,
   };

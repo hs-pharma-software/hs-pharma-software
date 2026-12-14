@@ -1,9 +1,11 @@
 "use client";
 
-import { AlertTriangle, Banknote, CheckCircle2, Combine, Crop, Download, Eye, FileArchive, FileInput, FileLock, FileOutput, Files, Globe, Hash, Image, ImageDown, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Pause, Play, Printer, PrinterCheck, QrCode, ScanLine, ScanText, Scissors, Settings as Cog, Signature, SquarePen, Stamp, Tags, Unlock, WandSparkles, Users, Wallet } from "lucide-react";
+import { AlertTriangle, Banknote, CheckCircle2, Combine, Crop, Download, Eye, FileArchive, FileInput, FileLock, FileOutput, Files, Globe, Hash, Image, ImageDown, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Move, Pause, Play, Printer, PrinterCheck, QrCode, ScanLine, ScanText, Scissors, Settings as Cog, Signature, SquarePen, Stamp, Tags, Unlock, WandSparkles, Users, Wallet } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { useEffect, useState } from "react";
+import { PHOTO_SIZES } from "../../layout.ts";
 import { SHOP_TOOLS } from "../../shop-tools.ts";
+import { Adjust } from "../../ui/adjust.tsx";
 import { api, Header, Problem, rupees, useAction, useLoad } from "../../ui/client.tsx";
 
 type Tab = "overview" | "queue" | "printers" | "rates" | "qr" | "staff" | "settings";
@@ -68,7 +70,7 @@ const describe = (j: any) =>
     `${j.printed_pages} page${j.printed_pages === 1 ? "" : "s"}`,
     `${j.sheets} sheet${j.sheets === 1 ? "" : "s"}`,
     j.options.copies > 1 ? `${j.options.copies} copies` : "",
-    j.options.paper,
+    j.options.photoSize ? "" : j.options.paper,
     j.options.pages !== "all" ? `pages ${j.options.pages}` : "",
   ].filter(Boolean).join(" · ");
 
@@ -79,12 +81,17 @@ function JobTags({ o }: { o: any }) {
       <span className="tag">{o.duplex === "none" ? "Single side" : "Double sided"}</span>
       <span className="tag">{o.colour ? "Colour" : "B&W"}</span>
       <span className={`tag${o.media === "photo" ? " warn" : ""}`}>{o.media === "photo" ? "Photo paper" : "Plain paper"}</span>
+      {o.photoSize && <span className="tag warn">{sizeName(o.photoSize)}</span>}
+      {o.finish && <span className="tag">{o.finish === "matte" ? "Matte" : "Glossy"}</span>}
       {o.quality === "high" && <span className="tag warn">High quality</span>}
+      {o.layout && <span className="tag">Adjusted on screen</span>}
     </div>
   );
 }
 
-function JobSettings({ job, presets, busy, change }: { job: any; presets: any; busy: boolean; change: (patch: object) => void }) {
+const sizeName = (id: string) => PHOTO_SIZES.find((s) => s.id === id)?.label ?? id;
+
+function JobSettings({ job, presets, printing, busy, change, resize }: { job: any; presets: any; printing: any; busy: boolean; change: (patch: object) => void; resize: (patch: object) => void }) {
   const o = job.options;
   const media = o.media ?? "plain";
   const group = (label: string, value: unknown, choices: [unknown, string, object][]) => (
@@ -94,22 +101,34 @@ function JobSettings({ job, presets, busy, change }: { job: any; presets: any; b
       ))}
     </div>
   );
+  const sizes: string[] = printing?.sizes ?? [];
   return (
     <div className="job-settings">
       {group("Sides", o.duplex === "none", [[true, "Single side", { duplex: "none" }], [false, "Double sided", { duplex: "long" }]])}
       {group("Colour", !!o.colour, [[false, "B&W", { colour: false }], [true, "Colour", { colour: true }]])}
-      {(presets?.photo_normal || media === "photo") && group("Paper type", media, [["plain", "Plain paper", { media: "plain", quality: "normal" }], ["photo", "Photo paper", { media: "photo", quality: "normal" }]])}
-      {(presets?.[`${media}_high`] || o.quality === "high") && group("Print quality", o.quality ?? "normal", [["normal", "Normal quality", { quality: "normal" }], ["high", "High quality", { quality: "high" }]])}
+      {(printing?.photo || presets?.photo_normal || media === "photo") && group("Paper type", media, [["plain", "Plain paper", { media: "plain", quality: "normal" }], ["photo", "Photo paper", { media: "photo", quality: "normal" }]])}
+      {media === "photo" && printing?.photo && group("Surface", o.finish ?? "glossy", [["glossy", "Glossy", { finish: "glossy" }], ["matte", "Matte", { finish: "matte" }]])}
+      {media === "photo" && sizes.length > 0 && (
+        <div className="choices" role="group" aria-label="Photo paper size">
+          {PHOTO_SIZES.filter((s) => sizes.includes(s.id)).map((s) => (
+            <button key={s.id} type="button" disabled={busy} aria-pressed={(o.photoSize ?? o.paper) === s.id} onClick={() => resize({ photoSize: s.id })}>{s.label}</button>
+          ))}
+        </div>
+      )}
+      {media === "photo" && !sizes.length && <p className="muted">To choose a photo paper size, keep the latest PrintLey Shop running on the computer with the photo printer.</p>}
+      {(printing?.auto || presets?.[`${media}_high`] || o.quality === "high") && group("Print quality", o.quality ?? "normal", [["normal", "Normal quality", { quality: "normal" }], ["high", "High quality", { quality: "high" }]])}
     </div>
   );
 }
 
-function Queue({ branch, role, presets }: { branch: string; role: string; presets: any }) {
+function Queue({ branch, role, presets, printing }: { branch: string; role: string; presets: any; printing: any }) {
   const { data, error, reload } = useLoad<any[]>(`/shop/queue?branch=${branch}`, 5000);
   const action = useAction();
   const [editing, setEditing] = useState("");
+  const [adjusting, setAdjusting] = useState("");
   const money = role !== "counter";
   const send = (path: string, body: unknown) => action.run(async () => { await api(path, { body }); await reload(); });
+  const adjusted = (data ?? []).flatMap((o) => o.jobs).find((j: any) => j.id === adjusting);
   const held = (o: any) => o.pay_state === "paid" && o.jobs.some((j: any) => j.state === "held" && !j.by_hand);
   const byHand = (o: any) => o.pay_state === "paid" && o.jobs.some((j: any) => j.state === "held" && j.by_hand);
   const waiting = (o: any) => held(o) || byHand(o) || !!o.problem || ["awaiting_cash", "verifying", "refund_required", "refund_pending"].includes(o.pay_state) || o.jobs.some((j: any) => ["needs_attention", "failed"].includes(j.state));
@@ -143,8 +162,15 @@ function Queue({ branch, role, presets }: { branch: string; role: string; preset
                 {j.state === "held" && !j.by_hand && (o.pay_state === "awaiting_cash" || o.pay_state === "paid") && (
                   <button type="button" className="ghost" aria-expanded={editing === j.id} onClick={() => setEditing(editing === j.id ? "" : j.id)}><Cog size={18} aria-hidden /> Print settings</button>
                 )}
+                {j.can_view && j.state === "held" && !j.by_hand && (o.pay_state === "awaiting_cash" || o.pay_state === "paid") && (
+                  <button type="button" className="ghost" onClick={() => setAdjusting(j.id)}><Move size={18} aria-hidden /> Adjust on screen</button>
+                )}
               </div>
-              {editing === j.id && j.state === "held" && <JobSettings job={j} presets={presets} busy={action.busy} change={(patch) => send(`/shop/jobs/${j.id}/settings`, patch)} />}
+              {editing === j.id && j.state === "held" && (
+                <JobSettings job={j} presets={presets} printing={printing} busy={action.busy} change={(patch) => send(`/shop/jobs/${j.id}/settings`, patch)}
+                  // A new photo size: save it, then show how the page sits on it.
+                  resize={(patch) => action.run(async () => { await api(`/shop/jobs/${j.id}/settings`, { body: patch }); await reload(); setAdjusting(j.id); })} />
+              )}
               {j.detail && <div className="muted">{j.detail}</div>}
               {j.by_hand && j.state === "held" && o.pay_state !== "paid" && (
                 <div className="note">The customer wants you to print this file yourself. Mark the order paid, then you can download it.</div>
@@ -213,6 +239,10 @@ function Queue({ branch, role, presets }: { branch: string; role: string; preset
           {o.pay_state === "expired" && <span className="tag warn">Expired unpaid</span>}
         </section>
       ))}
+      {adjusted && (
+        <Adjust key={`${adjusted.id}-${adjusted.options.photoSize ?? adjusted.options.paper}`} jobId={adjusted.id} options={adjusted.options} busy={action.busy} onClose={() => setAdjusting("")}
+          onSave={(layout) => action.run(async () => { await api(`/shop/jobs/${adjusted.id}/settings`, { body: { layout } }); await reload(); setAdjusting(""); })} />
+      )}
     </>
   );
 }
@@ -248,7 +278,7 @@ function Printers({ shop, reload: reloadShop }: { shop: any; reload: () => void 
       {!!data?.printers.length && (
         <section className="card">
           <h2>Paper settings</h2>
-          <p className="muted">Set up each kind of paper once. In Windows, add your printer a second time, name it for the paper (for example &ldquo;Epson Photo Paper&rdquo;), set its paper type, quality and tray under Printing preferences, then choose it here. Customers see only the choices you set.</p>
+          <p className="muted">PrintLey Shop sets paper type, quality and photo size on the printer for each job by itself, so these can stay &ldquo;Not offered&rdquo;. Use them to offer photo paper or high quality to customers, or to keep a separate printer for it. In Windows, add your printer a second time, name it for the paper (for example &ldquo;Epson Photo Paper&rdquo;), set its paper type, quality and tray under Printing preferences, then choose it here. Customers see only the choices you set.</p>
           <div className="grid">
             {([["photo_normal", "Photo paper"], ["photo_high", "Photo paper, high quality"], ["plain_high", "Plain paper, high quality"]] as const).map(([key, label]) => (
               <label key={key}>{label}
@@ -309,6 +339,7 @@ function Rates({ branch, rates, extra, reload }: { branch: string; rates: any[];
     "high.photo": rs(extra.high?.photo),
     ...Object.fromEntries(["bw", "bwBulk", "colour", "colourBulk"].map((k) => [`cnic.${k}`, rs(extra.cnic?.[k])])),
     ...Object.fromEntries(["plain", "photo"].flatMap((m) => PHOTO_COUNTS.map((n) => [`photos.${m}.${n}`, rs(extra.photos?.[m]?.[n])]))),
+    ...Object.fromEntries(PHOTO_SIZES.map((s) => [`size.${s.id}`, rs(extra.photoSizes?.[s.id])])),
   }));
   const action = useAction();
   const [saved, setSaved] = useState(false);
@@ -330,6 +361,7 @@ function Rates({ branch, rates, extra, reload }: { branch: string; rates: any[];
             high: { plain: paisa("high.plain"), photo: paisa("high.photo") },
             cnic: { bw: paisa("cnic.bw"), bwBulk: paisa("cnic.bwBulk"), colour: paisa("cnic.colour"), colourBulk: paisa("cnic.colourBulk") },
             photos: { plain: sheet("plain"), photo: sheet("photo") },
+            photoSizes: Object.fromEntries(PHOTO_SIZES.map((s) => [s.id, paisa(`size.${s.id}`)])),
           },
         },
       });
@@ -352,6 +384,11 @@ function Rates({ branch, rates, extra, reload }: { branch: string; rates: any[];
         <h2>Photo paper, per printed page (Rs)</h2>
         <p className="muted">Choose the photo paper printer under Printers &rsaquo; Paper settings.</p>
         <div className="grid">{combos(["A4"]).map(([paper, colour, duplex, label]) => box(key("photo", paper, colour, duplex), label))}</div>
+      </section>
+      <section className="card">
+        <h2>Photo paper by size, per print (Rs)</h2>
+        <p className="muted">Used when you choose a photo size at the counter. Empty means the photo paper page price above.</p>
+        <div className="grid">{PHOTO_SIZES.map((s) => box(`size.${s.id}`, s.label))}</div>
       </section>
       <section className="card">
         <h2>High quality, extra per page (Rs)</h2>
@@ -623,7 +660,7 @@ export default function Portal() {
                 )}
               </>
             )}
-            {tab === "queue" && <Queue branch={d.branch.id} role={role} presets={d.branch.presets} />}
+            {tab === "queue" && <Queue branch={d.branch.id} role={role} presets={d.branch.presets} printing={d.branch.printing} />}
             {tab === "printers" && <Printers key={d.branch.id} shop={d.branch} reload={overview.reload} />}
             {tab === "rates" && <Rates key={d.branch.id} branch={d.branch.id} rates={d.rates} extra={d.extraPrices ?? {}} reload={overview.reload} />}
             {tab === "qr" && <Standee name={d.branch.name} slug={d.branch.slug} />}

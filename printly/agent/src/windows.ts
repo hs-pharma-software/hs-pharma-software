@@ -9,8 +9,11 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { PDFDocument, StandardFonts } from "pdf-lib";
+import { PHOTO_SIZES } from "../../src/layout.ts";
 import { NotSent } from "./agent.ts";
 import type { Driver, PrinterInfo, PrintOptions } from "./agent.ts";
+import { hasPhotoPaper, needsSetUp, photoSizes, pickSettings } from "./settings.ts";
+import type { Features } from "./settings.ts";
 
 function powershell(script: string, env: Record<string, string> = {}, timeout = 60_000): Promise<string> {
   return new Promise((resolve, reject) =>
@@ -24,6 +27,104 @@ function powershell(script: string, env: Record<string, string> = {}, timeout = 
 }
 
 const STATUS = `ConvertTo-Json -InputObject @(Get-Printer | ForEach-Object { [pscustomobject]@{ name = $_.Name; status = [string]$_.PrinterStatus; offline = [bool]$_.WorkOffline } }) -Compress`;
+
+// The print schema's view of a driver: every setting it has and the choices for
+// each. Printers on another computer are reached through that computer.
+const QUEUE = `
+Add-Type -AssemblyName System.Printing, ReachFramework
+function Get-Queue($name) {
+  $parts = $name.Split([char[]]@([char]92), [StringSplitOptions]::RemoveEmptyEntries)
+  if ($name.StartsWith([string][char]92) -and $parts.Count -eq 2) {
+    return (New-Object System.Printing.PrintServer(([string][char]92 * 2) + $parts[0])).GetPrintQueue($parts[1])
+  }
+  return (New-Object System.Printing.LocalPrintServer).GetPrintQueue($name)
+}
+function Get-Schema($queue) { $x = New-Object Xml; $x.Load($queue.GetPrintCapabilitiesAsXml()); $x.DocumentElement }
+function Get-Children($node, $kind) { @($node.ChildNodes | Where-Object { $_.LocalName -eq $kind }) }
+function Get-Number($option, $names) {
+  $p = Get-Children $option 'ScoredProperty' | Where-Object { ($_.GetAttribute('name') -split ':')[-1] -eq $names } | Select-Object -First 1
+  if ($p) { [long]('0' + $p.InnerText.Trim()) }
+}
+function Get-Features($queue) {
+  $found = @{}
+  foreach ($f in Get-Children (Get-Schema $queue) 'Feature') {
+    $short = ($f.GetAttribute('name') -split ':')[-1]
+    if ($short -notin 'PageMediaType','PageMediaSize','PageOutputQuality','PagePhotoPrintingIntent','PageResolution','PageBorderless') { continue }
+    $options = @(Get-Children $f 'Option' | Where-Object { $_.GetAttribute('name') } | ForEach-Object {
+      $label = Get-Children $_ 'Property' | Where-Object { $_.GetAttribute('name') -like '*:DisplayName' } | Select-Object -First 1
+      $w = Get-Number $_ 'MediaSizeWidth'; if ($null -eq $w) { $w = Get-Number $_ 'ResolutionX' }
+      $h = Get-Number $_ 'MediaSizeHeight'; if ($null -eq $h) { $h = Get-Number $_ 'ResolutionY' }
+      @{ name = $_.GetAttribute('name'); label = if ($label) { $label.InnerText.Trim() } else { '' }; width = $w; height = $h }
+    })
+    $found[$short] = @{ name = $f.GetAttribute('name'); options = $options }
+  }
+  $found
+}`;
+
+const FEATURES = `${QUEUE}
+ConvertTo-Json -InputObject (Get-Features (Get-Queue $env:PRINTLY_PRINTER)) -Depth 6 -Compress`;
+
+// The person's own printing preferences for that printer are changed (no
+// administrator rights needed), after being written down so they can be put back.
+const SET_UP = `${QUEUE}
+$queue = Get-Queue $env:PRINTLY_PRINTER
+$schema = Get-Schema $queue
+$picks = ConvertFrom-Json $env:PRINTLY_PICKS
+$doc = New-Object Xml
+$psf = 'http://schemas.microsoft.com/windows/2003/08/printing/printschemaframework'
+$ticket = $doc.CreateElement('psf', 'PrintTicket', $psf)
+[void]$doc.AppendChild($ticket)
+$ticket.SetAttribute('version', '1')
+foreach ($a in @($schema.Attributes)) { if ($a.Name -like 'xmlns:*' -and $a.Name -ne 'xmlns:psf') { [void]$ticket.SetAttributeNode($doc.ImportNode($a, $true)) } }
+foreach ($pick in $picks) {
+  $f = Get-Children $schema 'Feature' | Where-Object { $_.GetAttribute('name') -eq $pick.feature } | Select-Object -First 1
+  $o = Get-Children $f 'Option' | Where-Object { $_.GetAttribute('name') -eq $pick.option } | Select-Object -First 1
+  $copy = $doc.ImportNode($o, $true)
+  foreach ($p in Get-Children $copy 'Property') { [void]$copy.RemoveChild($p) }
+  $copy.RemoveAttribute('constrained')
+  $feature = $doc.CreateElement('psf', 'Feature', $psf)
+  $feature.SetAttribute('name', $pick.feature)
+  [void]$feature.AppendChild($copy)
+  [void]$ticket.AppendChild($feature)
+}
+$delta = New-Object IO.MemoryStream
+$doc.Save($delta); $delta.Position = 0
+$before = $queue.UserPrintTicket
+if (-not $before) { $before = $queue.DefaultPrintTicket }
+$saved = New-Object IO.MemoryStream
+$before.SaveTo($saved)
+ConvertTo-Json -InputObject @{ printer = $env:PRINTLY_PRINTER; ticket = [Convert]::ToBase64String($saved.ToArray()) } -Compress | Set-Content -LiteralPath $env:PRINTLY_BACKUP -Encoding UTF8
+$queue.UserPrintTicket = $queue.MergeAndValidatePrintTicket($before, (New-Object System.Printing.PrintTicket($delta))).ValidatedPrintTicket
+$queue.Commit()`;
+
+const PUT_BACK = `${QUEUE}
+$was = Get-Content -LiteralPath $env:PRINTLY_BACKUP -Raw | ConvertFrom-Json
+$queue = Get-Queue $was.printer
+$queue.UserPrintTicket = New-Object System.Printing.PrintTicket((New-Object IO.MemoryStream(,[Convert]::FromBase64String($was.ticket))))
+$queue.Commit()
+Remove-Item -LiteralPath $env:PRINTLY_BACKUP`;
+
+const backupFile = () => join(tmpdir(), "printly-printer-before.json");
+
+export const printerFeatures = async (printer: string) => JSON.parse(await powershell(FEATURES, { PRINTLY_PRINTER: printer }, 120_000)) as Features;
+
+/** Puts a printer's own settings back, also after a restart in the middle of a job. */
+export async function restorePrinter() {
+  if (!existsSync(backupFile())) return;
+  try {
+    await powershell(PUT_BACK, { PRINTLY_BACKUP: backupFile() });
+  } catch {
+    /* the printer is away; tried again before the next job */
+  }
+}
+
+/** Sets the printer up for this job's paper type, quality and size. */
+export async function setUpPrinter(printer: string, options: PrintOptions) {
+  await restorePrinter();
+  const picks = pickSettings(await printerFeatures(printer), options);
+  if (options.photoSize && !picks.some((p) => /PageMediaSize$/.test(p.feature))) throw new Error("This printer has no paper setting for that photo size");
+  if (picks.length) await powershell(SET_UP, { PRINTLY_PRINTER: printer, PRINTLY_PICKS: JSON.stringify(picks), PRINTLY_BACKUP: backupFile() });
+}
 
 // Asking a driver what it can do takes seconds each: new printers are asked
 // together in one go, and each answer is remembered. Names travel as JSON in an
@@ -48,7 +149,12 @@ async function learnCapabilities(names: string[]) {
   if (!fresh.length) return;
   try {
     const rows = JSON.parse(await powershell(CAPABILITIES, { PRINTLY_PRINTERS: JSON.stringify(fresh) }, 180_000)) as { name: string; colour: boolean; duplex: boolean; paper: string[] }[];
-    for (const c of rows) known.set(c.name, { colour: c.colour, duplex: c.duplex, paper: Object.keys(PAPER_KINDS).filter((k) => c.paper.includes(PAPER_KINDS[k])) });
+    for (const c of rows) {
+      const basic = { colour: c.colour, duplex: c.duplex, paper: Object.keys(PAPER_KINDS).filter((k) => c.paper.includes(PAPER_KINDS[k])) };
+      // A driver that can't be asked about paper types still prints in the everyday way.
+      const more = await printerFeatures(c.name).then((f) => ({ auto: true, photo: hasPhotoPaper(f), sizes: photoSizes(f) as string[] }), () => ({}));
+      known.set(c.name, { ...basic, ...more });
+    }
   } catch {
     /* try again at the next heartbeat */
   }
@@ -71,12 +177,14 @@ export function printSettings(o: PrintOptions): string {
   if (o.pages !== "all" && !/^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*$/.test(o.pages)) throw new NotSent("Bad page range");
   if (!Number.isInteger(o.copies) || o.copies < 1 || o.copies > 999) throw new NotSent("Bad number of copies");
   if (!PAPER_KINDS[o.paper]) throw new NotSent("Unknown paper size");
+  if (o.photoSize && !PHOTO_SIZES.some((s) => s.id === o.photoSize)) throw new NotSent("Unknown photo size");
   const parts = [
     ...(o.pages === "all" ? [] : [o.pages]),
     `${o.copies}x`,
     o.duplex === "long" ? "duplexlong" : o.duplex === "short" ? "duplexshort" : "simplex",
     o.colour ? "color" : "monochrome",
-    `paper=${o.paper.toLowerCase()}`,
+    // A photo size is set on the printer itself; naming a paper here would undo it.
+    ...(o.photoSize ? [] : [`paper=${o.paper.toLowerCase()}`]),
     o.scaling === "actual" ? "noscale" : "fit",
     ...(o.orientation === "auto" ? [] : [o.orientation]),
   ];
@@ -115,7 +223,22 @@ export const windowsDriver: Driver = {
   },
 
   async print(file, printer, options) {
-    await send(file, printer, printSettings(options));
+    const settings = printSettings(options);
+    if (!needsSetUp(options)) {
+      await restorePrinter();
+      return send(file, printer, settings);
+    }
+    try {
+      try {
+        await setUpPrinter(printer, options);
+      } catch (e) {
+        // Nothing has been printed: better to stop than to use the wrong paper.
+        throw new NotSent(`The printer couldn't be set up: ${e instanceof Error ? e.message : e}`);
+      }
+      await send(file, printer, settings);
+    } finally {
+      await restorePrinter();
+    }
   },
 
   async watch(file, printer) {
