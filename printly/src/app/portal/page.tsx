@@ -1,17 +1,18 @@
 "use client";
 
-import { AlertTriangle, Banknote, CheckCircle2, Combine, Crop, Download, Eye, FileArchive, FileInput, FileLock, FileOutput, Files, Globe, Hash, Image, ImageDown, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Move, Pause, Play, Printer, PrinterCheck, QrCode, ScanLine, ScanText, Scissors, Settings as Cog, Signature, SquarePen, Stamp, Tags, Unlock, WandSparkles, Users, Wallet } from "lucide-react";
+import { AlertTriangle, Banknote, CheckCircle2, Combine, Crop, Download, Eye, FileArchive, FilePen, FileInput, FileLock, FileOutput, Files, Globe, Hash, Image, ImageDown, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Move, Pause, Play, Printer, PrinterCheck, QrCode, ScanLine, ScanText, Scissors, Settings as Cog, Signature, SquarePen, Stamp, Tags, Unlock, WandSparkles, Users, Wallet } from "lucide-react";
 import qrcode from "qrcode-generator";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PHOTO_SIZES } from "../../layout.ts";
 import { SHOP_TOOLS } from "../../shop-tools.ts";
 import { Adjust } from "../../ui/adjust.tsx";
 import { api, Header, Problem, rupees, useAction, useLoad } from "../../ui/client.tsx";
 
-type Tab = "overview" | "queue" | "printers" | "rates" | "qr" | "staff" | "settings";
+type Tab = "overview" | "queue" | "studio" | "printers" | "rates" | "qr" | "staff" | "settings";
 const TABS: [Tab, string, string[], typeof Printer][] = [
   ["overview", "Overview", ["owner", "manager", "counter"], LayoutDashboard],
   ["queue", "Queue", ["owner", "manager", "counter"], ListOrdered],
+  ["studio", "Print a file", ["owner", "manager", "counter"], FilePen],
   ["printers", "Printers", ["owner", "manager"], Printer],
   ["rates", "Prices", ["owner", "manager"], Tags],
   ["qr", "QR standee", ["owner", "manager"], QrCode],
@@ -20,7 +21,7 @@ const TABS: [Tab, string, string[], typeof Printer][] = [
 ];
 
 const TOOL_ICONS: Record<string, typeof Printer> = {
-  scan: ScanLine, pictures: WandSparkles, "compress-jpg": ImageDown, "convert-jpg": Image, merge: Combine, split: Scissors,
+  studio: FilePen, scan: ScanLine, pictures: WandSparkles, "compress-jpg": ImageDown, "convert-jpg": Image, merge: Combine, split: Scissors,
   organize: Files, compress: FileArchive, convert: FileOutput, ocr: ScanText, crop: Crop, sign: Signature,
   watermark: Stamp, numbers: Hash, forms: SquarePen, html: Globe, protect: FileLock, unlock: Unlock,
 };
@@ -119,6 +120,33 @@ function JobSettings({ job, presets, printing, busy, change, resize }: { job: an
       {(printing?.auto || presets?.[`${media}_high`] || o.quality === "high") && group("Print quality", o.quality ?? "normal", [["normal", "Normal quality", { quality: "normal" }], ["high", "High quality", { quality: "high" }]])}
     </div>
   );
+}
+
+/** "Print a file": the shop's own tool for a file from this computer. It is a page of its own inside the portal, which the portal answers when it
+ * needs this computer's printers (the Windows app only) or a Word file turned into a PDF. */
+function Studio() {
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    const listen = async (e: MessageEvent) => {
+      const m = e.data;
+      if (e.source !== frame.current?.contentWindow || e.origin !== location.origin || !m || m.printley !== "studio" || typeof m.id !== "number") return;
+      const app = (window as any).printleyShop;
+      const reply = (value?: unknown, error?: string) => frame.current?.contentWindow?.postMessage({ printley: "reply", id: m.id, value, error }, location.origin);
+      try {
+        if (m.op === "abilities") reply({ printers: !!app?.printers, word: !!app?.wordToPdf });
+        else if (!app) reply(undefined, "This works in the PrintLey Shop Windows app.");
+        else if (m.op === "printers") reply(await app.printers());
+        else if (m.op === "print") reply(await app.print({ pdf: m.pdf, settings: m.settings }));
+        else if (m.op === "word") reply(await app.wordToPdf({ name: m.name, bytes: m.bytes }));
+        else reply(undefined, "Not allowed");
+      } catch (err) {
+        reply(undefined, (err as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+      }
+    };
+    window.addEventListener("message", listen);
+    return () => window.removeEventListener("message", listen);
+  }, []);
+  return <iframe ref={frame} className="studio-frame" title="Print a file" src="/tools/index.html?embed=1#studio" />;
 }
 
 function Queue({ branch, role, presets, printing }: { branch: string; role: string; presets: any; printing: any }) {
@@ -660,6 +688,8 @@ export default function Portal() {
                 )}
               </>
             )}
+            {tab === "studio" && !d.tenant.tools_off.includes("studio") && <Studio />}
+            {tab === "studio" && d.tenant.tools_off.includes("studio") && <section className="card"><h2>Print a file</h2><p className="muted">PrintLey has switched this off for your shop. Contact PrintLey support to turn it on.</p></section>}
             {tab === "queue" && <Queue branch={d.branch.id} role={role} presets={d.branch.presets} printing={d.branch.printing} />}
             {tab === "printers" && <Printers key={d.branch.id} shop={d.branch} reload={overview.reload} />}
             {tab === "rates" && <Rates key={d.branch.id} branch={d.branch.id} rates={d.rates} extra={d.extraPrices ?? {}} reload={overview.reload} />}

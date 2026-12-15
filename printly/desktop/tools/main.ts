@@ -8,88 +8,11 @@ import type { Box, Field, Word } from "./pdf.ts";
 import { draw, encode, FILTERS, untouched } from "./picture.ts";
 import { fitPicture, PDF_STEPS } from "./target.ts";
 import type { Edit, Filter, ImageType } from "./picture.ts";
+import { $, base, busy, button, bytesOf, field, h, range, run, save, say, select, size, text, tick } from "./ui.ts";
+import { studio } from "./studio.ts";
 
-declare global {
-  interface Window {
-    tools: {
-      info(): Promise<{ folder: string; off?: string[] }>;
-      chooseFolder(): Promise<string>;
-      openFolder(): Promise<void>;
-      save(file: { name: string; bytes: Uint8Array }): Promise<string>;
-      scanners(): Promise<{ id: string; name: string }[]>;
-      scan(options: { device: string; dpi: number; mode: number }): Promise<Uint8Array>;
-      htmlToPdf(source: { url?: string; file?: string }): Promise<Uint8Array>;
-      pathOf(file: File): string;
-    };
-    Module: (options: object) => Promise<any>;
-  }
-}
 
 pdfjs.GlobalWorkerOptions.workerSrc = "pdf.worker.min.mjs";
-
-// ── Small helpers ──
-
-type Child = Node | string | null | undefined | false;
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, any> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
-    else if (key in el) (el as any)[key] = value;
-    else el.setAttribute(key, value);
-  }
-  el.append(...(children.filter(Boolean) as (Node | string)[]));
-  return el;
-}
-const $ = (id: string) => document.getElementById(id)!;
-const size = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-const base = (name: string) => name.replace(/\.[^.]+$/, "");
-const bytesOf = async (file: Blob) => new Uint8Array(await file.arrayBuffer());
-
-function say(text: string, kind: "" | "good" | "bad" = "") {
-  const box = $("message");
-  box.textContent = text;
-  box.className = `message ${kind}`;
-  box.hidden = !text;
-}
-
-/** Runs a job once at a time, showing what it is doing and why it failed. */
-let working = false;
-async function run(job: () => Promise<void>) {
-  if (working) return;
-  working = true;
-  document.body.classList.add("busy");
-  say("Working…");
-  try {
-    await job();
-    if ($("message").textContent === "Working…") say("");
-  } catch (e) {
-    say((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""), "bad");
-  } finally {
-    working = false;
-    document.body.classList.remove("busy");
-  }
-}
-
-async function save(name: string, bytes: Uint8Array) {
-  const path = await window.tools.save({ name, bytes });
-  $("saved").prepend(h("li", {}, h("span", {}, path), h("small", {}, size(bytes.length))));
-  $("saved-box").hidden = false;
-  say(`Saved: ${path}`, "good");
-}
-
-const button = (label: string, onclick: () => void, kind = "") => h("button", { type: "button", className: kind, onclick }, label);
-const field = (label: string, control: HTMLElement) => h("label", { className: "field" }, h("span", {}, label), control);
-const select = (options: [string, string][], value = options[0][0]) => {
-  const el = h("select", {}, ...options.map(([v, text]) => h("option", { value: v }, text)));
-  el.value = value;
-  return el;
-};
-const text = (props: Record<string, any> = {}) => h("input", { type: "text", ...props });
-const range = (min: number, max: number, value: number, step = 1) => h("input", { type: "range", min: String(min), max: String(max), step: String(step), value: String(value) });
-const tick = (label: string, checked = false) => {
-  const input = h("input", { type: "checkbox", checked });
-  return { input, row: h("label", { className: "tick" }, input, label) };
-};
 
 /** A place to drop files, or click to choose them. */
 function drop(accept: string, many: boolean, take: (files: File[]) => void) {
@@ -805,6 +728,7 @@ const TOOLS: { group: string; id: string; title: string; about: string; build: (
   { group: "Scan & pictures", id: "pictures", title: "Enhance pictures", about: "Make any photo clearer to print, crop and rotate it, and save as PDF or pictures.", build: pictureTool(false) },
   { group: "Scan & pictures", id: "compress-jpg", title: "Compress JPG", about: "Make pictures smaller to send or upload.", build: compressPictures },
   { group: "Scan & pictures", id: "convert-jpg", title: "Convert pictures", about: "Change JPG pictures into PDF, PNG, WEBP or BMP.", build: convertPictures },
+  { group: "Print & edit", id: "studio", title: "Print a file", about: "Open a PDF, picture or Word file, change it, and print it.", build: studio },
   { group: "PDF", id: "merge", title: "Merge PDF", about: "Join several PDFs into one, in the order you choose.", build: mergeTool },
   { group: "PDF", id: "split", title: "Split PDF", about: "Cut a PDF into several files.", build: splitTool },
   { group: "PDF", id: "organize", title: "Organize pages", about: "Move, turn or remove pages.", build: organizeTool },
@@ -840,7 +764,7 @@ function buildMenu() {
   $("menu").replaceChildren();
   for (const tool of allowed()) {
     if (tool.group !== group) $("menu").append(h("h2", {}, (group = tool.group)));
-    $("menu").append(h("button", { type: "button", "data-id": tool.id, onclick: () => !working && openTool(tool.id) }, tool.title));
+    $("menu").append(h("button", { type: "button", "data-id": tool.id, onclick: () => !busy() && openTool(tool.id) }, tool.title));
   }
 }
 const showFolder = (folder: string) => ($("folder").textContent = folder);
@@ -849,7 +773,7 @@ $("open-folder").addEventListener("click", () => void window.tools.openFolder())
 // A file dropped beside the drop area must not replace the window.
 for (const type of ["dragover", "drop"]) document.addEventListener(type, (e) => e.preventDefault());
 // The phone app, the website's tiles and the Windows app name the tool in the address.
-window.addEventListener("hashchange", () => !working && openTool(location.hash.slice(1)));
+window.addEventListener("hashchange", () => !busy() && openTool(location.hash.slice(1)));
 window.tools.info().then(
   (i) => {
     off = i.off ?? [];

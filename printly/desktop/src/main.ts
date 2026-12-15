@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { client, createAgent } from "../../agent/src/agent.ts";
 import type { Client } from "../../agent/src/agent.ts";
 import { protect, sumatraPath, unprotect, windowsDriver } from "../../agent/src/windows.ts";
+import { actions as studio } from "./studio.ts";
 import { openTools, registerToolsScheme, setupTools } from "./tools.ts";
 
 // The PDF printer that comes inside the installer, used before any copy already on the computer.
@@ -151,6 +152,9 @@ const handlers: Record<string, (value: any) => Promise<unknown>> = {
   async tools() {
     openTools();
   },
+  async studio() {
+    openTools("studio");
+  },
   async getRenderer() {
     await shell.openExternal("https://www.sumatrapdfreader.org/download-free-pdf-viewer");
   },
@@ -200,9 +204,15 @@ else {
       if (!connection || event.sender !== orders?.webContents || new URL(event.senderFrame?.url ?? "about:blank").origin !== new URL(connection.server).origin) throw new Error("Not allowed");
       openTools(String(id));
     });
+    // "Print a file" in the portal: this computer's printers, printing, and Word to PDF.
+    ipcMain.handle("portal:studio", (event, name, value) => {
+      if (!connection || event.sender !== orders?.webContents || new URL(event.senderFrame?.url ?? "about:blank").origin !== new URL(connection.server).origin) throw new Error("Not allowed");
+      if (typeof name !== "string" || !Object.hasOwn(studio, name)) throw new Error("Not allowed");
+      return studio[name](value);
+    });
     tray = new Tray(nativeImage.createFromPath(join(root, "ui", "icon.png")).resize({ width: 16, height: 16 }));
     tray.setToolTip("PrintLey Shop");
-    tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open PrintLey Shop", click: show }, { label: "Scan and PDF tools", click: () => openTools() }, { label: "Quit (printing stops)", click: () => app.quit() }]));
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open PrintLey Shop", click: show }, { label: "Print a file", click: () => openTools("studio") }, { label: "Scan and PDF tools", click: () => openTools() }, { label: "Quit (printing stops)", click: () => app.quit() }]));
     tray.on("click", show);
     await resume();
     show();

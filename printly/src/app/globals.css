@@ -363,3 +363,6 @@ html { scroll-behavior: smooth; }
 .job-tags { gap: .35rem; margin: .35rem 0; }
 .job-settings { margin-top: .6rem; }
 .job-settings .choices { margin-bottom: .5rem; }
+
+/* Print a file: a page of the tools inside the portal */
+.studio-frame { display: block; width: 100%; height: calc(100vh - 230px); min-height: 560px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: var(--shadow-sm); }

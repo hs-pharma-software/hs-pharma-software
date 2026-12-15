@@ -1,7 +1,7 @@
 {
   "name": "printley-desktop",
   "productName": "PrintLey Shop",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "author": "Mavin",
   "description": "PrintLey for print shops: printers, orders and automatic printing",
@@ -20,6 +20,7 @@
     "electron": "^38.8.6",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.25.12",
+    "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",
     "tesseract.js": "^7.0.0"
   },

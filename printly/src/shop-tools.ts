@@ -1,5 +1,6 @@
 /** The scan and PDF tools a shop can use. The ids match desktop/tools/main.ts. */
 export const SHOP_TOOLS: { id: string; title: string; about: string }[] = [
+  { id: "studio", title: "Print a file", about: "Open a PDF, picture or Word file, change it and print it" },
   { id: "scan", title: "Scan from scanner", about: "In the Windows app" },
   { id: "pictures", title: "Enhance pictures", about: "Make a photo print clearly" },
   { id: "compress-jpg", title: "Compress JPG", about: "Make pictures smaller" },

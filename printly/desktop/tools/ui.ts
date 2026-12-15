@@ -1,0 +1,108 @@
+declare global {
+  interface Window {
+    tools: {
+      info(): Promise<{ folder: string; off?: string[] }>;
+      chooseFolder(): Promise<string>;
+      openFolder(): Promise<void>;
+      save(file: { name: string; bytes: Uint8Array }): Promise<string>;
+      scanners(): Promise<{ id: string; name: string }[]>;
+      scan(options: { device: string; dpi: number; mode: number }): Promise<Uint8Array>;
+      htmlToPdf(source: { url?: string; file?: string }): Promise<Uint8Array>;
+      pathOf(file: File): string;
+      /** Only in the Windows app: this computer's printers, printing, and Word to PDF. */
+      printers?(): Promise<PrinterRow[]>;
+      print?(job: { pdf: Uint8Array; settings: PrintSettings }): Promise<void>;
+      wordToPdf?(file: { name: string; bytes: Uint8Array }): Promise<Uint8Array>;
+    };
+    Module: (options: object) => Promise<any>;
+  }
+}
+
+// ── Small helpers ──
+
+type Child = Node | string | null | undefined | false;
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, any> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (key in el) (el as any)[key] = value;
+    else el.setAttribute(key, value);
+  }
+  el.append(...(children.filter(Boolean) as (Node | string)[]));
+  return el;
+}
+export const $ = (id: string) => document.getElementById(id)!;
+export const size = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+export const base = (name: string) => name.replace(/\.[^.]+$/, "");
+export const bytesOf = async (file: Blob) => new Uint8Array(await file.arrayBuffer());
+
+export function say(text: string, kind: "" | "good" | "bad" = "") {
+  const box = $("message");
+  box.textContent = text;
+  box.className = `message ${kind}`;
+  box.hidden = !text;
+}
+
+/** Runs a job once at a time, showing what it is doing and why it failed. */
+let working = false;
+/** Whether a job is running. */
+export const busy = () => working;
+export async function run(job: () => Promise<void>) {
+  if (working) return;
+  working = true;
+  document.body.classList.add("busy");
+  say("Working…");
+  try {
+    await job();
+    if ($("message").textContent === "Working…") say("");
+  } catch (e) {
+    say((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""), "bad");
+  } finally {
+    working = false;
+    document.body.classList.remove("busy");
+  }
+}
+
+export async function save(name: string, bytes: Uint8Array) {
+  const path = await window.tools.save({ name, bytes });
+  $("saved").prepend(h("li", {}, h("span", {}, path), h("small", {}, size(bytes.length))));
+  $("saved-box").hidden = false;
+  say(`Saved: ${path}`, "good");
+}
+
+export const button = (label: string, onclick: () => void, kind = "") => h("button", { type: "button", className: kind, onclick }, label);
+export const field = (label: string, control: HTMLElement) => h("label", { className: "field" }, h("span", {}, label), control);
+export const select = (options: [string, string][], value = options[0][0]) => {
+  const el = h("select", {}, ...options.map(([v, text]) => h("option", { value: v }, text)));
+  el.value = value;
+  return el;
+};
+export const text = (props: Record<string, any> = {}) => h("input", { type: "text", ...props });
+export const range = (min: number, max: number, value: number, step = 1) => h("input", { type: "range", min: String(min), max: String(max), step: String(step), value: String(value) });
+export const tick = (label: string, checked = false) => {
+  const input = h("input", { type: "checkbox", checked });
+  return { input, row: h("label", { className: "tick" }, input, label) };
+};
+
+export interface PrinterRow {
+  name: string;
+  ready: boolean;
+  colour: boolean;
+  duplex: boolean;
+  paper: string[];
+  photo: boolean;
+}
+
+export interface PrintSettings {
+  printer: string;
+  copies: number;
+  colour: boolean;
+  duplex: "none" | "long" | "short";
+  paper: string;
+  pages: string;
+  actualSize: boolean;
+  media: "plain" | "photo";
+  quality: "normal" | "high";
+  finish: "glossy" | "matte";
+  photoSize?: string;
+}
