@@ -126,6 +126,25 @@ function JobSettings({ job, presets, printing, busy, change, resize }: { job: an
  * needs this computer's printers (the Windows app only) or a Word file turned into a PDF. */
 function Studio() {
   const frame = useRef<HTMLIFrameElement>(null);
+  // The page fits the window: the frame takes what is left below the tabs, so the page itself never scrolls.
+  useEffect(() => {
+    const fit = () => {
+      const el = frame.current;
+      if (!el) return;
+      const room = window.innerHeight - el.getBoundingClientRect().top - 12;
+      el.style.height = `${Math.max(280, room)}px`;
+      // On a window too short for that, the page scrolls as usual.
+      document.documentElement.style.overflowY = room >= 280 ? "hidden" : lock;
+    };
+    const lock = document.documentElement.style.overflowY;
+    window.scrollTo(0, 0);
+    fit();
+    window.addEventListener("resize", fit);
+    return () => {
+      window.removeEventListener("resize", fit);
+      document.documentElement.style.overflowY = lock;
+    };
+  }, []);
   useEffect(() => {
     const listen = async (e: MessageEvent) => {
       const m = e.data;

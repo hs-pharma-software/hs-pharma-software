@@ -131,7 +131,9 @@ body.web.phone h1 { display: block; }
 
 /* Inside the shop's portal: only the tool itself. */
 body.embed nav, body.embed header, body.embed h1, body.embed .about, body.embed #saved-box { display: none; }
-body.embed main { padding: 6px 8px 8px; }
+body.embed .right { height: 100vh; }
+body.embed main { padding: 6px 8px 8px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
 body.embed .message { padding: 6px 12px; }
-body.embed .studio { height: calc(100vh - 24px); min-height: 0; }
-body.embed .studio .stage .sheet canvas { max-height: calc(100vh - 110px); }
+body.embed #tool, body.embed #tool > div:last-child { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+body.embed .studio { flex: 1; height: auto; min-height: 0; }
+body.embed .studio .stage .sheet canvas { max-height: calc(100vh - 150px); }
