@@ -6,4 +6,4 @@ export const OFFICE_APPS: { id: "docs" | "sheets" | "slides"; title: string; abo
 ];
 
 /** The apps that are built. An app switched on for a shop but not built yet shows as coming soon. */
-export const OFFICE_READY: string[] = ["sheets"];
+export const OFFICE_READY: string[] = ["sheets", "docs", "slides"];

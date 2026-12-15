@@ -3,11 +3,24 @@
 import { transformExcelToFortune, transformFortuneToExcel } from "@corbe30/fortune-excel";
 import { Workbook } from "@fortune-sheet/react";
 import "@fortune-sheet/react/dist/index.css";
-import { useRef, useState } from "react";
+import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, ArrowDownAZ, ArrowUpAZ, BarChart3, Bold, ClipboardPaste, Columns3, Copy, Eraser, FilePlus, FolderOpen, Hash, Highlighter, Italic, MergeIcon, PanelTop, Palette, Percent, Plus, Printer, Redo2, Replace, Rows3, Save, SaveAll, Scissors, Search, Sigma, SplitSquareHorizontal, Strikethrough, Trash2, Type, Underline as UnderIcon, Undo2, WrapText, FileSpreadsheet, Calculator, Snowflake, Wrench, CalendarClock, DollarSign } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { fontFaceCss, fontNames, loadFontLibrary } from "./fonts-client.ts";
+import { pickFile, saveFile } from "./files.ts";
+import type { FileType } from "./files.ts";
+import { Group, Line, RBtn, RColor, Ribbon, RSelect, Stack, TitleBar, useAsk, useShortcuts } from "./office-ui.tsx";
+import { chartFrom, SheetChart } from "./sheet-chart.tsx";
+import type { ChartData } from "./sheet-chart.tsx";
 
 const blank = () => [{ name: "Sheet1", id: "1", status: 1, order: 0, row: 100, column: 26, celldata: [] as unknown[] }];
-
 const NUMBER = /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const escape = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
+const letter = (n: number) => { let s = ""; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
+const FORMATS: [string, string][] = [["General", "General"], ["#,##0", "Number"], ["#,##0.00", "Number (2 decimals)"], ["Rs #,##0.00", "Currency (Rs)"], ["0%", "Percent"], ["0.00%", "Percent (2 decimals)"], ["yyyy-mm-dd", "Date"], ["@", "Text"]];
+const FUNCTIONS = ["SUM", "AVERAGE", "COUNT", "MAX", "MIN", "IF", "VLOOKUP", "SUMIF", "COUNTIF", "ROUND", "CONCATENATE", "LEN", "UPPER", "LOWER", "TODAY", "NOW", "AND", "OR"];
+const XLSX: FileType[] = [{ description: "Excel workbook", accept: { "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"] } }];
+const CSV: FileType[] = [{ description: "CSV (comma separated)", accept: { "text/csv": [".csv"] } }];
 
 /** An Excel file's numbers arrive as text; make them numbers again so sums, sorting and saving behave. */
 function numbersBack(sheets: any[]) {
@@ -15,7 +28,7 @@ function numbersBack(sheets: any[]) {
     for (const entry of sheet.celldata ?? []) {
       const cell = entry?.v;
       if (cell && typeof cell.v === "string" && !cell.qp && cell.ct?.t !== "s" && cell.ct?.t !== "inlineStr" && cell.ct?.t !== "d" && NUMBER.test(cell.v)) {
-        cell.v = Number(cell.v);
+        cell.m = cell.v; cell.v = Number(cell.v);
         cell.ct = { fa: cell.ct?.fa ?? "General", t: "n" };
       }
     }
@@ -23,73 +36,206 @@ function numbersBack(sheets: any[]) {
   return sheets;
 }
 
-const escape = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
-
-/** Mavin Sheets: a full spreadsheet in the browser. Opens and saves Excel (.xlsx) and CSV files, and prints. */
+/** Mavin Sheets: a spreadsheet laid out like Excel: tabs, a ribbon, the grid, sheet tabs and a status bar. */
 export default function Sheets() {
   const ref = useRef<any>(null);
   const [key, setKey] = useState(0);
   const [sheets, setSheets] = useState<any[]>(blank());
-  const [name, setName] = useState("Untitled");
+  const [name, setName] = useState("Book1");
+  const [handle, setHandle] = useState<any>(null);
+  const [saved, setSaved] = useState("");
+  const [tab, setTab] = useState("home");
   const [said, setSaid] = useState("");
-  const pick = useRef<HTMLInputElement>(null);
+  const [chart, setChart] = useState<ChartData | null>(null);
+  const [fonts, setFonts] = useState<string[]>([]);
+  const [more, setMore] = useState(false);
+  const [pane, setPane] = useState(false);
+  const [find, setFind] = useState("");
+  const [replace, setReplace] = useState("");
+  const [stats, setStats] = useState("");
+  const [fn, setFn] = useState("SUM");
+  const [ask, askNode] = useAsk();
 
-  const open = async (file: File | undefined) => {
-    if (!file) return;
+  useEffect(() => { void loadFontLibrary().then((f) => setFonts(fontNames(f))); }, []);
+
+  const sel = () => ref.current?.getSelection?.()?.[0] as { row: number[]; column: number[] } | undefined;
+  const active = () => (ref.current?.getAllSheets?.() ?? []).find((s: any) => s.status === 1);
+  const cellAt = (r: number, c: number) => active()?.data?.[r]?.[c];
+  const fmt = (attr: string, value: any) => { const s = sel(); if (!s) return setSaid("Select cells first."); ref.current.setCellFormatByRange(attr, value, s); setSaved(""); };
+  const toggle = (attr: string) => { const s = sel(); if (!s) return setSaid("Select cells first."); const now = cellAt(s.row[0], s.column[0])?.[attr]; fmt(attr, now ? 0 : 1); };
+  const isOn = (attr: string) => { const s = sel(); return !!(s && cellAt(s.row[0], s.column[0])?.[attr]); };
+
+  // ── File ──
+  const newBook = () => { if (confirm("Start a new empty workbook? Unsaved work will be lost.")) { setSheets(blank()); setKey((k) => k + 1); setName("Book1"); setHandle(null); setSaved(""); } };
+  const openBook = async () => {
+    const picked = await pickFile([...XLSX, ...CSV], ".xlsx,.csv");
+    if (!picked) return;
     try {
-      await transformExcelToFortune(file, (d: any) => setSheets(numbersBack(typeof d === "function" ? d([]) : d)), setKey, ref);
-      setName(file.name.replace(/\.[^.]+$/, ""));
-      setSaid("");
+      await transformExcelToFortune(picked.file, (d: any) => setSheets(numbersBack(typeof d === "function" ? d([]) : d)), setKey, ref);
+      setName(picked.file.name.replace(/\.[^.]+$/, ""));
+      setHandle(/\.xlsx$/i.test(picked.file.name) ? picked.handle ?? null : null);
+      setSaved(""); setSaid("");
     } catch {
       setSaid("That file couldn't be opened. Choose an Excel (.xlsx) or CSV file.");
     }
   };
-  const save = async (type: "xlsx" | "csv") => {
+  const saveBook = async (as = false, type: "xlsx" | "csv" = "xlsx") => {
     try {
-      await transformFortuneToExcel(ref, type as any, true);
-      setSaid("");
+      const blob: Blob = await transformFortuneToExcel(ref, type as any, false);
+      const result = await saveFile(blob, `${name || "Book1"}.${type}`, type === "csv" ? CSV : XLSX, type === "csv" ? undefined : handle, as || type === "csv");
+      if (result) { if (type === "xlsx") { setHandle(result.handle ?? null); if (result.handle) setName(result.name.replace(/\.[^.]+$/, "")); } setSaved("Saved"); setSaid(""); }
     } catch {
       setSaid("The file couldn't be saved.");
     }
   };
-
-  /** The sheet being looked at, printed through a hidden page so only the cells come out. */
-  const print = () => {
-    const all: any[] = ref.current?.getAllSheets?.() ?? [];
-    const sheet = all.find((s) => s.status === 1) ?? all[0];
+  const print = async () => {
+    const sheet = active();
     const rows: any[][] = sheet?.data ?? [];
     let last = -1, wide = -1;
-    rows.forEach((row, r) => row?.forEach((cell, c) => { if (cell && (cell.m ?? cell.v) !== undefined && cell.v !== null && String(cell.m ?? cell.v) !== "") { last = Math.max(last, r); wide = Math.max(wide, c); } }));
+    rows.forEach((row, r) => row?.forEach((cell, c) => { if (cell && cell.v !== null && cell.v !== undefined && String(cell.m ?? cell.v) !== "") { last = Math.max(last, r); wide = Math.max(wide, c); } }));
     if (last < 0) return alert("There is nothing on this sheet to print.");
-    const body = rows.slice(0, last + 1).map((row) => `<tr>${Array.from({ length: wide + 1 }, (_, c) => { const cell = row?.[c]; return `<td dir="auto" style="${cell?.bl ? "font-weight:bold;" : ""}${cell?.it ? "font-style:italic;" : ""}${cell?.fc ? `color:${cell.fc};` : ""}${cell?.bg ? `background:${cell.bg};` : ""}">${escape(String(cell?.m ?? cell?.v ?? ""))}</td>`; }).join("")}</tr>`).join("");
+    const body = rows.slice(0, last + 1).map((row) => `<tr>${Array.from({ length: wide + 1 }, (_, c) => { const cell = row?.[c]; return `<td dir="auto" style="${cell?.bl ? "font-weight:bold;" : ""}${cell?.it ? "font-style:italic;" : ""}${cell?.fc ? `color:${cell.fc};` : ""}${cell?.bg ? `background:${cell.bg};` : ""}${cell?.ht === 0 ? "text-align:center;" : cell?.ht === 2 ? "text-align:right;" : ""}">${escape(String(cell?.m ?? cell?.v ?? ""))}</td>`; }).join("")}</tr>`).join("");
     const frame = document.createElement("iframe");
     frame.style.cssText = "position:fixed;width:0;height:0;border:0";
     document.body.append(frame);
     const doc = frame.contentDocument!;
     doc.open();
-    doc.write(`<!doctype html><title>${escape(name)}</title><style>body{font:12px Arial,"Noto Nastaliq Urdu",sans-serif}table{border-collapse:collapse}td{border:1px solid #999;padding:3px 6px}</style><table>${body}</table>`);
+    doc.write(`<!doctype html><title>${escape(name)}</title><style>${await fontFaceCss()}body{font:12px Calibri,Arial,"Noto Nastaliq Urdu",sans-serif}table{border-collapse:collapse}td{border:1px solid #999;padding:3px 6px}</style><table>${body}</table>`);
     doc.close();
+    await doc.fonts.ready.catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 600));
     frame.contentWindow!.focus();
     frame.contentWindow!.print();
     setTimeout(() => frame.remove(), 60_000);
   };
 
+  // ── Formulas, sorting, searching ──
+  const autoSum = (func = "SUM") => {
+    const s = sel(); if (!s) return setSaid("Select the numbers to add up first.");
+    const [r1, r2] = s.row, [c1, c2] = s.column;
+    for (let c = c1; c <= c2; c++) ref.current.setCellValue(r2 + 1, c, `=${func}(${letter(c)}${r1 + 1}:${letter(c)}${r2 + 1})`);
+  };
+  const insertFn = async () => { const s = sel(); if (!s) return setSaid("Select a cell first."); const v = await ask(`Insert ${fn}`, [{ name: "args", label: "Arguments, for example A1:A10", value: "" }]); if (v) ref.current.setCellValue(s.row[0], s.column[0], `=${fn}(${v.args})`); };
+  const sort = (desc: boolean) => {
+    const s = sel(); if (!s) return setSaid("Select the cells to sort first.");
+    const cells: any[][] = ref.current.getCellsByRange(s);
+    const key = (r: any[]) => r[0]?.v ?? "";
+    const rows = [...cells].sort((a, b) => { const x = key(a), y = key(b); const cmp = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true }); return desc ? -cmp : cmp; });
+    ref.current.setCellValuesByRange(rows.map((r) => r.map((c) => c?.f ?? c?.v ?? "")), { row: s.row, column: s.column });
+  };
+  const hits = () => {
+    const out: { r: number; c: number }[] = [];
+    const needle = find.toLowerCase();
+    if (!needle) return out;
+    (active()?.data ?? []).forEach((row: any[], r: number) => row?.forEach((cell, c) => { if (cell && String(cell.m ?? cell.v ?? "").toLowerCase().includes(needle)) out.push({ r, c }); }));
+    return out;
+  };
+  const findNext = () => {
+    const all = hits(); if (!all.length) return setSaid("Nothing found.");
+    const s = sel(); const at = s ? s.row[0] * 100000 + s.column[0] : -1;
+    const hit = all.find((h) => h.r * 100000 + h.c > at) ?? all[0];
+    ref.current.setSelection({ row: [hit.r, hit.r], column: [hit.c, hit.c] }); setSaid(`${all.length} found`);
+  };
+  const replaceAll = () => {
+    const all = hits(); if (!all.length) return setSaid("Nothing found.");
+    const re = new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+    for (const h of all) ref.current.setCellValue(h.r, h.c, String(cellAt(h.r, h.c)?.m ?? cellAt(h.r, h.c)?.v).replace(re, replace));
+    setSaid(`${all.length} replaced`);
+  };
+  const makeChart = () => {
+    const s = sel(); const sheet = active();
+    if (!s || !sheet) return setSaid("Select the cells to chart first, including their headings.");
+    const rows = (sheet.data ?? []).slice(s.row[0], s.row[1] + 1).map((r: any[]) => (r ?? []).slice(s.column[0], s.column[1] + 1));
+    const data = chartFrom(rows);
+    if (!data) return setSaid("Select cells that have numbers to chart.");
+    setSaid(""); setChart(data);
+  };
+  const insert = (type: "row" | "column", dir: "lefttop" | "rightbottom") => { const s = sel(); if (!s) return; const i = type === "row" ? (dir === "lefttop" ? s.row[0] : s.row[1]) : dir === "lefttop" ? s.column[0] : s.column[1]; ref.current.insertRowOrColumn(type, i, 1, dir); };
+  const remove = (type: "row" | "column") => { const s = sel(); if (s) ref.current.deleteRowOrColumn(type, ...(type === "row" ? s.row : s.column) as [number, number]); };
+  const freeze = (type: "row" | "column" | "both") => { const s = sel(); if (s) ref.current.freeze(type, { row: s.row[0], column: s.column[0] }); };
+  const currentFont = () => { const s = sel(); const f = s ? cellAt(s.row[0], s.column[0])?.ff : ""; return typeof f === "string" ? f : ""; };
+
+  useShortcuts({
+    "ctrl+s": () => void saveBook(false), "f12": () => void saveBook(true), "ctrl+o": () => void openBook(), "ctrl+p": () => void print(), "ctrl+n": newBook,
+    "ctrl+b": () => toggle("bl"), "ctrl+i": () => toggle("it"), "ctrl+u": () => toggle("un"), "ctrl+5": () => toggle("cl"),
+    "ctrl+f": () => setPane(true), "ctrl+h": () => setPane(true), "alt+=": () => autoSum("SUM"), "ctrl+;": () => { const s = sel(); if (s) ref.current.setCellValue(s.row[0], s.column[0], new Date().toISOString().slice(0, 10)); },
+    "ctrl+shift+4": () => fmt("ct", { fa: "Rs #,##0.00", t: "n" }), "ctrl+shift+5": () => fmt("ct", { fa: "0%", t: "n" }), "ctrl+shift+1": () => fmt("ct", { fa: "#,##0.00", t: "n" }), "ctrl+shift+~": () => fmt("ct", { fa: "General", t: "g" }),
+    "ctrl+e": () => fmt("ht", 0), "ctrl+l": () => fmt("ht", 1), "ctrl+r": () => fmt("ht", 2),
+  });
+
+  const tabs = [
+    { id: "file", label: "File", content: (<>
+      <Group label="Workbook"><RBtn big icon={FilePlus} label="New" shortcut="Ctrl+N" onClick={newBook} /><RBtn big icon={FolderOpen} label="Open" shortcut="Ctrl+O" onClick={openBook} /><RBtn big icon={Save} label="Save" shortcut="Ctrl+S" onClick={() => saveBook(false)} /><RBtn big icon={SaveAll} label="Save as…" shortcut="F12" onClick={() => saveBook(true)} /></Group>
+      <Group label="Export"><RBtn big icon={FileSpreadsheet} label="Save as CSV" onClick={() => saveBook(true, "csv")} /><RBtn big icon={Printer} label="Print" shortcut="Ctrl+P" onClick={print} /></Group>
+    </>) },
+    { id: "home", label: "Home", content: (<>
+      <Group label="Clipboard"><RBtn big icon={ClipboardPaste} label="Paste" shortcut="Ctrl+V" onClick={() => setSaid("Press Ctrl+V to paste.")} /><Stack><RBtn icon={Scissors} label="Cut" shortcut="Ctrl+X" onClick={() => setSaid("Press Ctrl+X to cut.")} /><RBtn icon={Copy} label="Copy" shortcut="Ctrl+C" onClick={() => setSaid("Press Ctrl+C to copy.")} /></Stack></Group>
+      <Group label="Font"><Stack>
+        <Line><RSelect title="Font" value={currentFont()} width={140} onChange={(v) => v && fmt("ff", v)} options={[["", "Font"], ...fonts.map((f) => [f, f] as [string, string])]} />
+          <RSelect title="Font size" value="" width={64} onChange={(v) => v && fmt("fs", Number(v))} options={[["", "Size"], ...SIZES.map((s) => [String(s), String(s)] as [string, string])]} /></Line>
+        <Line><RBtn icon={Bold} title="Bold" shortcut="Ctrl+B" active={isOn("bl")} onClick={() => toggle("bl")} /><RBtn icon={Italic} title="Italic" shortcut="Ctrl+I" active={isOn("it")} onClick={() => toggle("it")} /><RBtn icon={UnderIcon} title="Underline" shortcut="Ctrl+U" active={isOn("un")} onClick={() => toggle("un")} /><RBtn icon={Strikethrough} title="Strikethrough" shortcut="Ctrl+5" active={isOn("cl")} onClick={() => toggle("cl")} />
+          <RColor icon={Highlighter} title="Fill colour" value="#ffff00" onChange={(v) => fmt("bg", v)} /><RColor icon={Palette} title="Font colour" value="#000000" onChange={(v) => fmt("fc", v)} /></Line>
+      </Stack></Group>
+      <Group label="Alignment"><Stack>
+        <Line><RBtn icon={AlignVerticalJustifyStart} title="Top" onClick={() => fmt("vt", 1)} /><RBtn icon={AlignVerticalJustifyCenter} title="Middle" onClick={() => fmt("vt", 0)} /><RBtn icon={AlignVerticalJustifyEnd} title="Bottom" onClick={() => fmt("vt", 2)} /><RBtn icon={WrapText} title="Wrap text" onClick={() => fmt("tb", "2")} /></Line>
+        <Line><RBtn icon={AlignLeft} title="Align left" shortcut="Ctrl+L" onClick={() => fmt("ht", 1)} /><RBtn icon={AlignCenter} title="Centre" shortcut="Ctrl+E" onClick={() => fmt("ht", 0)} /><RBtn icon={AlignRight} title="Align right" shortcut="Ctrl+R" onClick={() => fmt("ht", 2)} />
+          <RBtn icon={MergeIcon} title="Merge and centre" onClick={() => { const s = sel(); if (s) ref.current.mergeCells([s], "merge-all"); }} /><RBtn icon={SplitSquareHorizontal} title="Unmerge cells" onClick={() => { const s = sel(); if (s) ref.current.cancelMerge([s]); }} /></Line>
+      </Stack></Group>
+      <Group label="Number"><Stack>
+        <Line><RSelect title="Number format" value="" width={150} onChange={(v) => v && fmt("ct", { fa: v, t: v === "@" ? "s" : v === "General" ? "g" : "n" })} options={[["", "Number format"], ...FORMATS]} /></Line>
+        <Line><RBtn icon={DollarSign} title="Currency" shortcut="Ctrl+Shift+4" onClick={() => fmt("ct", { fa: "Rs #,##0.00", t: "n" })} /><RBtn icon={Percent} title="Percent" shortcut="Ctrl+Shift+5" onClick={() => fmt("ct", { fa: "0%", t: "n" })} /><RBtn icon={Hash} title="Comma style" shortcut="Ctrl+Shift+1" onClick={() => fmt("ct", { fa: "#,##0.00", t: "n" })} /></Line>
+      </Stack></Group>
+      <Group label="Cells"><RBtn big icon={Eraser} label="Clear" onClick={() => { const s = sel(); if (s) ref.current.setCellValuesByRange(Array.from({ length: s.row[1] - s.row[0] + 1 }, () => Array(s.column[1] - s.column[0] + 1).fill("")), s); }} /></Group>
+      <Group label="Editing"><RBtn big icon={Sigma} label="AutoSum" shortcut="Alt+=" onClick={() => autoSum("SUM")} /><Stack><RBtn icon={ArrowDownAZ} label="Sort A→Z" onClick={() => sort(false)} /><RBtn icon={ArrowUpAZ} label="Sort Z→A" onClick={() => sort(true)} /><RBtn icon={Search} label="Find" shortcut="Ctrl+F" onClick={() => setPane(true)} /></Stack></Group>
+    </>) },
+    { id: "insert", label: "Insert", content: (<>
+      <Group label="Cells"><RBtn big icon={Rows3} label="Row above" onClick={() => insert("row", "lefttop")} /><RBtn big icon={Rows3} label="Row below" onClick={() => insert("row", "rightbottom")} /><RBtn big icon={Columns3} label="Column left" onClick={() => insert("column", "lefttop")} /><RBtn big icon={Columns3} label="Column right" onClick={() => insert("column", "rightbottom")} /></Group>
+      <Group label="Delete"><RBtn big icon={Trash2} label="Row" onClick={() => remove("row")} /><RBtn big icon={Trash2} label="Column" onClick={() => remove("column")} /></Group>
+      <Group label="Charts"><RBtn big icon={BarChart3} label="Chart" onClick={makeChart} /></Group>
+      <Group label="Sheets"><RBtn big icon={Plus} label="New sheet" onClick={() => ref.current.addSheet()} /><RBtn big icon={Trash2} label="Delete sheet" onClick={() => confirm("Delete this sheet?") && ref.current.deleteSheet()} /></Group>
+      <Group label="Text"><RBtn big icon={CalendarClock} label="Today" shortcut="Ctrl+;" onClick={() => { const s = sel(); if (s) ref.current.setCellValue(s.row[0], s.column[0], new Date().toISOString().slice(0, 10)); }} /></Group>
+    </>) },
+    { id: "formulas", label: "Formulas", content: (<>
+      <Group label="Function library"><RBtn big icon={Sigma} label="AutoSum" shortcut="Alt+=" onClick={() => autoSum("SUM")} />
+        <Stack><Line><RBtn icon={Calculator} label="Average" onClick={() => autoSum("AVERAGE")} /><RBtn icon={Calculator} label="Count" onClick={() => autoSum("COUNT")} /></Line><Line><RBtn icon={Calculator} label="Max" onClick={() => autoSum("MAX")} /><RBtn icon={Calculator} label="Min" onClick={() => autoSum("MIN")} /></Line></Stack>
+        <Stack><RSelect title="Function" value={fn} width={150} onChange={setFn} options={FUNCTIONS} /><RBtn icon={Type} label="Insert function" onClick={insertFn} /></Stack></Group>
+    </>) },
+    { id: "data", label: "Data", content: (<>
+      <Group label="Sort"><RBtn big icon={ArrowDownAZ} label="Sort A→Z" onClick={() => sort(false)} /><RBtn big icon={ArrowUpAZ} label="Sort Z→A" onClick={() => sort(true)} /></Group>
+      <Group label="Tools"><RBtn big icon={Wrench} label={more ? "Hide more tools" : "More tools"} active={more} title="Filter, conditional formatting, data validation, borders and more" onClick={() => setMore(!more)} /></Group>
+    </>) },
+    { id: "review", label: "Review", content: (<>
+      <Group label="Find"><RBtn big icon={Search} label="Find" shortcut="Ctrl+F" onClick={() => setPane(true)} /><RBtn big icon={Replace} label="Replace" shortcut="Ctrl+H" onClick={() => setPane(true)} /></Group>
+    </>) },
+    { id: "view", label: "View", content: (<>
+      <Group label="Freeze panes"><RBtn big icon={Snowflake} label="Freeze rows" onClick={() => freeze("row")} /><RBtn big icon={Snowflake} label="Freeze columns" onClick={() => freeze("column")} /><RBtn big icon={Snowflake} label="Freeze both" onClick={() => freeze("both")} /></Group>
+      <Group label="Show"><RBtn big icon={PanelTop} label={more ? "Hide more tools" : "More tools"} active={more} onClick={() => setMore(!more)} /></Group>
+    </>) },
+  ];
+
   return (
-    <div className="office-app">
-      <div className="office-bar">
-        <strong>Mavin Sheets</strong>
-        <input aria-label="File name" value={name} onChange={(e) => setName(e.target.value)} />
-        <button onClick={() => { if (confirm("Start a new empty sheet? Unsaved work will be lost.")) { setSheets(blank()); setKey((k) => k + 1); setName("Untitled"); } }}>New</button>
-        <button onClick={() => pick.current?.click()}>Open file</button>
-        <button onClick={() => save("xlsx")}>Save as Excel</button>
-        <button onClick={() => save("csv")}>Save as CSV</button>
-        <button onClick={print}>Print</button>
-        <input ref={pick} hidden type="file" accept=".xlsx,.csv" onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ""; }} />
-        {said && <span role="alert" style={{ color: "var(--bad)" }}>{said}</span>}
+    <div className="ofc sheets" style={{ ["--ofc" as any]: "#217346" }}>
+      <TitleBar app="Mavin Sheets" accent="#217346" name={name} onName={setName} saved={saved}>
+        <RBtn icon={Save} title="Save" shortcut="Ctrl+S" onClick={() => saveBook(false)} /><RBtn icon={Undo2} title="Undo" shortcut="Ctrl+Z" onClick={() => ref.current?.handleUndo()} /><RBtn icon={Redo2} title="Redo" shortcut="Ctrl+Y" onClick={() => ref.current?.handleRedo()} />
+      </TitleBar>
+      <Ribbon tabs={tabs} active={tab} onActive={setTab} />
+      {pane && (
+        <div className="ofc-pane" role="search">
+          <input aria-label="Find" placeholder="Find" value={find} autoFocus onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => e.key === "Enter" && findNext()} />
+          <input aria-label="Replace with" placeholder="Replace with" value={replace} onChange={(e) => setReplace(e.target.value)} />
+          <button onClick={findNext}>Find next</button><button onClick={replaceAll}>Replace all</button><button className="ghost" onClick={() => setPane(false)}>Close</button>
+        </div>
+      )}
+      {chart && <SheetChart data={chart} onClose={() => setChart(null)} />}
+      <div className="ofc-body office-sheet" onMouseUp={() => {
+        const s = sel(); if (!s) return setStats("");
+        const vals = (ref.current.getCellsByRange(s) as any[][]).flat().map((c) => c?.v).filter((v) => typeof v === "number") as number[];
+        setStats(vals.length ? `Average: ${Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100}   Count: ${vals.length}   Sum: ${Math.round(vals.reduce((a, b) => a + b, 0) * 100) / 100}` : "");
+      }}>
+        <Workbook key={key} data={sheets} ref={ref} showFormulaBar showToolbar={more} showSheetTabs allowEdit onChange={(d: any[]) => setSheets(d)} />
       </div>
-      <div className="office-sheet">
-        <Workbook key={key} data={sheets} ref={ref} showFormulaBar showToolbar showSheetTabs allowEdit onChange={(d: any[]) => setSheets(d)} />
-      </div>
+      <div className="ofc-status"><span>Ready</span>{said && <span role="alert">{said}</span>}<span style={{ marginLeft: "auto" }}>{stats}</span></div>
+      {askNode}
     </div>
   );
 }
