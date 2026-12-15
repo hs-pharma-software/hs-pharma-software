@@ -1,0 +1,493 @@
+"use client";
+
+/** Mavin PDF: open, read, comment on, fill in and save PDF files. The ribbon, shortcuts and saving follow Adobe Acrobat. */
+import { ALargeSmall, ArrowUpRight, Calendar, Check, Circle, FolderOpen, Hand, Highlighter, Image as ImageIcon, Languages, ListChecks, MessageSquare, Mic, MousePointer2, PanelLeft, Pencil, Printer, Redo2, Save, SaveAll, Search, Square, StickyNote, Stamp, Strikethrough, Trash2, Type, Underline as UnderIcon, Undo2, X, ZoomIn, ZoomOut, Minus, Eraser, Maximize2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toUrdu, urduMark } from "../roman-urdu.ts";
+import { fontNames, loadFontLibrary } from "./fonts-client.ts";
+import { pickFile, saveFile } from "./files.ts";
+import type { FileType } from "./files.ts";
+import { Group, Line, RBtn, RColor, Ribbon, RSelect, Stack, TitleBar, useAsk, useShortcuts } from "./office-ui.tsx";
+import { bbox, moveAnn, readForm, uid, writePdf } from "./pdf-model.ts";
+import type { Ann, FormField, Geo, Kind, Rect } from "./pdf-model.ts";
+
+const PDF: FileType[] = [{ description: "PDF document", accept: { "application/pdf": [".pdf"] } }];
+type Tool = "select" | "hand" | "highlight" | "underline" | "strike" | "ink" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "stamp";
+const DRAW: Tool[] = ["ink", "rect", "ellipse", "line", "arrow", "text", "note", "stamp"];
+const TOOL_COLOUR: Partial<Record<Tool, string>> = { highlight: "#ffd400", underline: "#d32f2f", strike: "#d32f2f", ink: "#d32f2f", rect: "#d32f2f", ellipse: "#d32f2f", line: "#d32f2f", arrow: "#d32f2f", text: "#111111", note: "#111111" };
+const STAMPS: [string, string][] = [["APPROVED", "#2e7d32"], ["DRAFT", "#616161"], ["CONFIDENTIAL", "#c62828"], ["PAID", "#2e7d32"], ["RECEIVED", "#1565c0"], ["REJECTED", "#c62828"], ["URGENT", "#ef6c00"], ["COPY", "#6a1b9a"]];
+const SIZES = [8, 10, 12, 14, 16, 18, 24, 32, 48];
+const PX = 96 / 72;
+
+let pdfjsLoad: Promise<any> | null = null;
+const getPdfjs = () => (pdfjsLoad ??= import("pdfjs-dist/legacy/build/pdf.mjs").then((m: any) => { m.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString(); return m; }));
+
+const isBox = (k: Kind) => k === "rect" || k === "ellipse" || k === "text" || k === "note" || k === "stamp" || k === "image";
+const typingNow = () => { const a = document.activeElement as HTMLElement | null; return !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable); };
+
+interface Api {
+  tool: Tool; scale: number; selId: string | null; editing: string | null; colour: string; width: number;
+  add: (a: Ann) => void; select: (id: string | null) => void; snap: () => void; undoSnap: () => void; live: (id: string, fn: (a: Ann) => Ann) => void;
+  edit: (id: string | null) => void; endEdit: (id: string, text: string) => void; place: (page: number, p: [number, number]) => void;
+  setValue: (name: string, v: string | boolean) => void; onKey: (e: React.KeyboardEvent) => void;
+}
+
+/** One page: the picture, the selectable text, the marks, and the form fields. */
+function PageView({ doc, n, geo, anns, form, values, fieldsOn, find, root, api }: { doc: any; n: number; geo: Geo; anns: Ann[]; form: FormField[]; values: Record<string, string | boolean>; fieldsOn: boolean; find: string; root: React.RefObject<HTMLDivElement | null>; api: Api }) {
+  const { scale, tool } = api;
+  const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), text = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [draft, setDraft] = useState<Ann | null>(null);
+  const W = geo.vw * scale, H = geo.vh * scale;
+
+  useEffect(() => {
+    const el = box.current; if (!el) return;
+    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { root: root.current, rootMargin: "900px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [root]);
+
+  useEffect(() => {
+    const c = canvas.current;
+    if (!visible) { if (c) { c.width = 0; c.height = 0; } text.current?.replaceChildren(); return; }
+    let stop = false, task: any;
+    void (async () => {
+      const page = await doc.getPage(n + 1);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const vp = page.getViewport({ scale: scale * dpr });
+      if (!c) return;
+      c.width = vp.width; c.height = vp.height;
+      task = page.render({ canvas: c, viewport: vp, annotationMode: 2 });
+      await task.promise.catch(() => undefined);
+      if (stop) return;
+      const t = text.current; if (!t) return;
+      t.replaceChildren();
+      t.style.setProperty("--total-scale-factor", String(scale)); t.style.setProperty("--scale-factor", String(scale));
+      const pdfjs = await getPdfjs();
+      await new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: t, viewport: page.getViewport({ scale }) }).render().catch(() => undefined);
+      if (!stop) setTick((x) => x + 1);
+    })();
+    return () => { stop = true; task?.cancel(); };
+  }, [doc, n, scale, visible]);
+
+  useEffect(() => {
+    const q = find.trim().toLowerCase();
+    text.current?.querySelectorAll("span").forEach((s) => s.classList.toggle("hit", !!q && (s.textContent ?? "").toLowerCase().includes(q)));
+  }, [find, tick]);
+
+  const pt = (e: React.PointerEvent): [number, number] => { const r = box.current!.getBoundingClientRect(); return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale]; };
+  const down = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const p = pt(e);
+    if (tool === "text" || tool === "note" || tool === "stamp") { e.preventDefault(); api.place(n, p); return; }
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setDraft({ id: "draft", page: n, kind: tool as Kind, x: p[0], y: p[1], w: 0, h: 0, color: api.colour, width: api.width, pts: [p] });
+  };
+  const move = (e: React.PointerEvent) => {
+    if (!draft) return;
+    const p = pt(e);
+    setDraft(draft.kind === "ink" ? { ...draft, pts: [...(draft.pts ?? []), p] } : { ...draft, w: p[0] - draft.x, h: p[1] - draft.y, pts: [draft.pts![0], p] });
+  };
+  const up = () => {
+    if (!draft) return;
+    const d = draft; setDraft(null);
+    const big = d.kind === "ink" ? (d.pts?.length ?? 0) > 2 : Math.abs(d.w) > 3 || Math.abs(d.h) > 3;
+    if (!big) return;
+    const done: Ann = { ...d, id: uid() };
+    if (d.kind === "rect" || d.kind === "ellipse") Object.assign(done, { x: Math.min(d.x, d.x + d.w), y: Math.min(d.y, d.y + d.h), w: Math.abs(d.w), h: Math.abs(d.h), pts: undefined });
+    api.add(done);
+  };
+
+  const drag = (e: React.PointerEvent, a: Ann, mode: "move" | "size") => {
+    if (api.tool !== "select" || e.button !== 0) return;
+    e.stopPropagation(); e.preventDefault();
+    api.select(a.id);
+    const sx = e.clientX, sy = e.clientY, ratio = a.h ? a.w / a.h : 1;
+    let moved = false, last = [0, 0];
+    api.snap();
+    const mv = (ev: PointerEvent) => {
+      const dx = (ev.clientX - sx) / scale, dy = (ev.clientY - sy) / scale;
+      if (!moved && Math.hypot(dx, dy) * scale < 3) return;
+      moved = true;
+      if (mode === "move") { const step = [dx - last[0], dy - last[1]]; last = [dx, dy]; api.live(a.id, (x) => moveAnn(x, step[0], step[1])); }
+      else api.live(a.id, (x) => (x.kind === "image" ? { ...x, w: Math.max(20, a.w + dx), h: Math.max(20, (a.w + dx) / ratio) } : x.kind === "text" || x.kind === "note" ? { ...x, w: Math.max(40, a.w + dx) } : { ...x, w: Math.max(12, a.w + dx), h: Math.max(12, a.h + dy) }));
+    };
+    const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); if (!moved) api.undoSnap(); };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", end);
+  };
+
+  const selectable = tool === "select";
+  const shown = draft ? [...anns, draft] : anns;
+  const svgBits = shown.map((a) => {
+    const sel = api.selId === a.id;
+    const hit = selectable ? { onPointerDown: (e: React.PointerEvent) => drag(e, a, "move"), style: { pointerEvents: "stroke" as const, cursor: "move" } } : { style: { pointerEvents: "none" as const } };
+    const b = bbox(a);
+    const outline = sel && !isBox(a.kind) && <rect key={`${a.id}o`} x={b.x - 3} y={b.y - 3} width={b.w + 6} height={b.h + 6} fill="none" stroke="#0f6cbd" strokeDasharray="4 3" strokeWidth={1 / scale * 1.4} pointerEvents="none" />;
+    let node: React.ReactNode = null;
+    if (a.kind === "highlight") node = (a.rects ?? []).map((r, i) => <rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} fill={a.color} opacity={0.45} style={{ mixBlendMode: "multiply", pointerEvents: selectable ? "all" : "none", cursor: "move" }} onPointerDown={selectable ? (e) => drag(e, a, "move") : undefined} />);
+    else if (a.kind === "underline" || a.kind === "strike") node = (a.rects ?? []).map((r, i) => { const y = a.kind === "underline" ? r.y + r.h - 1 : r.y + r.h / 2; return <g key={i}><line x1={r.x} x2={r.x + r.w} y1={y} y2={y} stroke={a.color} strokeWidth={1.2} /><rect x={r.x} y={r.y} width={r.w} height={r.h} fill="transparent" style={{ pointerEvents: selectable ? "all" : "none", cursor: "move" }} onPointerDown={selectable ? (e) => drag(e, a, "move") : undefined} /></g>; });
+    else if (a.kind === "ink") node = <polyline points={(a.pts ?? []).map((p) => p.join(",")).join(" ")} fill="none" stroke={a.color} strokeWidth={a.width} strokeLinecap="round" strokeLinejoin="round" {...hit} />;
+    else if (a.kind === "line" || a.kind === "arrow") {
+      const [[x1, y1], [x2, y2]] = a.pts && a.pts.length > 1 ? a.pts : [[a.x, a.y], [a.x + a.w, a.y + a.h]];
+      const ang = Math.atan2(y2 - y1, x2 - x1), len = 6 + a.width * 2;
+      node = <g><line x1={x1} y1={y1} x2={x2} y2={y2} stroke={a.color} strokeWidth={a.width} strokeLinecap="round" {...hit} />{a.kind === "arrow" && [0.5, -0.5].map((d) => <line key={d} x1={x2} y1={y2} x2={x2 - len * Math.cos(ang - d)} y2={y2 - len * Math.sin(ang - d)} stroke={a.color} strokeWidth={a.width} strokeLinecap="round" pointerEvents="none" />)}</g>;
+    } else if (a.kind === "rect") node = <rect x={a.x} y={a.y} width={Math.abs(a.w)} height={Math.abs(a.h)} fill={a.fill ?? "none"} stroke={a.color} strokeWidth={a.width} {...hit} />;
+    else if (a.kind === "ellipse") node = <ellipse cx={a.x + Math.abs(a.w) / 2} cy={a.y + Math.abs(a.h) / 2} rx={Math.abs(a.w) / 2} ry={Math.abs(a.h) / 2} fill={a.fill ?? "none"} stroke={a.color} strokeWidth={a.width} {...hit} />;
+    return <g key={a.id}>{node}{outline}</g>;
+  });
+
+  const boxes = anns.filter((a) => a.kind === "text" || a.kind === "note" || a.kind === "stamp" || a.kind === "image");
+  const mine = form.filter((f) => f.widgets.some((w) => w.page === n));
+
+  return (
+    <div ref={box} className="pdf-page" data-page={n} style={{ width: W, height: H }}>
+      <canvas ref={canvas} style={{ width: W, height: H }} />
+      <div ref={text} className="pdf-text" style={{ pointerEvents: tool === "select" || tool === "highlight" || tool === "underline" || tool === "strike" ? "auto" : "none" }} />
+      <svg className="pdf-marks" width={W} height={H} viewBox={`0 0 ${geo.vw} ${geo.vh}`}>{svgBits}</svg>
+      {boxes.map((a) => {
+        const sel = api.selId === a.id, editing = api.editing === a.id;
+        const fs = (a.size ?? 14) * scale;
+        const common: React.CSSProperties = { left: a.x * scale, top: a.y * scale, width: a.w * scale };
+        return (
+          <div key={a.id} className={`pdf-ann ${a.kind}${sel ? " sel" : ""}`} style={{ ...common, height: a.kind === "image" || a.kind === "stamp" ? a.h * scale : undefined, pointerEvents: selectable ? "auto" : "none", cursor: editing ? "text" : "move" }}
+            onPointerDown={(e) => { if (!editing) drag(e, a, "move"); }} onDoubleClick={() => { if (a.kind === "text" || a.kind === "note") { api.select(a.id); api.edit(a.id); } }}>
+            {a.kind === "image" && <img src={a.src} alt="" draggable={false} />}
+            {a.kind === "stamp" && <div className="stamp" style={{ color: a.color, borderColor: a.color, fontSize: fs }}>{a.text}</div>}
+            {(a.kind === "text" || a.kind === "note") && (
+              <div className="txt" dir="auto" contentEditable={editing} suppressContentEditableWarning spellCheck={false} onKeyDown={editing ? api.onKey : undefined}
+                ref={(el) => { if (el && editing && document.activeElement !== el) { el.focus(); const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const s = window.getSelection(); s?.removeAllRanges(); s?.addRange(r); } }}
+                onBlur={editing ? (e) => api.endEdit(a.id, e.currentTarget.innerText.replace(/\n$/, "")) : undefined}
+                style={{ fontFamily: `${a.font || "Arial"}, "Noto Nastaliq Urdu", sans-serif`, fontSize: fs, color: a.color, fontWeight: a.bold ? 700 : 400, fontStyle: a.italic ? "italic" : "normal", background: a.kind === "note" ? "#fff3a3" : undefined, padding: a.kind === "note" ? 6 * scale : 0 }}>{a.text}</div>
+            )}
+            {sel && isBox(a.kind) && selectable && !editing && <span className="handle" onPointerDown={(e) => drag(e, a, "size")} />}
+          </div>
+        );
+      })}
+      {DRAW.includes(tool) && <div className="pdf-capture" style={{ cursor: tool === "text" || tool === "note" || tool === "stamp" ? "text" : "crosshair" }} onPointerDown={down} onPointerMove={move} onPointerUp={up} />}
+      {mine.length > 0 && (
+        <div className={`pdf-form${fieldsOn ? " show" : ""}`}>
+          {mine.map((f) => f.widgets.filter((w) => w.page === n).map((w, i) => {
+            const st: React.CSSProperties = { left: w.x * scale, top: w.y * scale, width: w.w * scale, height: w.h * scale, fontSize: Math.max(8, Math.min(w.h * 0.7, 13)) * scale };
+            const v = values[f.name] ?? f.value;
+            if (f.kind === "check") return <input key={f.name + i} className="pdf-field" aria-label={f.name} type="checkbox" style={st} checked={!!v} onChange={(e) => api.setValue(f.name, e.target.checked)} />;
+            if (f.kind === "radio") return <input key={f.name + i} className="pdf-field" aria-label={f.name} type="radio" style={st} checked={v === w.on} onChange={() => api.setValue(f.name, w.on ?? "")} />;
+            if (f.kind === "select" || f.kind === "list") return <select key={f.name + i} className="pdf-field" aria-label={f.name} style={st} value={String(v)} onChange={(e) => api.setValue(f.name, e.target.value)}><option value="" />{f.options.map((o) => <option key={o}>{o}</option>)}</select>;
+            return f.multiline
+              ? <textarea key={f.name + i} className="pdf-field" aria-label={f.name} style={st} maxLength={f.max} value={String(v)} onChange={(e) => api.setValue(f.name, e.target.value)} />
+              : <input key={f.name + i} className="pdf-field" aria-label={f.name} style={st} maxLength={f.max} value={String(v)} onChange={(e) => api.setValue(f.name, e.target.value)} />;
+          }))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A small picture of a page for the side strip. */
+function Thumb({ doc, n, geo, on, onGo, root }: { doc: any; n: number; geo: Geo; on: boolean; onGo: () => void; root: React.RefObject<HTMLDivElement | null> }) {
+  const box = useRef<HTMLButtonElement>(null), canvas = useRef<HTMLCanvasElement>(null);
+  const [seen, setSeen] = useState(false);
+  const w = 120, s = w / geo.vw;
+  useEffect(() => { const el = box.current; if (!el) return; const io = new IntersectionObserver(([e]) => e.isIntersecting && setSeen(true), { root: root.current, rootMargin: "300px" }); io.observe(el); return () => io.disconnect(); }, [root]);
+  useEffect(() => {
+    if (!seen) return;
+    let task: any, stop = false;
+    void (async () => { const page = await doc.getPage(n + 1); const vp = page.getViewport({ scale: s * 1.5 }); const c = canvas.current; if (!c || stop) return; c.width = vp.width; c.height = vp.height; task = page.render({ canvas: c, viewport: vp }); await task.promise.catch(() => undefined); })();
+    return () => { stop = true; task?.cancel(); };
+  }, [seen, doc, n, s]);
+  return <button ref={box} type="button" className={`pdf-thumb${on ? " on" : ""}`} onClick={onGo} aria-label={`Page ${n + 1}`}><canvas ref={canvas} style={{ width: w, height: geo.vh * s }} /><span>{n + 1}</span></button>;
+}
+
+export default function MavinPdf() {
+  const [doc, setDoc] = useState<any>(null);
+  const [bytes, setBytes] = useState<Uint8Array | null>(null);
+  const [geos, setGeos] = useState<Geo[]>([]);
+  const [anns, setAnns] = useState<Ann[]>([]);
+  const annsRef = useRef<Ann[]>([]); annsRef.current = anns;
+  const past = useRef<Ann[][]>([]), future = useRef<Ann[][]>([]);
+  const [form, setForm] = useState<FormField[]>([]);
+  const [values, setValues] = useState<Record<string, string | boolean>>({});
+  const [fieldsOn, setFieldsOn] = useState(true);
+  const [name, setName] = useState("Document");
+  const [handle, setHandle] = useState<any>(null);
+  const [saved, setSaved] = useState(""); const [said, setSaid] = useState(""); const [dirty, setDirty] = useState(false);
+  const [tab, setTab] = useState("home");
+  const [tool, setToolState] = useState<Tool>("select");
+  const [colour, setColour] = useState("#d32f2f"); const [width, setWidth] = useState(2);
+  const [size, setSize] = useState(14); const [font, setFont] = useState("Arial"); const [fonts, setFonts] = useState<string[]>([]);
+  const [bold, setBold] = useState(false); const [italic, setItalic] = useState(false);
+  const [stamp, setStamp] = useState(0);
+  const [zoom, setZoom] = useState<"auto" | "width" | "page" | number>("auto");
+  const [cur, setCur] = useState(0);
+  const [selId, setSelId] = useState<string | null>(null); const [editing, setEditing] = useState<string | null>(null);
+  const [thumbs, setThumbs] = useState(true); const [listOn, setListOn] = useState(false);
+  const [pane, setPane] = useState(false); const [find, setFind] = useState(""); const [found, setFound] = useState<number[]>([]);
+  const [roman, setRoman] = useState(false); const [voiceLang, setVoiceLang] = useState("ur-PK"); const [listening, setListening] = useState(false);
+  const [busy, setBusy] = useState(""); const [box, setBox] = useState({ w: 900, h: 600 });
+  const scroller = useRef<HTMLDivElement>(null), strip = useRef<HTMLDivElement>(null), picture = useRef<HTMLInputElement>(null), recogniser = useRef<any>(null);
+  const textsRef = useRef<string[] | null>(null);
+  const [ask, askNode] = useAsk();
+
+  useEffect(() => { void loadFontLibrary().then((f) => setFonts(["Arial", "Times New Roman", "Courier New", ...fontNames(f).filter((x) => !["Arial", "Times New Roman", "Courier New"].includes(x))])).catch(() => setFonts(["Arial", "Times New Roman", "Courier New"])); }, []);
+  useEffect(() => { const el = scroller.current; if (!el) return; const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight })); ro.observe(el); return () => ro.disconnect(); }, [doc]);
+  useEffect(() => { const on = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); }; window.addEventListener("beforeunload", on); return () => window.removeEventListener("beforeunload", on); }, [dirty]);
+
+  const maxW = Math.max(1, ...geos.map((g) => g.vw)), curGeo = geos[cur] ?? geos[0];
+  const scale = !doc ? 1 : zoom === "auto" ? Math.max(0.2, Math.min((box.w - 56) / maxW, 1.25 * PX)) : zoom === "width" ? Math.max(0.2, (box.w - 56 - (listOn ? 0 : 0)) / maxW) : zoom === "page" ? Math.max(0.2, Math.min((box.w - 56) / (curGeo?.vw ?? 1), (box.h - 32) / (curGeo?.vh ?? 1))) : (zoom / 100) * PX;
+  const pct = Math.round((scale / PX) * 100);
+
+  // ── Marks and their undo ──
+  const commit = (next: Ann[]) => { past.current.push(annsRef.current); if (past.current.length > 100) past.current.shift(); future.current = []; setAnns(next); setDirty(true); setSaved(""); };
+  const snap = () => { past.current.push(annsRef.current); future.current = []; };
+  const undoSnap = () => { past.current.pop(); };
+  const live = (id: string, fn: (a: Ann) => Ann) => { setAnns((l) => l.map((a) => (a.id === id ? fn(a) : a))); setDirty(true); setSaved(""); };
+  const undo = () => { const p = past.current.pop(); if (!p) return; future.current.push(annsRef.current); setAnns(p); setSelId(null); };
+  const redo = () => { const f = future.current.pop(); if (!f) return; past.current.push(annsRef.current); setAnns(f); setSelId(null); };
+  const sel = anns.find((a) => a.id === selId) ?? null;
+  const patchSel = (patch: Partial<Ann>) => { if (sel) { snap(); live(sel.id, (a) => ({ ...a, ...patch })); } };
+  const del = () => { if (sel) { commit(anns.filter((a) => a.id !== sel.id)); setSelId(null); } };
+
+  const setTool = (t: Tool) => { setToolState(t); setEditing(null); if (t !== "select") setSelId(null); const c = TOOL_COLOUR[t]; if (c) setColour(c); };
+  const textStyle = { font, size, bold, italic };
+
+  const place = (page: number, p: [number, number]) => {
+    if (tool === "stamp") {
+      const [label, c] = STAMPS[stamp] ?? STAMPS[0];
+      const text = label, sz = 22;
+      const a: Ann = { id: uid(), page, kind: "stamp", x: p[0] - 70, y: p[1] - 18, w: Math.max(80, text.length * sz * 0.72 + 20), h: sz * 1.7, color: c, width: 2, text, size: sz };
+      commit([...annsRef.current, a]); setSelId(a.id); setToolState("select"); return;
+    }
+    const a: Ann = { id: uid(), page, kind: tool as Kind, x: p[0], y: p[1], w: tool === "note" ? 170 : 220, h: 0, color: colour, width, text: "", ...textStyle };
+    commit([...annsRef.current, a]); setSelId(a.id); setEditing(a.id); setToolState("select");
+  };
+  const quickMark = (text: string) => {
+    if (!doc) return; const page = cur, g = geos[page];
+    const a: Ann = { id: uid(), page, kind: "text", x: g.vw / 2 - 20, y: g.vh / 2, w: Math.max(30, text.length * 12), h: 0, color: "#111111", width, text, size: 18, font: "Arial" };
+    commit([...annsRef.current, a]); setSelId(a.id); setToolState("select");
+  };
+  const endEdit = (id: string, text: string) => { setEditing(null); if (!text.trim()) { setAnns((l) => l.filter((a) => a.id !== id)); return; } setAnns((l) => l.map((a) => (a.id === id ? { ...a, text } : a))); setDirty(true); };
+
+  // Highlight, underline and strike-out act on the words picked with the mouse.
+  useEffect(() => {
+    const el = scroller.current; if (!el || !doc) return;
+    const kinds: Partial<Record<Tool, Kind>> = { highlight: "highlight", underline: "underline", strike: "strike" };
+    const up = () => {
+      const kind = kinds[tool]; const s = window.getSelection();
+      if (!kind || !s || s.isCollapsed || !s.rangeCount) return;
+      const range = s.getRangeAt(0); const byPage = new Map<number, Rect[]>();
+      for (const r of Array.from(range.getClientRects())) {
+        if (r.width < 1 || r.height < 1) continue;
+        const pageEl = (document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).find((x) => (x as HTMLElement).classList?.contains("pdf-page")) as HTMLElement | undefined);
+        if (!pageEl) continue;
+        const pr = pageEl.getBoundingClientRect(), n = Number(pageEl.dataset.page);
+        const list = byPage.get(n) ?? []; list.push({ x: (r.left - pr.left) / scale, y: (r.top - pr.top) / scale, w: r.width / scale, h: r.height / scale }); byPage.set(n, list);
+      }
+      if (!byPage.size) return;
+      const made = [...byPage].map(([page, rects]) => { const x = Math.min(...rects.map((r) => r.x)), y = Math.min(...rects.map((r) => r.y)); return { id: uid(), page, kind, x, y, w: 0, h: 0, color: colour, width, rects } as Ann; });
+      commit([...annsRef.current, ...made]); s.removeAllRanges();
+    };
+    el.addEventListener("pointerup", up);
+    return () => el.removeEventListener("pointerup", up);
+  });
+  // The hand tool pans the page by dragging.
+  useEffect(() => {
+    const el = scroller.current; if (!el || tool !== "hand") return;
+    const down = (e: PointerEvent) => { const sx = e.clientX, sy = e.clientY, l = el.scrollLeft, t = el.scrollTop; const mv = (ev: PointerEvent) => { el.scrollLeft = l - (ev.clientX - sx); el.scrollTop = t - (ev.clientY - sy); }; const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); }; window.addEventListener("pointermove", mv); window.addEventListener("pointerup", end); };
+    el.addEventListener("pointerdown", down); return () => el.removeEventListener("pointerdown", down);
+  }, [tool, doc]);
+  // Which page is in front.
+  useEffect(() => {
+    const el = scroller.current; if (!el || !doc) return;
+    const on = () => { const mid = el.getBoundingClientRect().top + el.clientHeight / 2; let best = 0, gap = Infinity; el.querySelectorAll<HTMLElement>(".pdf-page").forEach((p) => { const r = p.getBoundingClientRect(); const d = Math.abs((r.top + r.bottom) / 2 - mid); if (d < gap) { gap = d; best = Number(p.dataset.page); } }); setCur(best); };
+    el.addEventListener("scroll", on, { passive: true }); return () => el.removeEventListener("scroll", on);
+  }, [doc, geos]);
+  const goto = (n: number) => { const i = Math.max(0, Math.min(geos.length - 1, n)); scroller.current?.querySelector<HTMLElement>(`.pdf-page[data-page="${i}"]`)?.scrollIntoView({ block: "start" }); setCur(i); };
+
+  // ── Files ──
+  const load = async (file: File, h?: any) => {
+    setBusy("Opening…");
+    try {
+      const data = new Uint8Array(await file.arrayBuffer());
+      const pdfjs = await getPdfjs();
+      let password: string | undefined, pdf: any;
+      for (;;) {
+        try { pdf = await pdfjs.getDocument({ data: data.slice(), password, fontExtraProperties: true }).promise; break; }
+        catch (e: any) {
+          if (e?.name !== "PasswordException") throw e;
+          const r = await ask(e.code === 2 ? "Wrong password. Try again" : "This PDF is password protected", [{ name: "pw", label: "Password" }]);
+          if (!r) { setBusy(""); return; }
+          password = r.pw;
+        }
+      }
+      const list: Geo[] = [];
+      for (let i = 1; i <= pdf.numPages; i++) { const p = await pdf.getPage(i); const v = p.getViewport({ scale: 1 }); const [x0, y0, x1, y1] = p.view; list.push({ x0, y0, x1, y1, rotate: ((p.rotate % 360) + 360) % 360, vw: v.width, vh: v.height }); }
+      let fields: FormField[] = []; try { fields = await readForm(data, list); } catch { /* no form, or one we can't read */ }
+      doc?.destroy?.();
+      past.current = []; future.current = []; textsRef.current = null;
+      setDoc(pdf); setBytes(data); setGeos(list); setAnns([]); setForm(fields); setValues(Object.fromEntries(fields.map((f) => [f.name, f.value]))); setSelId(null); setEditing(null);
+      setName(file.name.replace(/\.pdf$/i, "")); setHandle(h ?? null); setSaved(""); setSaid(fields.length ? `${fields.length} fillable fields found` : ""); setDirty(false); setCur(0); setZoom("auto"); setFound([]);
+    } catch { setSaid("That file couldn't be opened. Choose a PDF file."); }
+    setBusy("");
+  };
+  const open = async () => { const picked = await pickFile(PDF, ".pdf,application/pdf"); if (picked) await load(picked.file, picked.handle); };
+  const build = async () => {
+    if (!bytes) return null;
+    try { const r = await writePdf(bytes, anns, geos, form, values); if (r.skipped.length) setSaid(`Some fields couldn't take that text: ${r.skipped.slice(0, 3).join(", ")}`); return new Blob([r.data as BlobPart], { type: "application/pdf" }); }
+    catch (e: any) { setSaid(/encrypt/i.test(String(e?.message)) ? "This PDF is protected, so changes can't be saved into it yet." : "The PDF couldn't be saved."); return null; }
+  };
+  const save = async (as = false) => {
+    if (!doc) return; setBusy("Saving…");
+    const blob = await build();
+    if (blob) { const r = await saveFile(blob, `${name || "Document"}.pdf`, PDF, handle, as); if (r) { setHandle(r.handle ?? null); if (r.handle) setName(r.name.replace(/\.pdf$/i, "")); setSaved("Saved"); setDirty(false); if (!said.startsWith("Some")) setSaid(""); } }
+    setBusy("");
+  };
+  const print = async () => {
+    const blob = await build(); if (!blob) return;
+    const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; f.src = URL.createObjectURL(blob);
+    f.onload = () => { try { f.contentWindow?.focus(); f.contentWindow?.print(); } catch { window.open(f.src); } setTimeout(() => { URL.revokeObjectURL(f.src); f.remove(); }, 60_000); };
+    document.body.appendChild(f);
+  };
+  const addPicture = (file: File) => {
+    if (!doc) return; const r = new FileReader();
+    r.onload = () => { const src = String(r.result), im = new window.Image(); im.onload = () => { const g = geos[cur]; const w = Math.min(g.vw * 0.5, im.width), h = w * (im.height / im.width); const a: Ann = { id: uid(), page: cur, kind: "image", x: (g.vw - w) / 2, y: (g.vh - h) / 2, w, h, color: "#000000", width: 0, src }; commit([...annsRef.current, a]); setSelId(a.id); setTool("select"); }; im.src = src; };
+    r.readAsDataURL(file);
+  };
+
+  // ── Find ──
+  const runFind = async (next = true) => {
+    if (!doc || !find.trim()) { setFound([]); return; }
+    if (!textsRef.current) { const t: string[] = []; for (let i = 1; i <= doc.numPages; i++) { const c = await (await doc.getPage(i)).getTextContent(); t.push(c.items.map((x: any) => x.str).join(" ").toLowerCase()); } textsRef.current = t; }
+    const q = find.trim().toLowerCase(); const hits = textsRef.current.map((t, i) => (t.includes(q) ? i : -1)).filter((i) => i >= 0);
+    setFound(hits);
+    if (!hits.length) { setSaid("Nothing found."); return; }
+    setSaid(`Found on ${hits.length} page${hits.length === 1 ? "" : "s"}`);
+    const after = next ? hits.find((i) => i > cur) : [...hits].reverse().find((i) => i < cur);
+    goto(after ?? (next ? hits[0] : hits[hits.length - 1]));
+  };
+
+  // ── Roman Urdu and speech inside a text box ──
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") { (e.currentTarget as HTMLElement).blur(); return; }
+    if (!roman || e.ctrlKey || e.metaKey || e.altKey || !(e.key === " " || /^[,.?;]$/.test(e.key))) return;
+    const s = window.getSelection(); if (!s || !s.isCollapsed || !s.anchorNode || s.anchorNode.nodeType !== 3) return;
+    const node = s.anchorNode as Text, at = s.anchorOffset, m = /([A-Za-z][A-Za-z'-]*)$/.exec(node.data.slice(0, at));
+    if (!m) { if (/^[,.?;]$/.test(e.key) && /[؀-ۿ]$/.test(node.data.slice(0, at))) { e.preventDefault(); document.execCommand("insertText", false, urduMark(e.key)); } return; }
+    e.preventDefault();
+    const range = document.createRange(); range.setStart(node, at - m[1].length); range.setEnd(node, at); s.removeAllRanges(); s.addRange(range);
+    document.execCommand("insertText", false, toUrdu(m[1]) + urduMark(e.key));
+  };
+  const toggleVoice = () => {
+    if (listening) { recogniser.current?.stop(); return; }
+    const Rec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!Rec) return setSaid("Speaking to type needs Google Chrome or Microsoft Edge.");
+    if (!editing) return setSaid("Double-click a text box first, then speak.");
+    const r = new Rec(); r.lang = voiceLang; r.continuous = true; r.interimResults = false;
+    r.onresult = (e: any) => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) document.execCommand("insertText", false, e.results[i][0].transcript.trim() + " "); };
+    r.onerror = (e: any) => setSaid(e.error === "not-allowed" ? "Allow the microphone to speak to type." : e.error === "network" ? "Speaking to type needs an internet connection (use Chrome or Edge)." : "");
+    r.onend = () => setListening(false); recogniser.current = r; setListening(true); setSaid(""); r.start();
+  };
+
+  const setValue = (n: string, v: string | boolean) => { setValues((x) => ({ ...x, [n]: v })); setDirty(true); setSaved(""); };
+  const zoomBy = (d: number) => setZoom(Math.max(25, Math.min(500, Math.round(pct / 5) * 5 + d)));
+  const idle = (fn: () => unknown) => () => (typingNow() ? false : fn());
+  useShortcuts({
+    "ctrl+o": () => void open(), "ctrl+s": () => void save(false), "ctrl+shift+s": () => void save(true), "ctrl+p": () => void print(),
+    "ctrl+f": () => { setPane(true); setTab("home"); }, "f3": idle(() => runFind(true)), "shift+f3": idle(() => runFind(false)),
+    "ctrl+z": idle(undo), "ctrl+y": idle(redo), "ctrl+shift+z": idle(redo),
+    "ctrl+=": () => zoomBy(25), "ctrl++": () => zoomBy(25), "ctrl+shift++": () => zoomBy(25), "ctrl+-": () => zoomBy(-25),
+    "ctrl+0": () => setZoom("page"), "ctrl+1": () => setZoom(100), "ctrl+2": () => setZoom("width"),
+    pagedown: idle(() => goto(cur + 1)), pageup: idle(() => goto(cur - 1)),
+    delete: idle(() => (sel ? del() : false)), backspace: idle(() => (sel ? del() : false)),
+    escape: () => { if (editing) return false; if (pane) { setPane(false); return; } if (selId) { setSelId(null); return; } if (tool !== "select") { setTool("select"); return; } return false; },
+    v: idle(() => setTool("select")), h: idle(() => setTool("hand")), u: idle(() => setTool("highlight")), t: idle(() => setTool("text")),
+  });
+
+  const api: Api = { tool, scale, selId, editing, colour, width, add: (a) => { commit([...annsRef.current, a]); setSelId(a.id); }, select: setSelId, snap, undoSnap, live, edit: setEditing, endEdit, place, setValue, onKey };
+  const T = (t: Tool, icon: any, label: string, shortcut?: string) => <RBtn big icon={icon} label={label} shortcut={shortcut} active={tool === t} onClick={() => setTool(t)} />;
+  const comments = useMemo(() => anns.slice().sort((a, b) => a.page - b.page || bbox(a).y - bbox(b).y), [anns]);
+  const label: Record<Kind, string> = { highlight: "Highlight", underline: "Underline", strike: "Strikethrough", ink: "Drawing", rect: "Rectangle", ellipse: "Ellipse", line: "Line", arrow: "Arrow", text: "Text", note: "Note", stamp: "Stamp", image: "Image" };
+
+  const tabs = [
+    { id: "file", label: "File", content: (<>
+      <Group label="Document"><RBtn big icon={FolderOpen} label="Open" shortcut="Ctrl+O" onClick={open} /><RBtn big icon={Save} label="Save" shortcut="Ctrl+S" onClick={() => save(false)} disabled={!doc} /><RBtn big icon={SaveAll} label="Save as…" shortcut="Ctrl+Shift+S" onClick={() => save(true)} disabled={!doc} /></Group>
+      <Group label="Print"><RBtn big icon={Printer} label="Print" shortcut="Ctrl+P" onClick={print} disabled={!doc} /></Group>
+    </>) },
+    { id: "home", label: "Home", content: (<>
+      <Group label="Tools">{T("select", MousePointer2, "Select", "V")}{T("hand", Hand, "Hand", "H")}</Group>
+      <Group label="Text markup">{T("highlight", Highlighter, "Highlight", "U")}{T("underline", UnderIcon, "Underline")}{T("strike", Strikethrough, "Strikethrough")}</Group>
+      <Group label="Add">{T("text", Type, "Text box", "T")}{T("note", StickyNote, "Note")}{T("ink", Pencil, "Pen")}</Group>
+      <Group label="Style"><Stack>
+        <Line><RColor icon={Highlighter} title="Colour" value={sel ? sel.color : colour} onChange={(v) => (sel ? patchSel({ color: v }) : setColour(v))} /><RSelect title="Line width" value={String(sel ? sel.width : width)} onChange={(v) => (sel ? patchSel({ width: Number(v) }) : setWidth(Number(v)))} options={[["1", "1 pt"], ["2", "2 pt"], ["3", "3 pt"], ["5", "5 pt"], ["8", "8 pt"]]} /></Line>
+        <Line><RSelect title="Font" value={sel?.font ?? font} width={120} onChange={(v) => (sel && (sel.kind === "text" || sel.kind === "note") ? patchSel({ font: v }) : setFont(v))} options={fonts.length ? fonts : ["Arial"]} /><RSelect title="Text size" value={String(sel?.size ?? size)} onChange={(v) => (sel && (sel.kind === "text" || sel.kind === "note") ? patchSel({ size: Number(v) }) : setSize(Number(v)))} options={SIZES.map(String)} /></Line>
+      </Stack></Group>
+      <Group label="Edit"><Stack><Line><RBtn icon={Undo2} label="Undo" shortcut="Ctrl+Z" onClick={undo} /><RBtn icon={Redo2} label="Redo" shortcut="Ctrl+Y" onClick={redo} /></Line><Line><RBtn icon={Trash2} label="Delete" shortcut="Del" disabled={!sel} onClick={del} /></Line></Stack></Group>
+      <Group label="Find"><RBtn big icon={Search} label="Find" shortcut="Ctrl+F" onClick={() => setPane(true)} /></Group>
+    </>) },
+    { id: "comment", label: "Comment", content: (<>
+      <Group label="Shapes">{T("rect", Square, "Rectangle")}{T("ellipse", Circle, "Ellipse")}{T("line", Minus, "Line")}{T("arrow", ArrowUpRight, "Arrow")}</Group>
+      <Group label="Stamps"><Stack>{[0, 1, 2, 3].map((r) => <Line key={r}>{STAMPS.slice(r * 2, r * 2 + 2).map(([t, c], i) => <button key={t} type="button" className={`pdf-stampbtn${tool === "stamp" && stamp === r * 2 + i ? " on" : ""}`} style={{ color: c, borderColor: c }} onClick={() => { setStamp(r * 2 + i); setToolState("stamp"); }}>{t}</button>)}</Line>)}</Stack></Group>
+      <Group label="Comments"><RBtn big icon={MessageSquare} label="Comment list" active={listOn} onClick={() => setListOn(!listOn)} /><RBtn big icon={Eraser} label="Remove all" disabled={!anns.length} onClick={() => { commit([]); setSelId(null); }} /></Group>
+    </>) },
+    { id: "fill", label: "Form", content: (<>
+      <Group label="Form"><RBtn big icon={ListChecks} label={fieldsOn ? "Fields shown" : "Show fields"} active={fieldsOn} title="Highlight the form fields" onClick={() => setFieldsOn(!fieldsOn)} /><RBtn big icon={Eraser} label="Clear form" disabled={!form.length} onClick={() => { setValues(Object.fromEntries(form.map((f) => [f.name, f.kind === "check" ? false : ""]))); setDirty(true); }} /></Group>
+      <Group label="Type on the page">{T("text", Type, "Add text", "T")}<RBtn big icon={Check} label="Tick" onClick={() => quickMark("✓")} disabled={!doc} /><RBtn big icon={X} label="Cross" onClick={() => quickMark("✗")} disabled={!doc} /><RBtn big icon={Calendar} label="Today" onClick={() => quickMark(new Date().toLocaleDateString("en-GB"))} disabled={!doc} /></Group>
+      <Group label="Picture"><RBtn big icon={ImageIcon} label="Add picture" title="Add a picture, such as a signature or stamp image" onClick={() => picture.current?.click()} disabled={!doc} /></Group>
+    </>) },
+    { id: "urdu", label: "Urdu / Voice", content: (<>
+      <Group label="Roman to Urdu"><RBtn big icon={Languages} label={roman ? "Roman Urdu on" : "Roman Urdu"} active={roman} title="Type Roman letters in a text box; each word turns into Urdu when you press space" onClick={() => setRoman(!roman)} /></Group>
+      <Group label="Speak to type"><RBtn big icon={Mic} label={listening ? "Listening… stop" : "Speak"} active={listening} onClick={toggleVoice} /><Stack><span>Language</span><RSelect title="Speaking language" value={voiceLang} onChange={setVoiceLang} options={[["ur-PK", "Urdu"], ["en-US", "English"], ["en-GB", "English (UK)"], ["en-IN", "English (India)"]]} /></Stack></Group>
+    </>) },
+    { id: "view", label: "View", content: (<>
+      <Group label="Zoom"><RBtn big icon={ZoomIn} label="Zoom in" shortcut="Ctrl++" onClick={() => zoomBy(25)} /><RBtn big icon={ZoomOut} label="Zoom out" shortcut="Ctrl+-" onClick={() => zoomBy(-25)} /><Stack><RBtn icon={Maximize2} label="Fit width" shortcut="Ctrl+2" onClick={() => setZoom("width")} /><RBtn icon={ALargeSmall} label="Fit page" shortcut="Ctrl+0" onClick={() => setZoom("page")} /><RBtn label="Actual size" shortcut="Ctrl+1" onClick={() => setZoom(100)} /></Stack></Group>
+      <Group label="Show"><RBtn big icon={PanelLeft} label="Pages" active={thumbs} onClick={() => setThumbs(!thumbs)} /><RBtn big icon={MessageSquare} label="Comments" active={listOn} onClick={() => setListOn(!listOn)} /></Group>
+    </>) },
+  ];
+
+  return (
+    <div className="ofc pdf" style={{ ["--ofc" as any]: "#c8102e" }}
+      onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f && /pdf$/i.test(f.type || f.name)) void load(f); }}>
+      <TitleBar app="Mavin PDF" accent="#b3202a" name={name} onName={setName} saved={busy || saved}>
+        <RBtn icon={Save} title="Save" shortcut="Ctrl+S" onClick={() => save(false)} /><RBtn icon={Undo2} title="Undo" shortcut="Ctrl+Z" onClick={undo} /><RBtn icon={Redo2} title="Redo" shortcut="Ctrl+Y" onClick={redo} />
+      </TitleBar>
+      <Ribbon tabs={tabs} active={tab} onActive={setTab} />
+      <input ref={picture} style={{ display: "none" }} type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) addPicture(f); }} />
+      {pane && (
+        <div className="ofc-pane" role="search">
+          <input aria-label="Find" placeholder="Find in this PDF" value={find} autoFocus onChange={(e) => { setFind(e.target.value); setFound([]); }} onKeyDown={(e) => e.key === "Enter" && runFind(!e.shiftKey)} />
+          <button onClick={() => runFind(false)}>Previous</button><button onClick={() => runFind(true)}>Next</button>
+          <span className="muted">{found.length ? `${found.length} page${found.length === 1 ? "" : "s"}` : ""}</span><button className="ghost" onClick={() => setPane(false)}>Close</button>
+        </div>
+      )}
+      {!doc ? (
+        <div className="pdf-empty">
+          <div className="card">
+            <h2>Mavin PDF</h2>
+            <p>Open a PDF to read it, highlight, write on it, stamp it and fill in its forms.</p>
+            <button onClick={open}>Open a PDF</button>
+            <p className="muted">or drop a PDF file here · Ctrl+O</p>
+            {said && <p className="muted" role="status">{said}</p>}
+            {busy && <p className="muted" role="status">{busy}</p>}
+          </div>
+        </div>
+      ) : (
+        <div className="pdf-main">
+          {thumbs && <div className="pdf-thumbs" ref={strip} aria-label="Pages">{geos.map((g, i) => <Thumb key={i} doc={doc} n={i} geo={g} on={cur === i} onGo={() => goto(i)} root={strip} />)}</div>}
+          <div className="pdf-scroll" ref={scroller} style={{ cursor: tool === "hand" ? "grab" : undefined }}>
+            {geos.map((g, i) => <PageView key={i} doc={doc} n={i} geo={g} anns={anns.filter((a) => a.page === i)} form={form} values={values} fieldsOn={fieldsOn} find={find} root={scroller} api={api} />)}
+          </div>
+          {listOn && (
+            <aside className="pdf-list" aria-label="Comments">
+              <h3>Comments ({comments.length})</h3>
+              {!comments.length && <p className="muted">Nothing added yet.</p>}
+              {comments.map((a) => <button key={a.id} className={`pdf-item${a.id === selId ? " on" : ""}`} onClick={() => { goto(a.page); setSelId(a.id); setToolState("select"); }}><b>{label[a.kind]}</b> <span className="muted">page {a.page + 1}</span>{a.text && <em>{a.text.slice(0, 80)}</em>}</button>)}
+            </aside>
+          )}
+        </div>
+      )}
+      {askNode}
+      <div className="ofc-status">
+        {doc ? <><span>Page <input aria-label="Page number" className="pdf-pageno" type="number" min={1} max={geos.length} value={cur + 1} onChange={(e) => goto(Number(e.target.value) - 1)} /> of {geos.length}</span><span>{said}</span><span className="grow" /><span>{pct}%</span></> : <span>{said || "Ready"}</span>}
+      </div>
+    </div>
+  );
+}

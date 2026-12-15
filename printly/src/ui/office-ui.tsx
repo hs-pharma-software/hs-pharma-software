@@ -62,7 +62,7 @@ export function TitleBar({ app, accent, name, onName, saved, children }: { app: 
     <div className="ofc-title" style={{ background: accent }}>
       <nav className="ofc-suite" aria-label="Mavin Office">
         <a href="/portal" title="Back to PrintLey">Mavin Office</a>
-        {[["docs", "Docs"], ["sheets", "Sheets"], ["slides", "Slides"]].map(([id, label]) => <a key={id} href={`/office/${id}`} aria-current={app === `Mavin ${label}` ? "page" : undefined}>{label}</a>)}
+        {[["docs", "Docs"], ["sheets", "Sheets"], ["slides", "Slides"], ["pdf", "PDF"]].map(([id, label]) => <a key={id} href={`/office/${id}`} aria-current={app === `Mavin ${label}` ? "page" : undefined}>{label}</a>)}
       </nav>
       <div className="row">{children}</div>
       <input aria-label="File name" value={name} onChange={(e) => onName(e.target.value)} />

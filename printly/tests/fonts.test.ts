@@ -107,5 +107,5 @@ test("Super Admin switches Mavin Office on for one shop, and only that shop sees
   assert.deepEqual((await w.ok("GET", "/shop/overview", { token: one })).tenant.office_apps, ["docs", "sheets"]);
   assert.deepEqual((await w.ok("GET", "/shop/overview", { token: two })).tenant.office_apps, []);
   assert.deepEqual((await w.ok("GET", `/admin/shops/${id}`, { token: w.admin })).office_apps, ["docs", "sheets"]);
-  assert.equal(OFFICE_APPS.length, 3);
+  assert.equal(OFFICE_APPS.length, 4);
 });
