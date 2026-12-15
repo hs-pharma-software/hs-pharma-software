@@ -526,3 +526,6 @@ textarea.pdf-field { resize: none; padding-top: 2px; }
 .pdf-wm { position: absolute; left: 50%; top: 50%; white-space: nowrap; font-weight: 700; font-family: Arial, "Noto Nastaliq Urdu", sans-serif; transform-origin: center; }
 .pdf-hf { position: absolute; display: flex; gap: 1rem; color: #333; font-family: Arial, "Noto Nastaliq Urdu", sans-serif; line-height: 1.25; }
 .pdf-hf span { flex: 1; }
+.pdf-sigpad { width: 100%; background: repeating-linear-gradient(#fff, #fff 54px, #e1dfdd 55px); border: 1px solid #c8c6c4; border-radius: 6px; touch-action: none; cursor: crosshair; }
+.pdf-typed { font-size: 2.2rem; color: #1a237e; margin: 0; min-height: 3rem; }
+.pdf-kept { padding: .2rem; min-height: 0; } .pdf-kept img { height: 2.2rem; display: block; }

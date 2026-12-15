@@ -1,7 +1,7 @@
 /** Mavin PDF: the comment model, page geometry, and writing everything back into the PDF. */
-import { BlendMode, degrees, LineCapStyle, PDFArray, PDFCheckBox, PDFDocument, PDFDropdown, PDFName, PDFOptionList, PDFRadioGroup, PDFString, PDFTextField, rgb } from "pdf-lib";
+import { BlendMode, degrees, LineCapStyle, PDFArray, PDFRawStream, PDFCheckBox, PDFDocument, PDFDropdown, PDFName, PDFOptionList, PDFRadioGroup, PDFString, PDFTextField, rgb } from "@cantoo/pdf-lib";
 
-export type Kind = "highlight" | "underline" | "strike" | "ink" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "stamp" | "image" | "link";
+export type Kind = "highlight" | "underline" | "strike" | "ink" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "stamp" | "image" | "link" | "redact";
 export interface Rect { x: number; y: number; w: number; h: number }
 /** A mark on a page. Everything is in points on the page as shown (top-left origin, zoom 1). */
 export interface Ann {
@@ -21,7 +21,14 @@ export interface Deco {
   watermark?: { text: string; size: number; color: string; opacity: number; angle: number };
   background?: string;
   header?: [string, string, string]; footer?: [string, string, string]; hfSize?: number;
+  /** Password and what a reader may do; written when the file is saved. */
+  protect?: { user: string; owner: string; print: boolean; copy: boolean; modify: boolean };
+  meta?: { title: string; author: string; subject: string; keywords: string };
+  sanitize?: boolean; flatten?: boolean;
 }
+/** The password the open file asked for, so every step can read it. */
+let pdfPassword: string | undefined;
+export const setPdfPassword = (p?: string) => { pdfPassword = p; };
 export const decoText = (t: string, page: number, pages: number) => t.replace(/\{page\}/gi, String(page)).replace(/\{pages\}/gi, String(pages)).replace(/\{date\}/gi, new Date().toLocaleDateString("en-GB"));
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
@@ -110,7 +117,7 @@ export interface FormField { name: string; kind: "text" | "check" | "radio" | "s
 
 /** Reads the fill-in fields of a PDF with where each one sits on the shown pages. */
 export async function readForm(bytes: Uint8Array, geos: Geo[]): Promise<FormField[]> {
-  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false, password: pdfPassword });
   const pages = doc.getPages();
   const out: FormField[] = [];
   for (const field of doc.getForm().getFields()) {
@@ -136,8 +143,8 @@ export async function readForm(bytes: Uint8Array, geos: Geo[]): Promise<FormFiel
 }
 
 /** Writes the marks and the filled form into a copy of the PDF. The marks become part of the page (flattened). */
-export async function writePdf(bytes: Uint8Array, anns: Ann[], geos: Geo[], form: FormField[], values: Record<string, string | boolean>, deco: Deco = {}): Promise<{ data: Uint8Array; skipped: string[] }> {
-  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+export async function writePdf(bytes: Uint8Array, anns: Ann[], geos: Geo[], form: FormField[], values: Record<string, string | boolean>, deco: Deco = {}, final = false): Promise<{ data: Uint8Array; skipped: string[] }> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false, password: pdfPassword });
   const skipped: string[] = [];
   if (form.length) {
     const f = doc.getForm();
@@ -204,6 +211,12 @@ export async function writePdf(bytes: Uint8Array, anns: Ann[], geos: Geo[], form
     page.node.addAnnot(doc.context.register(doc.context.obj(entry)));
   }
   await applyDeco(doc, geos, deco);
+  if (deco.flatten && form.length) { try { doc.getForm().flatten(); } catch { skipped.push("(form could not be flattened)"); } }
+  if (deco.meta) { doc.setTitle(deco.meta.title); doc.setAuthor(deco.meta.author); doc.setSubject(deco.meta.subject); doc.setKeywords(deco.meta.keywords.split(",").map((k) => k.trim()).filter(Boolean)); }
+  if (deco.sanitize) { doc.setTitle(""); doc.setAuthor(""); doc.setSubject(""); doc.setKeywords([]); doc.setCreator(""); doc.setProducer("Mavin PDF"); doc.catalog.delete(PDFName.of("Metadata")); }
+  if (final && deco.protect?.user) {
+    await doc.encrypt({ userPassword: deco.protect.user, ownerPassword: deco.protect.owner || `${deco.protect.user}-${uid()}`, permissions: { printing: deco.protect.print ? "highResolution" : false, copying: deco.protect.copy, modifying: deco.protect.modify, annotating: true, fillingForms: true, contentAccessibility: true, documentAssembly: deco.protect.modify } });
+  }
   return { data: await doc.save(), skipped };
 }
 
@@ -249,7 +262,7 @@ async function applyDeco(doc: PDFDocument, geos: Geo[], deco: Deco) {
 }
 
 // ── Whole-page changes: each takes a PDF and gives back a changed one ──
-const load = (b: Uint8Array) => PDFDocument.load(b, { updateMetadata: false });
+const load = (b: Uint8Array) => PDFDocument.load(b, { updateMetadata: false, password: pdfPassword });
 export async function rotatePages(b: Uint8Array, idx: number[], delta: number) {
   const d = await load(b); const pages = d.getPages();
   for (const i of idx) pages[i]?.setRotation(degrees((((pages[i].getRotation().angle + delta) % 360) + 360) % 360));
@@ -294,6 +307,54 @@ export async function cropPages(b: Uint8Array, idx: number[], geos: Geo[], m: { 
     const g = geos[i]; if (!g) continue;
     const [ax, ay] = toUser(g, m.left, m.top), [bx, by] = toUser(g, g.vw - m.right, g.vh - m.bottom);
     pages[i].setCropBox(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+  }
+  return d.save();
+}
+
+
+/** Pages that had areas blacked out come back as pictures, so the hidden words are really gone. */
+export async function replacePagesWithImages(b: Uint8Array, items: { page: number; jpeg: Uint8Array; w: number; h: number }[]) {
+  const d = await load(b);
+  for (const it of items) {
+    d.removePage(it.page);
+    const page = d.insertPage(it.page, [it.w, it.h]);
+    page.drawImage(await d.embedJpg(it.jpeg), { x: 0, y: 0, width: it.w, height: it.h });
+  }
+  return d.save();
+}
+
+/** Makes the pictures inside a PDF smaller. Only ordinary JPEG pictures are touched. */
+export async function compressPdf(b: Uint8Array, quality: number, maxSide: number): Promise<{ data: Uint8Array; images: number }> {
+  const d = await load(b); const ctx = d.context; let images = 0;
+  for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    const dict = obj.dict;
+    if (dict.get(PDFName.of("Subtype")) !== PDFName.of("Image")) continue;
+    const f = dict.get(PDFName.of("Filter"));
+    const jpeg = f === PDFName.of("DCTDecode") || (f instanceof PDFArray && f.size() === 1 && f.get(0) === PDFName.of("DCTDecode"));
+    if (!jpeg || dict.has(PDFName.of("SMask")) || dict.has(PDFName.of("Mask")) || dict.has(PDFName.of("Decode"))) continue;
+    try {
+      const bmp = await createImageBitmap(new Blob([obj.contents as BlobPart], { type: "image/jpeg" }));
+      const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height)), w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      c.getContext("2d")!.drawImage(bmp, 0, 0, w, h);
+      const out = new Uint8Array(await (await new Promise<Blob>((done) => c.toBlob((x) => done(x!), "image/jpeg", quality))).arrayBuffer());
+      if (out.length >= obj.contents.length * 0.9) continue;
+      ctx.assign(ref, PDFRawStream.of(ctx.obj({ Type: "XObject", Subtype: "Image", Width: w, Height: h, ColorSpace: "DeviceRGB", BitsPerComponent: 8, Filter: "DCTDecode" }) as any, out));
+      images++;
+    } catch { /* leave this picture as it is */ }
+  }
+  return { data: await d.save({ useObjectStreams: true }), images };
+}
+
+/** One page per picture, each page the size of its picture (fitted inside A4). */
+export async function picturesToPdf(files: { data: Uint8Array; png: boolean }[]) {
+  const d = await PDFDocument.create();
+  for (const f of files) {
+    const img = f.png ? await d.embedPng(f.data) : await d.embedJpg(f.data);
+    const k = Math.min(1, 595 / img.width, 842 / img.height) * (img.width > 595 || img.height > 842 ? 1 : 1);
+    const w = img.width * k, h = img.height * k;
+    d.addPage([w, h]).drawImage(img, { x: 0, y: 0, width: w, height: h });
   }
   return d.save();
 }

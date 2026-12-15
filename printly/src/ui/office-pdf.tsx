@@ -1,20 +1,20 @@
 "use client";
 
 /** Mavin PDF: open, read, comment on, fill in and save PDF files. The ribbon, shortcuts and saving follow Adobe Acrobat. */
-import { ALargeSmall, ArrowUpRight, Calendar, Check, Circle, FolderOpen, Hand, Highlighter, Image as ImageIcon, Languages, ListChecks, MessageSquare, Mic, MousePointer2, PanelLeft, Pencil, Printer, Redo2, Save, SaveAll, Search, Square, StickyNote, Stamp, Strikethrough, Trash2, Type, Underline as UnderIcon, Undo2, X, ZoomIn, ZoomOut, Minus, Eraser, Maximize2, RotateCcw, RotateCw, FilePlus, Files, Scissors, Crop, Link as LinkIcon, Droplets, PaintBucket, PanelTop, PencilLine, ArrowUp, ArrowDown, FileOutput, FileText } from "lucide-react";
+import { ALargeSmall, ArrowUpRight, Calendar, Check, Circle, FolderOpen, Hand, Highlighter, Image as ImageIcon, Languages, ListChecks, MessageSquare, Mic, MousePointer2, PanelLeft, Pencil, Printer, Redo2, Save, SaveAll, Search, Square, StickyNote, Stamp, Strikethrough, Trash2, Type, Underline as UnderIcon, Undo2, X, ZoomIn, ZoomOut, Minus, Eraser, Maximize2, RotateCcw, RotateCw, FilePlus, Files, Scissors, Crop, Link as LinkIcon, Droplets, PaintBucket, PanelTop, PencilLine, ArrowUp, ArrowDown, FileOutput, FileText, Lock, LockOpen, EyeOff, PenLine, Minimize2, ImagePlus, Info, ShieldCheck, FileCheck } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toUrdu, urduMark } from "../roman-urdu.ts";
 import { fontNames, loadFontLibrary } from "./fonts-client.ts";
 import { pickFile, saveFile } from "./files.ts";
 import type { FileType } from "./files.ts";
 import { Group, Line, RBtn, RColor, Ribbon, RSelect, Stack, TitleBar, useAsk, useShortcuts } from "./office-ui.tsx";
-import { bbox, blankPage, cropPages, decoText, deletePages, extractPages, insertPdf, moveAnn, movePages, readForm, rotatePages, splitPages, uid, writePdf } from "./pdf-model.ts";
+import { bbox, blankPage, compressPdf, cropPages, decoText, deletePages, extractPages, insertPdf, moveAnn, movePages, picturesToPdf, readForm, replacePagesWithImages, rotatePages, setPdfPassword, splitPages, uid, writePdf } from "./pdf-model.ts";
 import type { Ann, Deco, FormField, Geo, Kind, Rect } from "./pdf-model.ts";
 
 const PDF: FileType[] = [{ description: "PDF document", accept: { "application/pdf": [".pdf"] } }];
-type Tool = "select" | "hand" | "highlight" | "underline" | "strike" | "ink" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "stamp" | "link" | "edittext";
-const DRAW: Tool[] = ["ink", "rect", "ellipse", "line", "arrow", "text", "note", "stamp", "link"];
-const TOOL_COLOUR: Partial<Record<Tool, string>> = { highlight: "#ffd400", underline: "#d32f2f", strike: "#d32f2f", ink: "#d32f2f", rect: "#d32f2f", ellipse: "#d32f2f", line: "#d32f2f", arrow: "#d32f2f", link: "#0f6cbd", text: "#111111", note: "#111111" };
+type Tool = "select" | "hand" | "highlight" | "underline" | "strike" | "ink" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "stamp" | "link" | "edittext" | "redact";
+const DRAW: Tool[] = ["ink", "rect", "ellipse", "line", "arrow", "text", "note", "stamp", "link", "redact"];
+const TOOL_COLOUR: Partial<Record<Tool, string>> = { highlight: "#ffd400", underline: "#d32f2f", strike: "#d32f2f", ink: "#d32f2f", rect: "#d32f2f", ellipse: "#d32f2f", line: "#d32f2f", arrow: "#d32f2f", link: "#0f6cbd", redact: "#000000", text: "#111111", note: "#111111" };
 const STAMPS: [string, string][] = [["APPROVED", "#2e7d32"], ["DRAFT", "#616161"], ["CONFIDENTIAL", "#c62828"], ["PAID", "#2e7d32"], ["RECEIVED", "#1565c0"], ["REJECTED", "#c62828"], ["URGENT", "#ef6c00"], ["COPY", "#6a1b9a"]];
 const SIZES = [8, 10, 12, 14, 16, 18, 24, 32, 48];
 const PX = 96 / 72;
@@ -96,7 +96,7 @@ function PageView({ doc, n, geo, anns, form, values, fieldsOn, find, root, api, 
     const big = d.kind === "ink" ? (d.pts?.length ?? 0) > 2 : Math.abs(d.w) > 3 || Math.abs(d.h) > 3;
     if (!big) return;
     const done: Ann = { ...d, id: uid() };
-    if (d.kind === "rect" || d.kind === "ellipse" || d.kind === "link") Object.assign(done, { x: Math.min(d.x, d.x + d.w), y: Math.min(d.y, d.y + d.h), w: Math.abs(d.w), h: Math.abs(d.h), pts: undefined });
+    if (d.kind === "rect" || d.kind === "ellipse" || d.kind === "link" || d.kind === "redact") Object.assign(done, { x: Math.min(d.x, d.x + d.w), y: Math.min(d.y, d.y + d.h), w: Math.abs(d.w), h: Math.abs(d.h), pts: undefined });
     if (d.kind === "link") api.addLink(done); else api.add(done);
   };
 
@@ -133,7 +133,8 @@ function PageView({ doc, n, geo, anns, form, values, fieldsOn, find, root, api, 
       const [[x1, y1], [x2, y2]] = a.pts && a.pts.length > 1 ? a.pts : [[a.x, a.y], [a.x + a.w, a.y + a.h]];
       const ang = Math.atan2(y2 - y1, x2 - x1), len = 6 + a.width * 2;
       node = <g><line x1={x1} y1={y1} x2={x2} y2={y2} stroke={a.color} strokeWidth={a.width} strokeLinecap="round" {...hit} />{a.kind === "arrow" && [0.5, -0.5].map((d) => <line key={d} x1={x2} y1={y2} x2={x2 - len * Math.cos(ang - d)} y2={y2 - len * Math.sin(ang - d)} stroke={a.color} strokeWidth={a.width} strokeLinecap="round" pointerEvents="none" />)}</g>;
-    } else if (a.kind === "link") node = <rect x={a.x} y={a.y} width={Math.abs(a.w)} height={Math.abs(a.h)} fill="rgba(15,108,189,.1)" stroke="#0f6cbd" strokeDasharray="4 3" strokeWidth={1.2} style={{ pointerEvents: selectable ? "all" : "none", cursor: "move" }} onPointerDown={selectable ? (e) => drag(e, a, "move") : undefined}><title>{a.text}</title></rect>;
+    } else if (a.kind === "redact") node = <g><rect x={a.x} y={a.y} width={Math.abs(a.w)} height={Math.abs(a.h)} fill="rgba(0,0,0,.55)" stroke="#d32f2f" strokeWidth={1.5} strokeDasharray="5 3" style={{ pointerEvents: selectable ? "all" : "none", cursor: "move" }} onPointerDown={selectable ? (e) => drag(e, a, "move") : undefined} /><text x={a.x + 3} y={a.y + 10} fontSize={8} fill="#fff" pointerEvents="none">REDACT</text></g>;
+    else if (a.kind === "link") node = <rect x={a.x} y={a.y} width={Math.abs(a.w)} height={Math.abs(a.h)} fill="rgba(15,108,189,.1)" stroke="#0f6cbd" strokeDasharray="4 3" strokeWidth={1.2} style={{ pointerEvents: selectable ? "all" : "none", cursor: "move" }} onPointerDown={selectable ? (e) => drag(e, a, "move") : undefined}><title>{a.text}</title></rect>;
     else if (a.kind === "rect") node = <rect x={a.x} y={a.y} width={Math.abs(a.w)} height={Math.abs(a.h)} fill={a.fill ?? "none"} stroke={a.color} strokeWidth={a.width} {...hit} />;
     else if (a.kind === "ellipse") node = <ellipse cx={a.x + Math.abs(a.w) / 2} cy={a.y + Math.abs(a.h) / 2} rx={Math.abs(a.w) / 2} ry={Math.abs(a.h) / 2} fill={a.fill ?? "none"} stroke={a.color} strokeWidth={a.width} {...hit} />;
     return <g key={a.id}>{node}{outline}</g>;
@@ -202,6 +203,50 @@ function Decoration({ deco, geo, scale, n, pages }: { deco: Deco; geo: Geo; scal
   );
 }
 
+const SIG_KEY = "mavin-pdf-signatures";
+const trim = (c: HTMLCanvasElement) => {
+  const g = c.getContext("2d")!, d = g.getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 <= x0 || y1 <= y0) return null;
+  const o = document.createElement("canvas"); o.width = x1 - x0 + 8; o.height = y1 - y0 + 8; o.getContext("2d")!.drawImage(c, x0 - 4, y0 - 4, o.width, o.height, 0, 0, o.width, o.height); return o.toDataURL("image/png");
+};
+/** Draw, type or bring in a signature picture. The last few are kept on this computer. */
+function SignatureModal({ onDone, onClose }: { onDone: (src: string) => void; onClose: () => void }) {
+  const [mode, setMode] = useState<"draw" | "type">("draw");
+  const pad = useRef<HTMLCanvasElement>(null), file = useRef<HTMLInputElement>(null);
+  const [typed, setTyped] = useState(""); const [face, setFace] = useState("Segoe Script");
+  const [kept, setKept] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(SIG_KEY) || "[]"); } catch { return []; } });
+  const drawing = useRef(false);
+  const keep = (src: string) => { const next = [src, ...kept.filter((k) => k !== src)].slice(0, 4); try { localStorage.setItem(SIG_KEY, JSON.stringify(next)); } catch { /* storage full */ } onDone(src); };
+  const at = (e: React.PointerEvent) => { const r = pad.current!.getBoundingClientRect(); return [(e.clientX - r.left) * (pad.current!.width / r.width), (e.clientY - r.top) * (pad.current!.height / r.height)]; };
+  const useDrawn = () => { const t = trim(pad.current!); if (t) keep(t); };
+  const useTyped = () => {
+    if (!typed.trim()) return; const c = document.createElement("canvas"); c.width = 900; c.height = 260; const g = c.getContext("2d")!;
+    g.font = `120px "${face}", "Brush Script MT", cursive`; g.fillStyle = "#1a237e"; g.textBaseline = "middle"; g.fillText(typed, 20, 130); const t = trim(c); if (t) keep(t);
+  };
+  return (
+    <div className="ofc-modal" role="dialog" aria-label="Signature">
+      <div className="card" style={{ width: "min(30rem, 94vw)" }}>
+        <h3>Signature</h3>
+        <div className="row"><button className={mode === "draw" ? "" : "ghost"} onClick={() => setMode("draw")}>Draw</button><button className={mode === "type" ? "" : "ghost"} onClick={() => setMode("type")}>Type</button><button className="ghost" onClick={() => file.current?.click()}>Picture…</button></div>
+        <input ref={file} style={{ display: "none" }} type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => keep(String(r.result)); r.readAsDataURL(f); }} />
+        {mode === "draw" ? (<>
+          <canvas ref={pad} width={840} height={280} className="pdf-sigpad" onPointerDown={(e) => { drawing.current = true; e.currentTarget.setPointerCapture(e.pointerId); const g = pad.current!.getContext("2d")!, [x, y] = at(e); g.strokeStyle = "#1a237e"; g.lineWidth = 5; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath(); g.moveTo(x, y); }} onPointerMove={(e) => { if (!drawing.current) return; const g = pad.current!.getContext("2d")!, [x, y] = at(e); g.lineTo(x, y); g.stroke(); }} onPointerUp={() => { drawing.current = false; }} />
+          <div className="row"><button onClick={useDrawn}>Use this signature</button><button className="ghost" onClick={() => pad.current!.getContext("2d")!.clearRect(0, 0, 840, 280)}>Clear</button></div>
+        </>) : (<>
+          <label>Your name<input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
+          <label>Style<select value={face} onChange={(e) => setFace(e.target.value)}>{["Segoe Script", "Brush Script MT", "Lucida Handwriting", "Ink Free", "cursive"].map((f) => <option key={f}>{f}</option>)}</select></label>
+          <p className="pdf-typed" style={{ fontFamily: `"${face}", cursive` }}>{typed || "Your name"}</p>
+          <div className="row"><button onClick={useTyped}>Use this signature</button></div>
+        </>)}
+        {kept.length > 0 && <div><span className="muted">Used before</span><div className="row">{kept.map((k) => <button key={k.slice(-24)} className="ghost pdf-kept" onClick={() => onDone(k)}><img src={k} alt="Saved signature" /></button>)}</div></div>}
+        <div className="row"><button className="ghost" onClick={onClose}>Cancel</button></div>
+        <p className="muted" style={{ fontSize: ".75rem" }}>This puts the picture of your signature on the page. It is not a digital certificate signature.</p>
+      </div>
+    </div>
+  );
+}
+
 /** A small picture of a page for the side strip. */
 function Thumb({ doc, n, geo, on, onGo, root, onDragStart, onDropHere }: { doc: any; n: number; geo: Geo; on: boolean; onGo: (e: React.MouseEvent) => void; root: React.RefObject<HTMLDivElement | null>; onDragStart: () => void; onDropHere: () => void }) {
   const box = useRef<HTMLButtonElement>(null), canvas = useRef<HTMLCanvasElement>(null);
@@ -238,7 +283,7 @@ export default function MavinPdf() {
   const [stamp, setStamp] = useState(0);
   const [zoom, setZoom] = useState<"auto" | "width" | "page" | number>("auto");
   const [cur, setCur] = useState(0);
-  const [deco, setDeco] = useState<Deco>({}); const [picked, setPicked] = useState<number[]>([]);
+  const [deco, setDeco] = useState<Deco>({}); const [sigOpen, setSigOpen] = useState(false); const pics = useRef<HTMLInputElement>(null); const [picked, setPicked] = useState<number[]>([]);
   const hist = useRef<{ bytes: Uint8Array; anns: Ann[]; values: Record<string, string | boolean>; deco: Deco; form: FormField[]; geos: Geo[]; cur: number }[]>([]);
   const [selId, setSelId] = useState<string | null>(null); const [editing, setEditing] = useState<string | null>(null);
   const [thumbs, setThumbs] = useState(true); const [listOn, setListOn] = useState(false);
@@ -326,8 +371,9 @@ export default function MavinPdf() {
 
   // ── Files ──
   /** Reads a PDF: the viewer's copy, where each page sits, and its form fields. */
-  const parse = async (data: Uint8Array) => {
+  const parse = async (data: Uint8Array, fresh = false) => {
     const pdfjs = await getPdfjs();
+    if (fresh) setPdfPassword(undefined);
     let password: string | undefined, pdf: any;
     for (;;) {
       try { pdf = await pdfjs.getDocument({ data: data.slice(), password, fontExtraProperties: true }).promise; break; }
@@ -340,18 +386,19 @@ export default function MavinPdf() {
     }
     const list: Geo[] = [];
     for (let i = 1; i <= pdf.numPages; i++) { const p = await pdf.getPage(i); const v = p.getViewport({ scale: 1 }); const [x0, y0, x1, y1] = p.view; list.push({ x0, y0, x1, y1, rotate: ((p.rotate % 360) + 360) % 360, vw: v.width, vh: v.height }); }
+    if (password) setPdfPassword(password);
     let fields: FormField[] = []; try { fields = await readForm(data, list); } catch { /* no form, or one we can't read */ }
-    return { pdf, list, fields };
+    return { pdf, list, fields, password };
   };
   const load = async (file: File, h?: any) => {
     setBusy("Opening…");
     try {
       const data = new Uint8Array(await file.arrayBuffer());
-      const r = await parse(data);
+      const r = await parse(data, true);
       if (!r) { setBusy(""); return; }
       doc?.destroy?.();
       past.current = []; future.current = []; textsRef.current = null; hist.current = [];
-      setDoc(r.pdf); setBytes(data); setGeos(r.list); setAnns([]); setDeco({}); setPicked([]); setForm(r.fields); setValues(Object.fromEntries(r.fields.map((f) => [f.name, f.value]))); setSelId(null); setEditing(null);
+      setDoc(r.pdf); setBytes(data); setGeos(r.list); setAnns([]); setDeco(r.password ? { protect: { user: r.password, owner: r.password, print: true, copy: true, modify: true } } : {}); setPicked([]); setForm(r.fields); setValues(Object.fromEntries(r.fields.map((f) => [f.name, f.value]))); setSelId(null); setEditing(null);
       setName(file.name.replace(/\.pdf$/i, "")); setHandle(h ?? null); setSaved(""); setSaid(r.fields.length ? `${r.fields.length} fillable fields found` : ""); setDirty(false); setCur(0); setZoom("auto"); setFound([]);
     } catch { setSaid("That file couldn't be opened. Choose a PDF file."); }
     setBusy("");
@@ -371,7 +418,7 @@ export default function MavinPdf() {
       const out = await fn(await bake());
       const r = await parse(out); if (!r) { setBusy(""); return; }
       hist.current.push(before);
-      take(r, out); setAnns([]); setDeco({}); past.current = []; future.current = []; setSelId(null); setPicked([]); setDirty(true); setSaved("");
+      take(r, out); setAnns([]); setDeco((d) => ({ ...(d.protect ? { protect: d.protect } : {}), ...(d.meta ? { meta: d.meta } : {}), ...(d.sanitize ? { sanitize: true } : {}), ...(d.flatten ? { flatten: true } : {}) })); past.current = []; future.current = []; setSelId(null); setPicked([]); setDirty(true); setSaved("");
       const to = Math.max(0, Math.min(r.list.length - 1, goTo ?? cur)); setCur(to); setTimeout(() => goto(to), 150);
     } catch (e: any) { setSaid(/encrypt/i.test(String(e?.message)) ? "This PDF is protected, so its pages can't be changed yet." : "That change couldn't be made."); }
     setBusy("");
@@ -414,6 +461,79 @@ export default function MavinPdf() {
     else setPicked([i]);
     goto(i);
   };
+  const setPassword = async () => {
+    const p = deco.protect;
+    const r = await ask("Protect with a password (leave the open password empty to remove it)", [{ name: "user", label: "Password to open the file", value: p?.user ?? "" }, { name: "owner", label: "Password to change the settings later (optional)", value: p?.owner ?? "" }, { name: "print", label: "Allow printing? (yes or no)", value: p?.print === false ? "no" : "yes" }, { name: "copy", label: "Allow copying text? (yes or no)", value: p?.copy === false ? "no" : "yes" }, { name: "modify", label: "Allow editing pages? (yes or no)", value: p?.modify === false ? "no" : "yes" }]);
+    if (!r) return;
+    const yes = (v: string) => !/^\s*n/i.test(v);
+    setDeco((d) => ({ ...d, protect: r.user ? { user: r.user, owner: r.owner, print: yes(r.print), copy: yes(r.copy), modify: yes(r.modify) } : undefined })); setDirty(true); setSaved("");
+    setSaid(r.user ? "Password set. It is written when you save." : "Password removed. It is gone from the file when you save.");
+  };
+  const applyRedactions = async () => {
+    const marks = anns.filter((a) => a.kind === "redact");
+    if (!marks.length) return setSaid("Mark the areas to black out first.");
+    await structural(async (b) => {
+      const pdfjs = await getPdfjs(); const src = await pdfjs.getDocument({ data: b.slice() }).promise; const S = 2.5; const items: { page: number; jpeg: Uint8Array; w: number; h: number }[] = [];
+      for (const pageNo of [...new Set(marks.map((m) => m.page))]) {
+        const page = await src.getPage(pageNo + 1), vp = page.getViewport({ scale: S });
+        const c = document.createElement("canvas"); c.width = vp.width; c.height = vp.height;
+        await page.render({ canvas: c, viewport: vp }).promise;
+        const g = c.getContext("2d")!; g.fillStyle = "#000";
+        for (const m of marks.filter((x) => x.page === pageNo)) g.fillRect(m.x * S, m.y * S, m.w * S, m.h * S);
+        const blob: Blob = await new Promise((done) => c.toBlob((x) => done(x!), "image/jpeg", 0.88));
+        items.push({ page: pageNo, jpeg: new Uint8Array(await blob.arrayBuffer()), w: geos[pageNo].vw, h: geos[pageNo].vh });
+      }
+      src.destroy?.();
+      return replacePagesWithImages(b, items);
+    });
+    setSaid(`${marks.length} area${marks.length === 1 ? "" : "s"} blacked out for good. The pages that had them are now pictures.`);
+  };
+  const searchRedact = async () => {
+    const r = await ask("Find text and black it out", [{ name: "q", label: "Text to remove from every page" }]); const q = r?.q.trim().toLowerCase(); if (!q) return;
+    setBusy("Searching…"); const pdfjs = await getPdfjs(); const made: Ann[] = [];
+    for (let i = 0; i < doc.numPages; i++) {
+      const page = await doc.getPage(i + 1), vp = page.getViewport({ scale: 1 }), content = await page.getTextContent();
+      for (const it of content.items as any[]) {
+        if (!it.str) continue; const low = it.str.toLowerCase(); const t = pdfjs.Util.transform(vp.transform, it.transform);
+        for (let at = low.indexOf(q); at >= 0; at = low.indexOf(q, at + q.length)) {
+          const per = it.width / it.str.length;
+          made.push({ id: uid(), page: i, kind: "redact", x: t[4] + per * at - 1, y: t[5] - it.height * 1.0, w: per * q.length + 2, h: it.height * 1.2, color: "#000000", width: 1 });
+        }
+      }
+    }
+    setBusy(""); if (!made.length) return setSaid("Nothing found.");
+    commit([...annsRef.current, ...made]); setSaid(`${made.length} place${made.length === 1 ? "" : "s"} marked. Press Apply redactions to remove them for good.`);
+  };
+  const addSignature = (src: string) => {
+    const im = new window.Image();
+    im.onload = () => { const g = geos[cur]; const w = Math.min(180, g.vw * 0.4), h = w * (im.height / im.width); const a: Ann = { id: uid(), page: cur, kind: "image", x: (g.vw - w) / 2, y: g.vh * 0.7, w, h, color: "#000000", width: 0, src }; commit([...annsRef.current, a]); setSelId(a.id); setToolState("select"); };
+    im.src = src; setSigOpen(false);
+  };
+  const compress = async () => {
+    const r = await ask("Make the file smaller", [{ name: "q", label: "Picture quality, 20 to 95", value: "60", type: "number" }, { name: "max", label: "Biggest picture side in pixels", value: "1600", type: "number" }]); if (!r) return;
+    const before = bytes!.length; setBusy("Compressing…"); let saved = "", after = before;
+    await structural(async (b) => { const o = await compressPdf(b, Math.min(0.95, Math.max(0.2, (+r.q || 60) / 100)), Math.max(400, +r.max || 1600)); saved = `${o.images} picture${o.images === 1 ? "" : "s"} made smaller`; after = o.data.length; return o.data; });
+    setSaid(`${saved}. Size now ${((after / 1024) | 0).toLocaleString()} KB (was ${((before / 1024) | 0).toLocaleString()} KB). Pictures that aren't ordinary JPEGs are left as they are.`);
+  };
+  const makeFromPictures = async (files: FileList) => {
+    setBusy("Making PDF…");
+    try {
+      const list: { data: Uint8Array; png: boolean }[] = [];
+      for (const f of Array.from(files)) {
+        if (f.type === "image/png" || f.type === "image/jpeg") { list.push({ data: new Uint8Array(await f.arrayBuffer()), png: f.type === "image/png" }); continue; }
+        const bmp = await createImageBitmap(f), c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height; c.getContext("2d")!.drawImage(bmp, 0, 0);
+        list.push({ data: new Uint8Array(await (await new Promise<Blob>((d) => c.toBlob((x) => d(x!), "image/png"))).arrayBuffer()), png: true });
+      }
+      const out = await picturesToPdf(list); await load(new File([out as BlobPart], "Pictures.pdf", { type: "application/pdf" })); setDirty(true);
+    } catch { setSaid("Those pictures couldn't be turned into a PDF."); }
+    setBusy("");
+  };
+  const properties = async () => {
+    let info: any = {}; try { info = (await doc.getMetadata()).info ?? {}; } catch { /* none */ }
+    const m = deco.meta;
+    const r = await ask("Document properties", [{ name: "title", label: "Title", value: m?.title ?? info.Title ?? "" }, { name: "author", label: "Author", value: m?.author ?? info.Author ?? "" }, { name: "subject", label: "Subject", value: m?.subject ?? info.Subject ?? "" }, { name: "keywords", label: "Keywords, separated by commas", value: m?.keywords ?? info.Keywords ?? "" }]);
+    if (!r) return; setDeco((d) => ({ ...d, meta: { title: r.title, author: r.author, subject: r.subject, keywords: r.keywords } })); setDirty(true); setSaved("");
+  };
   const watermark = async () => {
     const w = deco.watermark;
     const r = await ask("Watermark (leave the text empty to remove it)", [{ name: "text", label: "Text", value: w?.text ?? "CONFIDENTIAL" }, { name: "size", label: "Size", value: String(w?.size ?? 72), type: "number" }, { name: "color", label: "Colour (hex)", value: w?.color ?? "#999999" }, { name: "opacity", label: "Strength, 5 to 100", value: String(Math.round((w?.opacity ?? 0.3) * 100)), type: "number" }, { name: "angle", label: "Turn, in degrees", value: String(w?.angle ?? 45), type: "number" }]);
@@ -438,14 +558,15 @@ export default function MavinPdf() {
     commit([...annsRef.current, cover, t]); setSelId(t.id); setEditing(t.id); setToolState("select");
   };
   const open = async () => { const picked = await pickFile(PDF, ".pdf,application/pdf"); if (picked) await load(picked.file, picked.handle); };
-  const build = async () => {
+  const build = async (final = false) => {
     if (!bytes) return null;
-    try { const r = await writePdf(bytes, anns, geos, form, values, deco); if (r.skipped.length) setSaid(`Some fields couldn't take that text: ${r.skipped.slice(0, 3).join(", ")}`); return new Blob([r.data as BlobPart], { type: "application/pdf" }); }
+    if (anns.some((a) => a.kind === "redact")) { setSaid("Apply the redactions first (Protect tab). Until then the hidden words are still in the file."); setTab("protect"); return null; }
+    try { const r = await writePdf(bytes, anns, geos, form, values, deco, final); if (r.skipped.length) setSaid(`Some fields couldn't take that text: ${r.skipped.slice(0, 3).join(", ")}`); return new Blob([r.data as BlobPart], { type: "application/pdf" }); }
     catch (e: any) { setSaid(/encrypt/i.test(String(e?.message)) ? "This PDF is protected, so changes can't be saved into it yet." : "The PDF couldn't be saved."); return null; }
   };
   const save = async (as = false) => {
     if (!doc) return; setBusy("Saving…");
-    const blob = await build();
+    const blob = await build(true);
     if (blob) { const r = await saveFile(blob, `${name || "Document"}.pdf`, PDF, handle, as); if (r) { setHandle(r.handle ?? null); if (r.handle) setName(r.name.replace(/\.pdf$/i, "")); setSaved("Saved"); setDirty(false); if (!said.startsWith("Some")) setSaid(""); } }
     setBusy("");
   };
@@ -513,7 +634,7 @@ export default function MavinPdf() {
   const api: Api = { tool, scale, selId, editing, colour, width, add: (a) => { commit([...annsRef.current, a]); setSelId(a.id); }, select: setSelId, snap, undoSnap, live, edit: setEditing, endEdit, place, setValue, onKey, editSpan, addLink };
   const T = (t: Tool, icon: any, label: string, shortcut?: string) => <RBtn big icon={icon} label={label} shortcut={shortcut} active={tool === t} onClick={() => setTool(t)} />;
   const comments = useMemo(() => anns.slice().sort((a, b) => a.page - b.page || bbox(a).y - bbox(b).y), [anns]);
-  const label: Record<Kind, string> = { highlight: "Highlight", underline: "Underline", strike: "Strikethrough", ink: "Drawing", rect: "Rectangle", ellipse: "Ellipse", line: "Line", arrow: "Arrow", text: "Text", note: "Note", stamp: "Stamp", image: "Image", link: "Link" };
+  const label: Record<Kind, string> = { highlight: "Highlight", underline: "Underline", strike: "Strikethrough", ink: "Drawing", rect: "Rectangle", ellipse: "Ellipse", line: "Line", arrow: "Arrow", text: "Text", note: "Note", stamp: "Stamp", image: "Image", link: "Link", redact: "Redaction" };
 
   const tabs = [
     { id: "file", label: "File", content: (<>
@@ -550,6 +671,17 @@ export default function MavinPdf() {
       <Group label="Order"><RBtn big icon={ArrowUp} label="Move earlier" onClick={() => moveBy(-1)} disabled={!doc} /><RBtn big icon={ArrowDown} label="Move later" onClick={() => moveBy(1)} disabled={!doc} /><RBtn big icon={Undo2} label="Undo page change" onClick={undoPages} disabled={!hist.current.length} /></Group>
       <Group label="Tip"><span className="muted" style={{ maxWidth: "14rem", fontSize: ".78rem" }}>Click a page picture on the left to choose it. Ctrl-click or Shift-click chooses more. Drag a page picture to move it.</span></Group>
     </>) },
+    { id: "protect", label: "Protect", content: (<>
+      <Group label="Password"><RBtn big icon={Lock} label="Set password" active={!!deco.protect?.user} onClick={setPassword} disabled={!doc} /><RBtn big icon={LockOpen} label="Remove password" disabled={!deco.protect?.user} onClick={() => { setDeco((d) => ({ ...d, protect: undefined })); setDirty(true); setSaved(""); setSaid("Password removed. It is gone from the file when you save."); }} /></Group>
+      <Group label="Redact">{T("redact", EyeOff, "Mark area")}<RBtn big icon={Search} label="Find text" title="Mark every place a word or number appears" onClick={searchRedact} disabled={!doc} /><RBtn big icon={ShieldCheck} label={`Apply redactions${anns.some((a) => a.kind === "redact") ? ` (${anns.filter((a) => a.kind === "redact").length})` : ""}`} disabled={!anns.some((a) => a.kind === "redact")} onClick={applyRedactions} /></Group>
+      <Group label="Sign"><RBtn big icon={PenLine} label="Signature" title="Draw, type or add a picture of your signature" onClick={() => setSigOpen(true)} disabled={!doc} /></Group>
+      <Group label="Hidden data"><RBtn big icon={Eraser} label="Remove hidden info" active={!!deco.sanitize} title="Clear the title, author and other hidden details when saving" onClick={() => { setDeco((d) => ({ ...d, sanitize: !d.sanitize })); setDirty(true); setSaved(""); }} disabled={!doc} /></Group>
+    </>) },
+    { id: "tools", label: "Tools", content: (<>
+      <Group label="Optimize"><RBtn big icon={Minimize2} label="Compress" onClick={compress} disabled={!doc} /></Group>
+      <Group label="Create"><RBtn big icon={ImagePlus} label="Pictures to PDF" title="Make a new PDF from pictures" onClick={() => pics.current?.click()} /></Group>
+      <Group label="Document"><RBtn big icon={Info} label="Properties" onClick={properties} disabled={!doc} /><RBtn big icon={FileCheck} label="Flatten form" active={!!deco.flatten} title="Turn the filled-in fields into plain page content when saving" onClick={() => { setDeco((d) => ({ ...d, flatten: !d.flatten })); setDirty(true); setSaved(""); }} disabled={!form.length} /></Group>
+    </>) },
     { id: "fill", label: "Form", content: (<>
       <Group label="Form"><RBtn big icon={ListChecks} label={fieldsOn ? "Fields shown" : "Show fields"} active={fieldsOn} title="Highlight the form fields" onClick={() => setFieldsOn(!fieldsOn)} /><RBtn big icon={Eraser} label="Clear form" disabled={!form.length} onClick={() => { setValues(Object.fromEntries(form.map((f) => [f.name, f.kind === "check" ? false : ""]))); setDirty(true); }} /></Group>
       <Group label="Type on the page">{T("text", Type, "Add text", "T")}<RBtn big icon={Check} label="Tick" onClick={() => quickMark("✓")} disabled={!doc} /><RBtn big icon={X} label="Cross" onClick={() => quickMark("✗")} disabled={!doc} /><RBtn big icon={Calendar} label="Today" onClick={() => quickMark(new Date().toLocaleDateString("en-GB"))} disabled={!doc} /></Group>
@@ -572,6 +704,7 @@ export default function MavinPdf() {
         <RBtn icon={Save} title="Save" shortcut="Ctrl+S" onClick={() => save(false)} /><RBtn icon={Undo2} title="Undo" shortcut="Ctrl+Z" onClick={undo} /><RBtn icon={Redo2} title="Redo" shortcut="Ctrl+Y" onClick={redo} />
       </TitleBar>
       <Ribbon tabs={tabs} active={tab} onActive={setTab} />
+      <input ref={pics} style={{ display: "none" }} type="file" accept="image/*" multiple onChange={(e) => { const f = e.target.files; if (f?.length) void makeFromPictures(f); e.target.value = ""; }} />
       <input ref={picture} style={{ display: "none" }} type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) addPicture(f); }} />
       {pane && (
         <div className="ofc-pane" role="search">
@@ -607,6 +740,7 @@ export default function MavinPdf() {
         </div>
       )}
       {askNode}
+      {sigOpen && <SignatureModal onDone={addSignature} onClose={() => setSigOpen(false)} />}
       <div className="ofc-status">
         {doc ? <><span>Page <input aria-label="Page number" className="pdf-pageno" type="number" min={1} max={geos.length} value={cur + 1} onChange={(e) => goto(Number(e.target.value) - 1)} /> of {geos.length}</span><span>{said}</span><span className="grow" /><span>{pct}%</span></> : <span>{said || "Ready"}</span>}
       </div>
