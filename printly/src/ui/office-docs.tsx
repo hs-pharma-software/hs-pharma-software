@@ -6,7 +6,10 @@ import Highlight from "@tiptap/extension-highlight";
 import Image from "@tiptap/extension-image";
 import Subscript from "@tiptap/extension-subscript";
 import Superscript from "@tiptap/extension-superscript";
-import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
+import { Table, TableRow } from "@tiptap/extension-table";
+import { Comment, ParaSpacing, ShadedCell, ShadedHeader } from "./docs-ext.ts";
+import { lookCss, marginContent } from "./docs-model.ts";
+import { useDocsExtras } from "./docs-tabs.tsx";
 import TextAlign from "@tiptap/extension-text-align";
 import { Color, FontFamily, FontSize, LineHeight, TextStyle } from "@tiptap/extension-text-style";
 import { EditorContent, useEditor } from "@tiptap/react";
@@ -20,6 +23,7 @@ import type { Picked } from "./files.ts";
 import { BackstageView, pageShell, paginateBlocks } from "./office-backstage.tsx";
 import type { FileType } from "./files.ts";
 import { Group, Line, RBtn, RColor, Ribbon, RSelect, Stack, TitleBar, useAsk, useShortcuts } from "./office-ui.tsx";
+import type { RibbonTab } from "./office-ui.tsx";
 
 // ── Editor pieces Mavin Docs adds ──
 
@@ -167,9 +171,9 @@ export default function Docs() {
       Highlight.configure({ multicolor: true }),
       Subscript, Superscript,
       TextAlign.configure({ types: ["heading", "paragraph"] }),
-      Table.configure({ resizable: true }), TableRow, TableHeader, TableCell,
+      Table.configure({ resizable: true }), TableRow, ShadedHeader, ShadedCell,
       Image.configure({ allowBase64: true }),
-      Direction, PageBreak, RomanUrdu,
+      Direction, PageBreak, RomanUrdu, ParaSpacing, Comment,
     ],
     content: "",
     editorProps: { attributes: { class: "doc-body" } },
@@ -230,7 +234,9 @@ export default function Docs() {
       const HTMLtoDOCX = (await import("html-to-docx")).default as any;
       const html = `<!DOCTYPE html><html><body>${editor.getHTML()}</body></html>`;
       const m = Math.round(MARGINS[margin] * 56.7);
-      const out = await HTMLtoDOCX(html, null, { table: { row: { cantSplit: true } }, pageSize: { width: Math.round(w * 56.7), height: Math.round(h * 56.7) }, orientation: landscape ? "landscape" : "portrait", margins: { top: m, right: m, bottom: m, left: m } });
+      const hf = (l: [string, string, string]) => l.filter(Boolean).join("   |   ").replace(/\{pages?\}|\{date\}/g, (t) => (t === "{date}" ? new Date().toLocaleDateString("en-GB") : "")).trim();
+      const wantsNumber = ex.look.header.concat(ex.look.footer).some((t) => t.includes("{page"));
+      const out = await HTMLtoDOCX(html, hf(ex.look.header) ? `<p>${escapeHtml(hf(ex.look.header))}</p>` : null, { header: !!hf(ex.look.header), footer: !!hf(ex.look.footer) || wantsNumber, pageNumber: wantsNumber, table: { row: { cantSplit: true } }, pageSize: { width: Math.round(w * 56.7), height: Math.round(h * 56.7) }, orientation: landscape ? "landscape" : "portrait", margins: { top: m, right: m, bottom: m, left: m } }, hf(ex.look.footer) ? `<p>${escapeHtml(hf(ex.look.footer))}</p>` : null);
       const blob = out instanceof Blob ? out : new Blob([out], { type: WORD_TYPE[0].description });
       const result = await saveFile(blob, `${name || "Document1"}.docx`, WORD_TYPE, handle, as);
       if (result) { setHandle(result.handle ?? null); if (result.handle) setName(result.name.replace(/\.[^.]+$/, "")); setSaved("Saved"); say(""); }
@@ -247,12 +253,14 @@ export default function Docs() {
     const d = frame.contentDocument!;
     d.open();
     d.write(`<!doctype html><title>${escapeHtml(name)}</title><style>${faces}
-@page{size:${paper} ${landscape ? "landscape" : "portrait"};margin:${MARGINS[margin]}mm}
+@page{size:${paper} ${landscape ? "landscape" : "portrait"}}
+${hfCss()}
 body{margin:0;font:12pt Calibri,Arial,"Noto Nastaliq Urdu",sans-serif;line-height:1.35}
 p,li,h1,h2,h3{unicode-bidi:plaintext;margin:0 0 .5em}
 [dir=rtl]{line-height:2.2}
 table{border-collapse:collapse}td,th{border:1px solid #888;padding:4px 6px;vertical-align:top}
 img{max-width:100%}.page-break{break-after:page}mark{background:#ff0}
+${printCss()}
 </style><body>${editor.getHTML()}</body>`);
     d.close();
     await d.fonts.ready.catch(() => undefined);
@@ -347,6 +355,10 @@ img{max-width:100%}.page-break{break-after:page}mark{background:#ff0}
   });
 
 
+  const ex = useDocsExtras({ editor, ask, say, setBs, zoom, setZoom, pageW, pageH, paper, setPaper, papers: Object.keys(PAPERS), margin, setMargin, margins: Object.keys(MARGINS), landscape, setLandscape, picture, words, text, dirOf, insertTable, insertLink, wordCount, inTable: !!editor?.isActive("table"), spell, setSpell, setFind: () => setPane("find") });
+  const hfCss = (l = ex.look) => `@page{margin:${MARGINS[margin]}mm;${(["header", "footer"] as const).map((k) => l[k].map((t, i) => (t ? `@${k === "header" ? "top" : "bottom"}-${["left", "center", "right"][i]}{content:${marginContent(t)};font:9pt Calibri,Arial,sans-serif;color:#555}` : "")).join("")).join("")}}`;
+  const printCss = () => `${lookCss(ex.look, "body")}body{background:${ex.look.pageColour};-webkit-print-color-adjust:exact;print-color-adjust:exact}${ex.look.watermark ? `body::before{content:"${ex.look.watermark.replace(/["\\]/g, "")}";position:fixed;top:40%;left:0;right:0;text-align:center;font:bold 110px Arial;color:rgba(120,120,120,.18);transform:rotate(-35deg);z-index:-1}` : ""}`;
+
   // ── The File screen ──
   const DOC_CSS = `font:12pt Calibri,Arial,"Noto Nastaliq Urdu",sans-serif;line-height:1.35;p,li,h1,h2,h3{unicode-bidi:plaintext}`;
   const PAGE_RULES = `.pp-doc p,.pp-doc li,.pp-doc h1,.pp-doc h2,.pp-doc h3{unicode-bidi:plaintext;margin:0 0 .5em}.pp-doc [dir=rtl]{line-height:2.2}.pp-doc table{border-collapse:collapse}.pp-doc td,.pp-doc th{border:1px solid #888;padding:4px 6px;vertical-align:top}.pp-doc img{max-width:100%}.pp-doc mark{background:#ff0}`;
@@ -356,14 +368,16 @@ img{max-width:100%}.page-break{break-after:page}mark{background:#ff0}
     if (!blocks.length || !text.trim() && !editor.getHTML().includes("<img")) return [];
     const css = `font:12pt Calibri,Arial,"Noto Nastaliq Urdu",sans-serif;line-height:1.35;`;
     const groups = paginateBlocks(blocks, pageW - pad * 2, pageH - pad * 2, `${css}`);
-    return groups.map((g) => pageShell(`<div class="pp-doc" style="${css}">${g.map((i) => blocks[i]).join("")}</div>`, pageW, pageH, pad));
+    const hfRow = (l: [string, string, string], n: number, top: boolean) => (l.some(Boolean) ? `<div style="position:absolute;${top ? "top" : "bottom"}:${Math.round(pad / 2.4)}px;left:${pad}px;right:${pad}px;display:flex;justify-content:space-between;font:9pt Calibri,Arial,sans-serif;color:#555"><span>${l[0]}</span><span>${l[1]}</span><span>${l[2]}</span></div>`.replace(/\{page\}/g, String(n)).replace(/\{pages\}/g, String(groups.length)).replace(/\{date\}/g, new Date().toLocaleDateString("en-GB")) : "");
+    const wm = ex.look.watermark ? `<div style="position:absolute;top:40%;left:0;right:0;text-align:center;font:bold 110px Arial;color:rgba(120,120,120,.18);transform:rotate(-35deg)">${escapeHtml(ex.look.watermark)}</div>` : "";
+    return groups.map((g, gi) => pageShell(`<style>${lookCss(ex.look, ".pp-doc")}</style>${wm}${hfRow(ex.look.header, gi + 1, true)}${hfRow(ex.look.footer, gi + 1, false)}<div class="pp-doc" style="${css}position:relative">${g.map((i) => blocks[i]).join("")}</div>`, pageW, pageH, pad, `position:relative;background:${ex.look.pageColour};`));
   };
   const backstage = bs ? (
     <BackstageView app="docs" accent="#2b579a" kind="document" name={`${name || "Document1"}.docx`} where={handle?.name ?? "Not saved yet"} start={bs}
       info={[["Words", String(words)], ["Paper", `${paper}, ${landscape ? "landscape" : "portrait"}`], ["Margins", margin]]}
       onClose={() => setBs("")} onNew={newDoc} onOpen={(g) => void openDoc(g)} onSave={() => void saveDoc(false)} onSaveAs={() => void saveDoc(true)}
       exports={[{ label: "Save as Word document", desc: "A .docx file you can open in Word", run: () => void saveDoc(true) }, { label: "Create PDF", desc: "Choose Save as PDF in the printer list", to: "print" }]}
-      print={{ key: JSON.stringify([paper, landscape, margin, editor?.getHTML().length, text.length]), pageW, pageH, css: PAGE_RULES, build: docPages, onPrint: () => void print(), empty: "This document is empty.", note: "The printer and number of copies are chosen in the next window.",
+      print={{ key: JSON.stringify([paper, landscape, margin, editor?.getHTML().length, text.length, ex.look]), pageW, pageH, css: PAGE_RULES, build: docPages, onPrint: () => void print(), empty: "This document is empty.", note: "The printer and number of copies are chosen in the next window.",
         options: [{ label: "Paper size", value: paper, options: Object.keys(PAPERS), set: setPaper }, { label: "Orientation", value: landscape ? "Landscape" : "Portrait", options: ["Portrait", "Landscape"], set: (v) => setLandscape(v === "Landscape") }, { label: "Margins", value: margin, options: Object.keys(MARGINS), set: setMargin }] }} />
   ) : null;
 
@@ -372,7 +386,7 @@ img{max-width:100%}.page-break{break-after:page}mark{background:#ff0}
   const sel = editor.state.selection;
   const clip = (cmd: string) => { editor.view.focus(); document.execCommand(cmd); };
 
-  const tabs = [
+  const tabs: RibbonTab[] = [
     { id: "file", label: "File", content: (<>
       <Group label="Document"><RBtn big icon={FilePlus} label="New" shortcut="Ctrl+N" onClick={newDoc} /><RBtn big icon={FolderOpen} label="Open" shortcut="Ctrl+O" onClick={openDoc} /><RBtn big icon={Save} label="Save" shortcut="Ctrl+S" onClick={() => saveDoc(false)} /><RBtn big icon={SaveAll} label="Save as…" shortcut="F12" onClick={() => saveDoc(true)} /></Group>
       <Group label="Print"><RBtn big icon={Printer} label="Print / PDF" shortcut="Ctrl+P" onClick={print} /></Group>
@@ -404,41 +418,14 @@ img{max-width:100%}.page-break{break-after:page}mark{background:#ff0}
       <Group label="Styles"><RBtn big icon={Type} label="Normal" active={style === "0"} shortcut="Ctrl+Shift+N" onClick={() => setStyle(0)} /><RBtn big icon={Heading1} label="Heading 1" active={style === "1"} shortcut="Ctrl+Alt+1" onClick={() => setStyle(1)} /><RBtn big icon={Heading2} label="Heading 2" active={style === "2"} shortcut="Ctrl+Alt+2" onClick={() => setStyle(2)} /><RBtn big icon={Heading3} label="Heading 3" active={style === "3"} shortcut="Ctrl+Alt+3" onClick={() => setStyle(3)} /></Group>
       <Group label="Editing"><Stack><RBtn icon={Search} label="Find" shortcut="Ctrl+F" onClick={() => setPane("find")} /><RBtn icon={Replace} label="Replace" shortcut="Ctrl+H" onClick={() => setPane("find")} /></Stack></Group>
     </>) },
-    { id: "insert", label: "Insert", content: (<>
-      <Group label="Pages"><RBtn big icon={SeparatorHorizontal} label="Page break" shortcut="Ctrl+Enter" onClick={() => c().insertContent({ type: "pageBreak" }).run()} /></Group>
-      <Group label="Tables"><RBtn big icon={TableIcon} label="Table" onClick={insertTable} /></Group>
-      <Group label="Illustrations"><RBtn big icon={ImageIcon} label="Picture" onClick={() => picture.current?.click()} /></Group>
-      <Group label="Links"><RBtn big icon={LinkIcon} label="Link" shortcut="Ctrl+K" onClick={insertLink} /></Group>
-      <Group label="Text"><RBtn big icon={CalendarClock} label="Date and time" onClick={() => c().insertContent(new Date().toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" })).run()} /><RBtn big icon={Minus} label="Line" onClick={() => c().setHorizontalRule().run()} /></Group>
-    </>) },
-    { id: "layout", label: "Layout", content: (<>
-      <Group label="Page setup">
-        <Stack>
-          <Line><span>Size</span><RSelect title="Paper size" value={paper} onChange={setPaper} options={Object.keys(PAPERS)} /></Line>
-          <Line><span>Margins</span><RSelect title="Margins" value={margin} onChange={setMargin} options={Object.keys(MARGINS)} /></Line>
-          <Line><span>Orientation</span><RSelect title="Orientation" value={landscape ? "Landscape" : "Portrait"} onChange={(v) => setLandscape(v === "Landscape")} options={["Portrait", "Landscape"]} /></Line>
-        </Stack>
-      </Group>
-      <Group label="Paragraph"><Stack><Line><span>Spacing</span><RSelect title="Line spacing" value="" onChange={(v) => (v ? c().setLineHeight(v).run() : c().unsetLineHeight().run())} options={[["", "Spacing"], "1", "1.15", "1.5", "2", "2.5"]} /></Line><Line><RBtn icon={ArrowLeftToLine} label="Left to right" onClick={() => dirOf("ltr")} /><RBtn icon={ArrowRightToLine} label="Right to left" onClick={() => dirOf("rtl")} /></Line></Stack></Group>
-    </>) },
-    { id: "review", label: "Review", content: (<>
-      <Group label="Proofing"><RBtn big icon={SpellCheck} label={spell ? "Spelling on" : "Spelling off"} active={spell} onClick={() => setSpell(!spell)} /><RBtn big icon={Hash} label="Word count" shortcut="F7" onClick={wordCount} /></Group>
-      <Group label="Find"><RBtn big icon={Search} label="Find and replace" shortcut="Ctrl+H" onClick={() => setPane("find")} /></Group>
-    </>) },
     { id: "urdu", label: "Urdu / Voice", content: (<>
       <Group label="Roman to Urdu"><RBtn big icon={Languages} label={roman ? "Roman Urdu on" : "Roman Urdu"} active={roman} title="Type Roman letters; each word turns into Urdu when you press space" onClick={() => setRoman(!roman)} /></Group>
       <Group label="Speak to type"><RBtn big icon={Mic} label={listening ? "Listening… stop" : "Speak"} active={listening} onClick={toggleVoice} /><Stack><span>Language</span><RSelect title="Speaking language" value={voiceLang} onChange={setVoiceLang} options={[["ur-PK", "Urdu"], ["en-US", "English"], ["en-GB", "English (UK)"], ["en-IN", "English (India)"]]} /></Stack></Group>
       <Group label="Direction"><RBtn big icon={ArrowRightToLine} label="Right to left" onClick={() => dirOf("rtl")} /><RBtn big icon={ArrowLeftToLine} label="Left to right" onClick={() => dirOf("ltr")} /></Group>
     </>) },
-    { id: "view", label: "View", content: (<>
-      <Group label="Zoom"><RBtn big icon={ZoomIn} label="Zoom in" onClick={() => setZoom(Math.min(200, zoom + 10))} /><RBtn big icon={ZoomOut} label="Zoom out" onClick={() => setZoom(Math.max(50, zoom - 10))} /><RBtn big icon={ALargeSmall} label="100%" shortcut="Ctrl+0" onClick={() => setZoom(100)} /></Group>
-    </>) },
-    { id: "table", label: "Table", show: inTable, content: (<>
-      <Group label="Rows and columns"><RBtn big icon={Rows3} label="Row below" onClick={() => c().addRowAfter().run()} /><RBtn big icon={Rows3} label="Row above" onClick={() => c().addRowBefore().run()} /><RBtn big icon={Columns3} label="Column right" onClick={() => c().addColumnAfter().run()} /><RBtn big icon={Columns3} label="Column left" onClick={() => c().addColumnBefore().run()} /></Group>
-      <Group label="Delete"><RBtn big icon={Trash2} label="Row" onClick={() => c().deleteRow().run()} /><RBtn big icon={Trash2} label="Column" onClick={() => c().deleteColumn().run()} /><RBtn big icon={Trash2} label="Table" onClick={() => c().deleteTable().run()} /></Group>
-      <Group label="Merge"><RBtn big icon={TableCellsMerge} label="Merge cells" onClick={() => c().mergeCells().run()} /><RBtn big icon={TableCellsSplit} label="Split cell" onClick={() => c().splitCell().run()} /><RBtn big icon={Plus} label="Header row" onClick={() => c().toggleHeaderRow().run()} /></Group>
-    </>) },
   ];
+  tabs.splice(2, 0, ex.tabs.insert, ex.tabs.design, ex.tabs.layout, ex.tabs.references, ex.tabs.mailings, ex.tabs.review, ex.tabs.view, ex.tabs.help);
+  tabs.push(ex.tabs.tableDesign, ex.tabs.tableLayout);
   void sel;
 
   return (
@@ -446,7 +433,7 @@ img{max-width:100%}.page-break{break-after:page}mark{background:#ff0}
       <TitleBar app="Mavin Docs" accent="#2b579a" name={name} onName={setName} saved={saved}>
         <RBtn icon={Save} title="Save" shortcut="Ctrl+S" onClick={() => saveDoc(false)} /><RBtn icon={Undo2} title="Undo" shortcut="Ctrl+Z" onClick={() => c().undo().run()} /><RBtn icon={Redo2} title="Redo" shortcut="Ctrl+Y" onClick={() => c().redo().run()} />
       </TitleBar>
-      <Ribbon tabs={tabs} active={tab} onActive={(id) => (id === "file" ? setBs("home") : setTab(id))} />
+      {ex.mode !== "read" && <Ribbon tabs={tabs} active={tab} onActive={(id) => (id === "file" ? setBs("home") : setTab(id))} />}
       {backstage}
       <input ref={picture} style={{ display: "none" }} type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const rd = new FileReader(); rd.onload = () => c().setImage({ src: String(rd.result) }).run(); rd.readAsDataURL(f); }} />
       {pane === "find" && (
@@ -458,19 +445,29 @@ img{max-width:100%}.page-break{break-after:page}mark{background:#ff0}
           <button className="ghost" onClick={() => setPane("")}>Close</button>
         </div>
       )}
-      <div className="doc-stage">
-        <div className="doc-page" style={{ width: pageW, minHeight: pageH, padding: pad, zoom: zoom / 100 }}>
-          <EditorContent editor={editor} />
+      <div className={`doc-stage${ex.mode === "web" ? " web" : ""}${ex.mode === "read" ? " read" : ""}`}>
+        {ex.sidePane}
+        <div className="doc-col">
+          {ex.mode === "read" && <div className="doc-readbar"><span>Read mode</span><button onClick={ex.exitRead}>Edit document</button></div>}
+          {ex.ruler && <div className="doc-ruler" aria-hidden style={{ width: pageW, zoom: zoom / 100, backgroundImage: ex.tickBg }} />}
+          <div className={`doc-page${ex.mode === "outline" ? " outline" : ""}${ex.gridOn ? " grid" : ""}`} style={{ width: pageW, minHeight: pageH, padding: pad, zoom: zoom / 100, ...ex.pageStyle }}>
+            <style>{lookCss(ex.look, ".doc-body")}</style>
+            {ex.look.watermark && <div className="doc-wm" aria-hidden>{ex.look.watermark}</div>}
+            {ex.look.header.some(Boolean) && <div className="doc-hf top" style={{ left: pad, right: pad }}>{ex.look.header.map((t, i) => <span key={i}>{t.replace(/\{pages\}/g, "1").replace(/\{page\}/g, "1").replace(/\{date\}/g, new Date().toLocaleDateString("en-GB"))}</span>)}</div>}
+            {ex.previewHtml !== null ? <div className="doc-body" dangerouslySetInnerHTML={{ __html: ex.previewHtml }} /> : <EditorContent editor={editor} />}
+            {ex.look.footer.some(Boolean) && <div className="doc-hf bottom" style={{ left: pad, right: pad }}>{ex.look.footer.map((t, i) => <span key={i}>{t.replace(/\{pages\}/g, "1").replace(/\{page\}/g, "1").replace(/\{date\}/g, new Date().toLocaleDateString("en-GB"))}</span>)}</div>}
+          </div>
         </div>
       </div>
       <div className="ofc-status">
-        <span>{words} words</span><span>{paper} {landscape ? "landscape" : "portrait"}</span>
+        <span>{words} words</span><span>{paper} {landscape ? "landscape" : "portrait"}</span>{ex.pvLabel && <span>{ex.pvLabel}</span>}{ex.locked && <span>Read-only</span>}
         {roman && <span className="roman-preview" dir="rtl">{pending || "…"}</span>}
         {interim && <span className="muted">{interim}</span>}
         {message && <span role="alert">{message}</span>}
         <label style={{ marginLeft: "auto" }}>{zoom}% <input type="range" aria-label="Zoom" min={50} max={200} step={10} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
       </div>
       {askNode}
+      {ex.overlay}
     </div>
   );
 }

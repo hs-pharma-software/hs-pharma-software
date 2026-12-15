@@ -572,3 +572,35 @@ textarea.pdf-field { resize: none; padding-top: 2px; }
 .bs-bar input[type=range] { width: 10rem; min-height: 0; padding: 0; }
 .rb-tab.file { cursor: pointer; }
 @media (max-width: 760px) { .bs-nav { width: 3.4rem; } .bs-item { font-size: 0; padding: .7rem 1rem; } .bs-page { padding: 1rem; } .bs-settings { width: 14rem; padding: .8rem; } }
+
+/* ── Mavin Docs: Word-style tabs ── */
+.doc-stage { gap: 1rem; }
+.doc-col { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.doc-page .doc-hf { position: absolute; display: flex; justify-content: space-between; font: 9pt Calibri, Arial, sans-serif; color: #888; pointer-events: none; }
+.doc-page .doc-hf.top { top: 14px; } .doc-page .doc-hf.bottom { bottom: 14px; }
+.doc-wm { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: bold 110px Arial, sans-serif; color: rgba(120,120,120,.16); transform: rotate(-35deg); pointer-events: none; overflow: hidden; z-index: 0; }
+.doc-body { position: relative; z-index: 1; }
+.doc-stage.web .doc-page { width: 100% !important; max-width: 60rem; box-shadow: none; }
+.doc-stage.read { background: #f4efe6; } .doc-stage.read .doc-page { background: #fffdf8 !important; font-size: 1.1rem; }
+.doc-readbar { display: flex; gap: 1rem; align-items: center; margin-bottom: .6rem; color: #555; }
+.doc-page.outline .doc-body > :not(h1):not(h2):not(h3) { display: none; }
+.doc-page.grid { background-image: linear-gradient(#e6e6e6 1px, transparent 1px), linear-gradient(90deg, #e6e6e6 1px, transparent 1px); background-size: 24px 24px; }
+.doc-ruler { height: 18px; background-color: #fff; border: 1px solid #ccc; margin-bottom: 4px; flex: none; }
+.doc-comment { background: rgba(255, 213, 79, .45); border-bottom: 2px solid #f0a500; }
+.doc-side { width: 16rem; flex: none; background: #fff; border: 1px solid #ddd; border-radius: 4px; padding: .6rem; overflow: auto; max-height: 100%; align-self: stretch; }
+.doc-side h3 { font-size: .95rem; margin: 0 0 .5rem; }
+.doc-nav { display: block; width: 100%; text-align: left; background: transparent; color: #222; border: 0; border-radius: 3px; padding: .35rem .5rem; min-height: 0; box-shadow: none; font-weight: 500; }
+.doc-nav:hover { background: #eef3fb; }
+.doc-note { display: flex; gap: .2rem; border-bottom: 1px solid #eee; } .doc-note > button:first-child { flex: 1; text-align: left; background: transparent; color: #222; border: 0; display: flex; flex-direction: column; gap: .15rem; box-shadow: none; min-height: 0; padding: .45rem .3rem; } .doc-note .ghost { width: 2rem; min-height: 0; border: 0; }
+.pk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: .5rem; max-height: 55vh; overflow: auto; margin: .6rem 0; }
+.pk-grid.sym { grid-template-columns: repeat(auto-fill, minmax(2.8rem, 1fr)); }
+.pk-item { display: flex; flex-direction: column; align-items: center; gap: .3rem; background: #fff; color: #222; border: 1px solid #ddd; border-radius: 4px; padding: .5rem; min-height: 0; box-shadow: none; font-size: .8rem; }
+.pk-item:hover { border-color: #2b579a; background: #f3f7fd; }
+.pk-sym { font-size: 1.4rem; line-height: 1.2; } .pk-eq { font: italic 1rem Cambria, "Times New Roman", serif; }
+.theme-btn { min-width: 4.2rem; } .theme-aa { font-size: 1.5rem; font-weight: 700; line-height: 1; }
+.swatch-btn { width: 1.2rem; height: 1.2rem; border-radius: 3px; border: 1px solid rgba(0,0,0,.3); padding: 0; min-height: 0; box-shadow: none; } .swatch-btn.on { outline: 2px solid #222; outline-offset: 1px; }
+.ts-btn { min-width: 4.2rem; } .ts-sample { display: block; width: 2.6rem; height: 1.7rem; border: 1px solid #888; background: linear-gradient(#fff 0 45%, #eee 45% 55%, #fff 55%); }
+.ts-sample[data-style="Blue"] { background: linear-gradient(var(--ts, #2b579a) 0 30%, #fff 30% 55%, #eaf0fa 55% 80%, #fff 80%); border-color: var(--ts, #2b579a); }
+.ts-sample[data-style="Plain"] { border-color: transparent; background: linear-gradient(#eee 0 30%, #fff 30%); }
+.help-keys { list-style: none; padding: 0; margin: .6rem 0; display: grid; grid-template-columns: 1fr 1fr; gap: .3rem 1rem; } .help-keys kbd { background: #f1f1f1; border: 1px solid #ccc; border-radius: 3px; padding: 0 .35rem; font-size: .8rem; }
+@media print { .doc-hf, .doc-ruler, .doc-side { display: none; } }
