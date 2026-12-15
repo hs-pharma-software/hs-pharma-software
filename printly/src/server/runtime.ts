@@ -1,7 +1,9 @@
 /** The database and storage the running web server uses, opened once. */
 import type { Deps } from "./api.ts";
 import { ensureAdmin } from "./auth.ts";
+import { isProduction } from "./config.ts";
 import { openDb } from "./db.ts";
+import { ensureStarterFonts } from "./fonts.ts";
 import { localStorage } from "./storage.ts";
 import { startWorkers } from "./workers.ts";
 
@@ -13,6 +15,8 @@ async function open(): Promise<Deps> {
   if (email && password && (await ensureAdmin(deps.db, email, password))) console.log("Platform admin account created.");
   // The embedded database can only be opened by one process, so the web server does the workers' job too.
   if (!process.env.DATABASE_URL) startWorkers(deps);
+  // The font library fills itself in the background (once, on the real server).
+  if (isProduction() && process.env.PRINTLY_FONTS_AUTO !== "0") void ensureStarterFonts(deps.db);
   return deps;
 }
 

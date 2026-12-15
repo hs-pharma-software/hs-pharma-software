@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { extname, join, normalize, sep } from "node:path";
 import { htmlToPdf } from "./html.ts";
 import { listScanners, scanPage } from "./scanner.ts";
+import { actions as fonts } from "./fonts.ts";
 import { actions as studio } from "./studio.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -82,6 +83,7 @@ const handlers: Record<string, (value: any) => unknown> = {
   scan: ({ device, dpi, mode }) => scanPage(String(device), Number(dpi), Number(mode)),
   htmlToPdf,
   ...studio,
+  ...fonts,
 };
 
 /** Call once when the app is ready; `dataDir` keeps the chosen folder, and

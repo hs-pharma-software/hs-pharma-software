@@ -1,10 +1,12 @@
 /** Platform staff. They see shops, money and machine health; there is no route to a customer's file. */
 import { randomUUID } from "node:crypto";
+import { OFFICE_APPS } from "../office.ts";
 import { SHOP_TOOLS } from "../shop-tools.ts";
 import { checkLogin, requirePlatform } from "./auth.ts";
 import type { Session } from "./auth.ts";
 import { limits } from "./config.ts";
 import type { Db } from "./db.ts";
+import { installFont, removeFont, searchCatalogue } from "./fonts.ts";
 import { kioskState, newPairingCode } from "./shop.ts";
 import { audit, bad, conflict, missing, text, uuid, whole } from "./util.ts";
 
@@ -28,7 +30,7 @@ export async function getShop(db: Db, s: Session, tenantId: string) {
   requirePlatform(s, "operations", "finance", "support");
   const id = uuid(tenantId, "Shop");
   const [shop] = await db.query(
-    `SELECT t.id, t.name, t.approval, t.approval_note, t.plan_id, t.billing_cycle, t.referral_code, t.created_at, t.tools_off, p.name AS plan
+    `SELECT t.id, t.name, t.approval, t.approval_note, t.plan_id, t.billing_cycle, t.referral_code, t.created_at, t.tools_off, t.office_apps, p.name AS plan
      FROM tenants t JOIN plans p ON p.id=t.plan_id WHERE t.id=$1`,
     [id],
   );
@@ -118,6 +120,37 @@ export async function setShopTools(db: Db, s: Session, tenantId: string, input: 
   const rows = await db.query("UPDATE tenants SET tools_off = ARRAY(SELECT jsonb_array_elements_text($2::jsonb)) WHERE id=$1 RETURNING id", [id, JSON.stringify(off)]);
   if (!rows.length) throw missing("That shop");
   await audit(db, id, s.userId, "shop.tools", id, { off });
+}
+
+/** Which Mavin Office apps (Docs, Sheets, Slides) the shop may use. */
+export async function setShopOffice(db: Db, s: Session, tenantId: string, input: any) {
+  requirePlatform(s, "operations");
+  const id = uuid(tenantId, "Shop");
+  if (!Array.isArray(input?.apps)) throw bad("Choose the apps from the list.");
+  const apps = OFFICE_APPS.map((a) => a.id).filter((a) => input.apps.includes(a));
+  const rows = await db.query("UPDATE tenants SET office_apps = ARRAY(SELECT jsonb_array_elements_text($2::jsonb)) WHERE id=$1 RETURNING id", [id, JSON.stringify(apps)]);
+  if (!rows.length) throw missing("That shop");
+  await audit(db, id, s.userId, "shop.office", id, { apps });
+}
+
+/** The font library, for Super Admin: what is kept, and a search of the free fonts that could be added. */
+export async function fontSearch(db: Db, s: Session, query: string) {
+  requirePlatform(s, "operations");
+  const kept = await db.query("SELECT f.id, f.family, f.category, f.scripts, f.licence, f.stands_for, (SELECT count(*)::int FROM font_files x WHERE x.font_id=f.id) AS files FROM fonts f ORDER BY f.family");
+  return { kept, ...(query.trim() ? await searchCatalogue(db, query.trim()) : { found: [] }) };
+}
+
+export async function fontInstall(db: Db, s: Session, input: any) {
+  requirePlatform(s, "operations");
+  const id = text(input?.id, "Font", { max: 60 });
+  await installFont(db, id);
+  await audit(db, null, s.userId, "font.added", id);
+}
+
+export async function fontRemove(db: Db, s: Session, id: string) {
+  requirePlatform(s, "operations");
+  await removeFont(db, text(id, "Font", { max: 60 }));
+  await audit(db, null, s.userId, "font.removed", id);
 }
 
 export async function decideShop(db: Db, s: Session, tenantId: string, input: any) {

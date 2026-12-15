@@ -2,6 +2,7 @@
  * "Print a file": the pages being worked on, how a page is drawn on screen,
  * and how the finished PDF is built. No buttons here, only the work.
  */
+import { prepare, prepareUrdu, stackFor, urduStack } from "./fonts.ts";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { degrees, PDFDocument } from "@cantoo/pdf-lib";
 import { DEFAULT_LAYOUT, PHOTO_SIZES, paperMm, place } from "../../src/layout.ts";
@@ -78,7 +79,7 @@ const mmToPt = (mm: number) => (mm * 72) / 25.4;
 
 export async function openPdf(bytes: Uint8Array): Promise<PdfDoc> {
   try {
-    return await pdfjs.getDocument({ data: bytes.slice(), cMapUrl: "cmaps/", cMapPacked: true, standardFontDataUrl: "standard_fonts/", wasmUrl: "wasm/" }).promise;
+    return await pdfjs.getDocument({ data: bytes.slice(), cMapUrl: "cmaps/", cMapPacked: true, standardFontDataUrl: "standard_fonts/", wasmUrl: "wasm/", fontExtraProperties: true }).promise;
   } catch (e) {
     if ((e as Error).name === "PasswordException") throw new Error("This PDF has a password. Use Unlock PDF first.");
     throw new Error("That file isn't a PDF this tool can read.");
@@ -181,8 +182,8 @@ export function paintTexts(canvas: HTMLCanvasElement, texts: TextEdit[]) {
   const W = canvas.width, H = canvas.height;
   for (const t of texts) {
     const px = t.size * H;
-    g.font = `${t.italic ? "italic " : ""}${t.bold ? "bold " : ""}${px}px ${t.family}`;
     const rtl = isRtl(t.text);
+    g.font = `${t.italic ? "italic " : ""}${t.bold ? "bold " : ""}${px}px ${rtl ? urduStack(t.family) : t.family}`;
     g.direction = rtl ? "rtl" : "ltr";
     g.textAlign = rtl ? "right" : "left";
     g.textBaseline = "alphabetic";
@@ -205,6 +206,7 @@ export async function compose(project: Project, p: PageState, width: number, mos
   const base = keep ? await baseCanvas(project, p, width) : await renderBase(project, p, width);
   let source = base;
   if (p.texts.length) {
+    if (p.texts.some((t) => isRtl(t.text))) await prepareUrdu();
     source = document.createElement("canvas");
     source.width = base.width;
     source.height = base.height;
@@ -231,13 +233,16 @@ export interface TextItem {
 
 const URDU = `"Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Urdu Typesetting", "Segoe UI"`;
 export function familyFor(name: string, generic: string) {
+  return stackFor(name, plainFamily(name, generic));
+}
+function plainFamily(name: string, generic: string) {
   if (/times|serif|georgia|garamond|palatino|cambria|book|roman/i.test(name) && !/sans/i.test(name)) return `"Times New Roman", Georgia, ${URDU}, serif`;
   if (/courier|mono|consolas|lucida console/i.test(name)) return `"Courier New", ${URDU}, monospace`;
   if (/calibri|carlito/i.test(name)) return `Calibri, "Segoe UI", ${URDU}, sans-serif`;
   if (generic === "serif") return `"Times New Roman", ${URDU}, serif`;
   return `Arial, "Segoe UI", ${URDU}, sans-serif`;
 }
-export const defaultFamily = familyFor("", "sans-serif");
+export const defaultFamily = () => familyFor("", "sans-serif");
 
 const itemCache = new Map<string, Promise<TextItem[]>>();
 
@@ -252,6 +257,7 @@ export function textItems(project: Project, p: PageState): Promise<TextItem[]> {
       const page = await source.doc.getPage(p.index + 1);
       const viewport = page.getViewport({ scale: 1 });
       const content = await page.getTextContent();
+      await prepare(await fontNames(page, content.items as { fontName: string }[]));
       type Raw = TextItem & { right: number; font: string };
       const raws: Raw[] = [];
       for (const item of content.items as { str: string; width: number; transform: number[]; fontName: string }[]) {
@@ -292,6 +298,20 @@ export function textItems(project: Project, p: PageState): Promise<TextItem[]> {
     itemCache.set(key, found);
   }
   return found;
+}
+
+async function fontNames(page: any, items: { fontName: string }[]) {
+  const names = new Set<string>();
+  // The page's fonts are only known once its drawing steps have been read.
+  await page.getOperatorList().catch(() => undefined);
+  for (const key of new Set(items.map((i) => i.fontName))) {
+    try {
+      names.add(String(page.commonObjs.get(key)?.name ?? ""));
+    } catch {
+      /* not loaded */
+    }
+  }
+  return names;
 }
 
 /** The colours of the paper and of the letters at a piece of text, read from the picture of the page. */

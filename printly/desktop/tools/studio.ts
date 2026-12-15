@@ -8,6 +8,7 @@ import * as bridge from "./bridge.ts";
 import { FILTERS } from "./picture.ts";
 import type { Filter } from "./picture.ts";
 import type { Box } from "./pdf.ts";
+import { loadLibrary, prepareUrdu } from "./fonts.ts";
 import { baseCanvas, blankPage, buildPdf, compose, defaultFamily, isPhotoPaper, isRtl, lookAt, openPdf, PAPERS, pagesOf, sheetOf, textItems } from "./studio-model.ts";
 import type { PageState, PdfDoc, Project, TextEdit, TextItem } from "./studio-model.ts";
 import { base, button, bytesOf, field, h, range, run, save, say, select, tick } from "./ui.ts";
@@ -32,6 +33,7 @@ const toScreen = (p: PageState, x: number, y: number): [number, number] => {
 let stopKeys: (() => void) | null = null;
 
 export function studio(root: HTMLElement) {
+  void loadLibrary().then(prepareUrdu);
   const project: Project = { sources: [], pages: [], paper: "same" };
   let at = 0;
   let view: "page" | "paper" = "page";
@@ -311,7 +313,7 @@ export function studio(root: HTMLElement) {
     const at0 = at;
     const size = found ? found.size : textPoints / p.h;
     const [sx, sy] = toStored(p, u, v);
-    const spot = found ?? { x: sx, top: sy - size * 0.6, w: 0.3, h: size * 1.25, base: sy + size * 0.3, size, text: "", family: defaultFamily, bold: false, italic: false };
+    const spot = found ?? { x: sx, top: sy - size * 0.6, w: 0.3, h: size * 1.25, base: sy + size * 0.3, size, text: "", family: defaultFamily(), bold: false, italic: false };
     const [a, b] = toScreen(p, spot.x, spot.top);
     const [a2, b2] = toScreen(p, spot.x + spot.w, spot.top + spot.h);
     const box = layer.getBoundingClientRect();
@@ -347,9 +349,9 @@ export function studio(root: HTMLElement) {
         });
       } else if (text.trim()) {
         const probe = document.createElement("canvas").getContext("2d")!;
-        probe.font = `${spot.size * p.h}px ${defaultFamily}`;
+        probe.font = `${spot.size * p.h}px ${defaultFamily()}`;
         const wide = probe.measureText(text).width / p.w;
-        change((page) => page.texts.push({ x: isRtl(text) ? Math.max(0, spot.x - wide) : spot.x, top: spot.top, w: wide, h: spot.h, base: spot.base, size: spot.size, text, family: defaultFamily, bold: false, italic: false, colour: "#000", cover: "#fff" }));
+        change((page) => page.texts.push({ x: isRtl(text) ? Math.max(0, spot.x - wide) : spot.x, top: spot.top, w: wide, h: spot.h, base: spot.base, size: spot.size, text, family: defaultFamily(), bold: false, italic: false, colour: "#000", cover: "#fff" }));
       }
     };
     box2.addEventListener("keydown", (e) => {

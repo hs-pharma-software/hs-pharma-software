@@ -5,6 +5,7 @@ import * as auth from "./auth.ts";
 import { isProduction, limits } from "./config.ts";
 import type { Db } from "./db.ts";
 import * as documents from "./documents.ts";
+import * as fonts from "./fonts.ts";
 import * as gateways from "./gateways.ts";
 import * as orders from "./orders.ts";
 import * as printing from "./printing.ts";
@@ -55,6 +56,21 @@ async function readBytes(req: Request, max: number) {
 
 // Customers
 route("GET", "/public/plans", (c) => admin.publicPlans(c.db));
+// The font library is free-licence fonts: nothing here is private.
+route("GET", "/fonts", async (c) => new Response(JSON.stringify(await fonts.listFonts(c.db)), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=300" } }));
+route("GET", "/fonts/files/:id", (c) => fonts.fontFile(c.db, c.params[0]));
+route("POST", "/fonts/find", async (c) => {
+  // A signed-in shop person, or a shop's computer.
+  let key = "";
+  try {
+    const s = await c.session();
+    if (s.tenantId || s.platformRole) key = s.userId;
+  } catch {
+    /* not signed in with a browser: try the shop's computer */
+  }
+  if (!key) key = `agent:${(await c.agent()).id}`;
+  return fonts.findFont(c.db, String((await c.body()).name ?? ""), key);
+});
 route("GET", "/public/shops", (c) => shop.listShops(c.db, c.url.searchParams.get("city") ?? ""));
 route("GET", "/public/shops/:slug", (c) => shop.publicShop(c.db, c.params[0]));
 route("GET", "/public/shops/:slug/qr/:kind", async (c) => {
@@ -163,6 +179,10 @@ route("GET", "/admin/shops/:id", async (c) => admin.getShop(c.db, await c.sessio
 route("POST", "/admin/shops/:id", async (c) => (await admin.editShop(c.db, await c.session(), c.params[0], await c.body()), ok));
 route("POST", "/admin/shops/:id/pairing-code", async (c) => admin.createShopPairingCode(c.db, await c.session(), c.params[0]));
 route("POST", "/admin/shops/:id/tools", async (c) => (await admin.setShopTools(c.db, await c.session(), c.params[0], await c.body()), ok));
+route("POST", "/admin/shops/:id/office", async (c) => (await admin.setShopOffice(c.db, await c.session(), c.params[0], await c.body()), ok));
+route("GET", "/admin/fonts", async (c) => admin.fontSearch(c.db, await c.session(), c.url.searchParams.get("q") ?? ""));
+route("POST", "/admin/fonts", async (c) => (await admin.fontInstall(c.db, await c.session(), await c.body()), ok));
+route("POST", "/admin/fonts/:id/remove", async (c) => (await admin.fontRemove(c.db, await c.session(), c.params[0]), ok));
 route("GET", "/admin/health", async (c) => admin.platformHealth(c.db, await c.session()));
 route("GET", "/admin/audit", async (c) => admin.auditTrail(c.db, await c.session()));
 route("POST", "/admin/shops/:id/decision", async (c) => (await admin.decideShop(c.db, await c.session(), c.params[0], await c.body()), ok));
@@ -189,6 +209,7 @@ route("POST", "/agent/heartbeat", async (c) => printing.heartbeat(c.db, await c.
 route("GET", "/agent/settings", async (c) => printing.agentSettings(c.db, await c.agent()));
 route("POST", "/agent/settings", async (c) => (await printing.saveAgentSettings(c.db, await c.agent(), await c.body()), ok));
 route("POST", "/agent/claim", async (c) => ({ job: await printing.claimJob(c.db, await c.agent()) }));
+route("POST", "/agent/fonts/find", async (c) => fonts.findFont(c.db, String((await c.body()).name ?? ""), `agent:${(await c.agent()).id}`));
 route("POST", "/agent/rotate", async (c) => printing.rotateToken(c.db, await c.agent()));
 route("GET", "/agent/jobs/:id/document", async (c) => pdf(await printing.jobDocument(c.db, c.storage, await c.agent(), c.params[0], c.url.searchParams.get("attempt") ?? "")));
 route("POST", "/agent/jobs/:id/status", async (c) => (await printing.reportJob(c.db, c.storage, await c.agent(), c.params[0], await c.body()), ok));

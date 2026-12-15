@@ -1,18 +1,20 @@
 "use client";
 
-import { AlertTriangle, Banknote, CheckCircle2, Combine, Crop, Download, Eye, FileArchive, FilePen, FileInput, FileLock, FileOutput, Files, Globe, Hash, Image, ImageDown, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Move, Pause, Play, Printer, PrinterCheck, QrCode, ScanLine, ScanText, Scissors, Settings as Cog, Signature, SquarePen, Stamp, Tags, Unlock, WandSparkles, Users, Wallet } from "lucide-react";
+import { AlertTriangle, Banknote, CheckCircle2, Combine, Crop, Download, Eye, FileArchive, FilePen, FileInput, FileLock, FileOutput, Files, Globe, Briefcase, Hash, Image, ImageDown, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Move, Pause, Play, Printer, PrinterCheck, QrCode, ScanLine, ScanText, Scissors, Settings as Cog, Signature, SquarePen, Stamp, Tags, Unlock, WandSparkles, Users, Wallet } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { PHOTO_SIZES } from "../../layout.ts";
+import { OFFICE_APPS, OFFICE_READY } from "../../office.ts";
 import { SHOP_TOOLS } from "../../shop-tools.ts";
 import { Adjust } from "../../ui/adjust.tsx";
 import { api, Header, Problem, rupees, useAction, useLoad } from "../../ui/client.tsx";
 
-type Tab = "overview" | "queue" | "studio" | "printers" | "rates" | "qr" | "staff" | "settings";
+type Tab = "overview" | "queue" | "studio" | "office" | "printers" | "rates" | "qr" | "staff" | "settings";
 const TABS: [Tab, string, string[], typeof Printer][] = [
   ["overview", "Overview", ["owner", "manager", "counter"], LayoutDashboard],
   ["queue", "Queue", ["owner", "manager", "counter"], ListOrdered],
   ["studio", "Print a file", ["owner", "manager", "counter"], FilePen],
+  ["office", "Mavin Office", ["owner", "manager", "counter"], Briefcase],
   ["printers", "Printers", ["owner", "manager"], Printer],
   ["rates", "Prices", ["owner", "manager"], Tags],
   ["qr", "QR standee", ["owner", "manager"], QrCode],
@@ -124,6 +126,25 @@ function JobSettings({ job, presets, printing, busy, change, resize }: { job: an
 
 /** "Print a file": the shop's own tool for a file from this computer. It is a page of its own inside the portal, which the portal answers when it
  * needs this computer's printers (the Windows app only) or a Word file turned into a PDF. */
+/** Mavin Office: the apps Super Admin has switched on for this shop. */
+function Office({ apps }: { apps: string[] }) {
+  return (
+    <section className="card">
+      <h2>Mavin Office</h2>
+      <p className="muted">Write documents, work with tables and make presentations, right inside PrintLey.</p>
+      <div className="grid">
+        {OFFICE_APPS.filter((a) => apps.includes(a.id)).map((a) => (
+          <div className="card" key={a.id}>
+            <h3>{a.title}</h3>
+            <p className="muted">{a.about}. Opens and saves {a.stands} files.</p>
+            {OFFICE_READY.includes(a.id) ? <a className="button" href={`/office/${a.id}`}>Open {a.title}</a> : <span className="tag warn">Coming soon</span>}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Studio() {
   const frame = useRef<HTMLIFrameElement>(null);
   // The page fits the window: the frame takes what is left below the tabs, so the page itself never scrolls.
@@ -660,7 +681,7 @@ export default function Portal() {
               </div>
             </div>
             <nav className="tabs" aria-label="Sections">
-              {TABS.filter((t) => t[2].includes(role)).map(([id, label, , Icon]) => (
+              {TABS.filter((t) => t[2].includes(role) && (t[0] !== "office" || d.tenant.office_apps?.length)).map(([id, label, , Icon]) => (
                 <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}><Icon size={18} aria-hidden />{label}</button>
               ))}
             </nav>
@@ -709,6 +730,7 @@ export default function Portal() {
             )}
             {tab === "studio" && !d.tenant.tools_off.includes("studio") && <Studio />}
             {tab === "studio" && d.tenant.tools_off.includes("studio") && <section className="card"><h2>Print a file</h2><p className="muted">PrintLey has switched this off for your shop. Contact PrintLey support to turn it on.</p></section>}
+            {tab === "office" && <Office apps={d.tenant.office_apps ?? []} />}
             {tab === "queue" && <Queue branch={d.branch.id} role={role} presets={d.branch.presets} printing={d.branch.printing} />}
             {tab === "printers" && <Printers key={d.branch.id} shop={d.branch} reload={overview.reload} />}
             {tab === "rates" && <Rates key={d.branch.id} branch={d.branch.id} rates={d.rates} extra={d.extraPrices ?? {}} reload={overview.reload} />}

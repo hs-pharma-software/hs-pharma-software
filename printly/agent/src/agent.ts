@@ -115,6 +115,7 @@ export function client(server: string, token: string, fetcher: typeof fetch = fe
     heartbeat: async (printers: PrinterInfo[]) => (await request("/heartbeat", { version: VERSION, printers })).json() as Promise<{ intervalSeconds: number; enabled: string[]; testPages: string[] }>,
     claim: async () => ((await (await request("/claim", {})).json()) as { job: null | { jobId: string; attemptId: string; printer: string; options: PrintOptions; collectionCode: string } }).job,
     document: async (jobId: string, attemptId: string) => new Uint8Array(await (await request(`/jobs/${jobId}/document?attempt=${attemptId}`)).arrayBuffer()),
+    findFont: async (name: string) => (await request("/fonts/find", { name })).json() as Promise<{ found: boolean; id?: string }>,
     status: async (jobId: string, attemptId: string, status: string, detail = "") => void (await request(`/jobs/${jobId}/status`, { attemptId, status, detail })),
   };
 }

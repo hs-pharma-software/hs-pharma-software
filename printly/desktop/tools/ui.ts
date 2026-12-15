@@ -13,6 +13,10 @@ declare global {
       printers?(): Promise<PrinterRow[]>;
       print?(job: { pdf: Uint8Array; settings: PrintSettings }): Promise<void>;
       wordToPdf?(file: { name: string; bytes: Uint8Array }): Promise<Uint8Array>;
+      /** Only in the Windows app: the shared font library (list, one file, look a font up online). */
+      fontList?(): Promise<{ fonts: LibraryFont[] }>;
+      fontFile?(id: string): Promise<Uint8Array>;
+      fontFind?(name: string): Promise<{ found: boolean; id?: string }>;
     };
     Module: (options: object) => Promise<any>;
   }
@@ -83,6 +87,15 @@ export const tick = (label: string, checked = false) => {
   const input = h("input", { type: "checkbox", checked });
   return { input, row: h("label", { className: "tick" }, input, label) };
 };
+
+export interface LibraryFont {
+  id: string;
+  family: string;
+  category: string;
+  scripts: string[];
+  standsFor: string[];
+  files: { id: string; weight: number; style: string; subset: string }[];
+}
 
 export interface PrinterRow {
   name: string;

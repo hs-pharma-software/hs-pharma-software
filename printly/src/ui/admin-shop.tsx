@@ -2,6 +2,7 @@
 
 import { ArrowLeft, Check, KeyRound, Pencil, X } from "lucide-react";
 import { useState } from "react";
+import { OFFICE_APPS } from "../office.ts";
 import { SHOP_TOOLS } from "../shop-tools.ts";
 import { api, Problem, rupees, useAction, useLoad } from "./client.tsx";
 
@@ -68,6 +69,7 @@ export function AdminShop({ id, role, onBack }: { id: string; role: string; onBa
       {!editing && (
         <PlanBox key={`${s.plan_id}-${s.billing_cycle}`} shop={s} canEdit={canEdit} busy={action.busy} onSave={(planId, billingCycle) => send(`/admin/shops/${id}`, { ...details(s), planId, billingCycle })} />
       )}
+      <OfficeBox key={(s.office_apps ?? []).join()} apps={s.office_apps ?? []} canEdit={canEdit} busy={action.busy} onSave={(apps) => send(`/admin/shops/${id}/office`, { apps })} />
       <ToolsBox key={s.tools_off.join()} off={s.tools_off} canEdit={canEdit} busy={action.busy} onSave={(off) => send(`/admin/shops/${id}/tools`, { off })} />
 
       <div className="grid" style={{ marginBottom: ".9rem" }}>
@@ -177,6 +179,35 @@ function PlanBox({ shop, canEdit, busy, onSave }: { shop: any; canEdit: boolean;
           <button disabled={busy || !changed} onClick={() => onSave(planId, cycle)}>Update plan</button>
           <p className="muted" style={{ margin: ".6rem 0 0" }}>The new plan&apos;s limits apply at once. An unpaid invoice changes to the new price.</p>
         </>
+      )}
+    </section>
+  );
+}
+
+function OfficeBox({ apps, canEdit, busy, onSave }: { apps: string[]; canEdit: boolean; busy: boolean; onSave: (apps: string[]) => void }) {
+  const [draft, setDraft] = useState<string[]>(apps);
+  const changed = [...draft].sort().join() !== [...apps].sort().join();
+  return (
+    <section className="card">
+      <div className="row between">
+        <h3 style={{ margin: 0 }}>Mavin Office</h3>
+        <span className={`tag ${draft.length ? "good" : "warn"}`}>{apps.length} of {OFFICE_APPS.length} on</span>
+      </div>
+      <p className="muted">Tick the apps this shop may use. They appear in the shop's portal under Mavin Office.</p>
+      <div className="grid">
+        {OFFICE_APPS.map((a) => (
+          <label className="check" key={a.id}>
+            <input type="checkbox" disabled={!canEdit} checked={draft.includes(a.id)} onChange={(e) => setDraft(e.target.checked ? [...draft, a.id] : draft.filter((x) => x !== a.id))} />
+            {a.title} <span className="muted">· like {a.stands}</span>
+          </label>
+        ))}
+      </div>
+      {canEdit && (
+        <div className="row" style={{ marginTop: ".8rem" }}>
+          <button disabled={busy || !changed} onClick={() => onSave(draft)}>Save Mavin Office</button>
+          <button type="button" className="ghost" onClick={() => setDraft(OFFICE_APPS.map((a) => a.id))}>All on</button>
+          <button type="button" className="ghost" onClick={() => setDraft([])}>All off</button>
+        </div>
       )}
     </section>
   );

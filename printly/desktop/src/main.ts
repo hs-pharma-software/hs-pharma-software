@@ -15,6 +15,7 @@ import { client, createAgent } from "../../agent/src/agent.ts";
 import type { Client } from "../../agent/src/agent.ts";
 import { protect, sumatraPath, unprotect, windowsDriver } from "../../agent/src/windows.ts";
 import { actions as studio } from "./studio.ts";
+import { configureFonts } from "./fonts.ts";
 import { openTools, registerToolsScheme, setupTools } from "./tools.ts";
 
 // The PDF printer that comes inside the installer, used before any copy already on the computer.
@@ -198,6 +199,7 @@ else {
         return handler(value);
       });
     }
+    configureFonts(dir, () => connection?.server, async (name) => (connection ? connection.api.findFont(name) : { found: false }));
     setupTools(dir, async () => ((await connection?.api.settings()) as { toolsOff?: string[] } | undefined)?.toolsOff);
     // A tool tile clicked in the orders window. Only the shop's own portal may ask.
     ipcMain.handle("portal:openTool", (event, id) => {
