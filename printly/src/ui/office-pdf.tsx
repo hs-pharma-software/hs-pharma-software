@@ -1,7 +1,7 @@
 "use client";
 
 /** Mavin PDF: open, read, comment on, fill in and save PDF files. The ribbon, shortcuts and saving follow Adobe Acrobat. */
-import { ALargeSmall, ArrowUpRight, Calendar, Check, Circle, FolderOpen, Hand, Highlighter, Image as ImageIcon, Languages, ListChecks, MessageSquare, Mic, MousePointer2, PanelLeft, Pencil, Printer, Redo2, Save, SaveAll, Search, Square, StickyNote, Stamp, Strikethrough, Trash2, Type, Underline as UnderIcon, Undo2, X, ZoomIn, ZoomOut, Minus, Eraser, Maximize2, RotateCcw, RotateCw, FilePlus, Files, Scissors, Crop, Link as LinkIcon, Droplets, PaintBucket, PanelTop, PencilLine, ArrowUp, ArrowDown, FileOutput, FileText, Lock, LockOpen, EyeOff, PenLine, Minimize2, ImagePlus, Info, ShieldCheck, FileCheck } from "lucide-react";
+import { ALargeSmall, ArrowUpRight, Calendar, Check, Circle, FolderOpen, Hand, Highlighter, Image as ImageIcon, Languages, ListChecks, MessageSquare, Mic, MousePointer2, PanelLeft, Pencil, Printer, Redo2, Save, SaveAll, Search, Square, StickyNote, Stamp, Strikethrough, Trash2, Type, Underline as UnderIcon, Undo2, X, ZoomIn, ZoomOut, Minus, Eraser, Maximize2, RotateCcw, RotateCw, FilePlus, Files, Scissors, Crop, Link as LinkIcon, Droplets, PaintBucket, PanelTop, PencilLine, ArrowUp, ArrowDown, FileOutput, FileText, Lock, LockOpen, EyeOff, PenLine, Minimize2, ImagePlus, Info, ShieldCheck, FileCheck, ScanText, FileSpreadsheet, Presentation, FileImage, FileType as FileTypeIcon, ClipboardCopy } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toUrdu, urduMark } from "../roman-urdu.ts";
 import { fontNames, loadFontLibrary } from "./fonts-client.ts";
@@ -10,12 +10,20 @@ import type { FileType } from "./files.ts";
 import { Group, Line, RBtn, RColor, Ribbon, RSelect, Stack, TitleBar, useAsk, useShortcuts } from "./office-ui.tsx";
 import { bbox, blankPage, compressPdf, cropPages, decoText, deletePages, extractPages, insertPdf, moveAnn, movePages, picturesToPdf, readForm, replacePagesWithImages, rotatePages, setPdfPassword, splitPages, uid, writePdf } from "./pdf-model.ts";
 import type { Ann, Deco, FormField, Geo, Kind, Rect } from "./pdf-model.ts";
+import { excelToPdf, pageLines, plainText, slidesToPdf, toExcel, toPictures, toPowerPoint, toWord, wordToPdf } from "./pdf-convert.ts";
+import type { PageLines } from "./pdf-convert.ts";
+import { OCR_LANGS, addTextLayer, recognise } from "./pdf-ocr.ts";
+import type { OcrLang, Word } from "./pdf-ocr.ts";
 
 const PDF: FileType[] = [{ description: "PDF document", accept: { "application/pdf": [".pdf"] } }];
 type Tool = "select" | "hand" | "highlight" | "underline" | "strike" | "ink" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "stamp" | "link" | "edittext" | "redact";
 const DRAW: Tool[] = ["ink", "rect", "ellipse", "line", "arrow", "text", "note", "stamp", "link", "redact"];
 const TOOL_COLOUR: Partial<Record<Tool, string>> = { highlight: "#ffd400", underline: "#d32f2f", strike: "#d32f2f", ink: "#d32f2f", rect: "#d32f2f", ellipse: "#d32f2f", line: "#d32f2f", arrow: "#d32f2f", link: "#0f6cbd", redact: "#000000", text: "#111111", note: "#111111" };
 const STAMPS: [string, string][] = [["APPROVED", "#2e7d32"], ["DRAFT", "#616161"], ["CONFIDENTIAL", "#c62828"], ["PAID", "#2e7d32"], ["RECEIVED", "#1565c0"], ["REJECTED", "#c62828"], ["URGENT", "#ef6c00"], ["COPY", "#6a1b9a"]];
+const WORD_T: FileType[] = [{ description: "Word document", accept: { "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"] } }];
+const EXCEL_T: FileType[] = [{ description: "Excel workbook", accept: { "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"] } }];
+const PPT_T: FileType[] = [{ description: "PowerPoint presentation", accept: { "application/vnd.openxmlformats-officedocument.presentationml.presentation": [".pptx"] } }];
+const TXT_T: FileType[] = [{ description: "Text file", accept: { "text/plain": [".txt"] } }];
 const SIZES = [8, 10, 12, 14, 16, 18, 24, 32, 48];
 const PX = 96 / 72;
 
@@ -293,6 +301,7 @@ export default function MavinPdf() {
   const scroller = useRef<HTMLDivElement>(null), strip = useRef<HTMLDivElement>(null), picture = useRef<HTMLInputElement>(null), recogniser = useRef<any>(null);
   const textsRef = useRef<string[] | null>(null);
   const [ask, askNode] = useAsk();
+  const [ocrLang, setOcrLang] = useState<OcrLang>("eng"); const [readText, setReadText] = useState<string | null>(null); const ocrText = useRef("");
 
   useEffect(() => { void loadFontLibrary().then((f) => setFonts(["Arial", "Times New Roman", "Courier New", ...fontNames(f).filter((x) => !["Arial", "Times New Roman", "Courier New"].includes(x))])).catch(() => setFonts(["Arial", "Times New Roman", "Courier New"])); }, []);
   useEffect(() => { const el = scroller.current; if (!el) return; const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight })); ro.observe(el); return () => ro.disconnect(); }, [doc]);
@@ -582,6 +591,79 @@ export default function MavinPdf() {
     r.readAsDataURL(file);
   };
 
+
+  // ── Convert and read scanned pages ──
+  /** The PDF as pdf.js sees it with every mark written in, so a conversion matches what is on screen. */
+  const forConvert = async () => {
+    if (anns.some((a) => a.kind === "redact")) { setSaid("Apply the redactions first (Protect tab)."); setTab("protect"); return null; }
+    if (!anns.length && !hasDeco() && !form.length) return doc;
+    const pdfjs = await getPdfjs(); return pdfjs.getDocument({ data: (await bake()).slice() }).promise;
+  };
+  const reader = (lang: OcrLang) => async (canvas: HTMLCanvasElement, scale: number) => (await recognise(canvas, scale, lang, setBusy)).lines;
+  const gather = async (d: any, ocr: boolean) => {
+    const out: PageLines[] = [];
+    for (let i = 0; i < d.numPages; i++) { setBusy(`Reading page ${i + 1} of ${d.numPages}…`); out.push(await pageLines(d, i, ocr ? reader(ocrLang) : undefined)); }
+    return out;
+  };
+  const convertFrom = async (kind: "word" | "excel" | "ppt" | "jpg" | "png" | "text") => {
+    if (!doc) return; setBusy("Starting…"); setSaid("");
+    try {
+      const d = await forConvert(); if (!d) { setBusy(""); return; }
+      const base = name || "Document"; let blob: Blob, file: string, types: FileType[] | undefined, note = "";
+      if (kind === "jpg" || kind === "png") {
+        const r = await toPictures(d, kind === "png", 150, base, (n) => setBusy(`Page ${n} of ${d.numPages}…`)); blob = r.blob; file = r.file;
+        types = file.endsWith(".zip") ? [{ description: "Zip of pictures", accept: { "application/zip": [".zip"] } }] : [{ description: "Picture", accept: kind === "png" ? { "image/png": [".png"] } : { "image/jpeg": [".jpg"] } }];
+      } else {
+        const pages = await gather(d, true), scanned = pages.filter((p) => p.scanned).length;
+        if (!pages.some((p) => p.lines.length)) { setSaid("No words could be found on these pages."); setBusy(""); return; }
+        if (scanned) { ocrText.current = plainText(pages); note = ` ${scanned} scanned page${scanned === 1 ? " was" : "s were"} read with the page reader, so check the words.`; }
+        setBusy("Making the file…");
+        if (kind === "word") { blob = await toWord(pages); file = `${base}.docx`; types = WORD_T; }
+        else if (kind === "excel") { blob = await toExcel(pages); file = `${base}.xlsx`; types = EXCEL_T; }
+        else if (kind === "ppt") { blob = await toPowerPoint(d, pages, (n) => setBusy(`Slide ${n} of ${d.numPages}…`)); file = `${base}.pptx`; types = PPT_T; }
+        else { blob = new Blob(["\ufeff" + plainText(pages)], { type: "text/plain;charset=utf-8" }); file = `${base}.txt`; types = TXT_T; }
+      }
+      if (d !== doc) d.destroy?.();
+      const r = await saveFile(blob, file, types!, undefined, true);
+      setSaid(r ? `Saved ${r.name}.${note}${kind === "ppt" ? " Each page is a picture on its slide; the page's words are in the slide notes." : ""}` : "");
+    } catch (e: any) { console.error("convert failed", e); setSaid("That conversion didn't work."); }
+    setBusy("");
+  };
+  const convertTo = async (kind: "word" | "excel" | "ppt") => {
+    const picked = await pickFile(kind === "word" ? WORD_T : kind === "excel" ? EXCEL_T : PPT_T, kind === "word" ? ".docx" : kind === "excel" ? ".xlsx" : ".pptx");
+    if (!picked) return; setBusy("Making the PDF…"); setSaid("");
+    try {
+      const f = picked.file, prog = (n: number, of: number) => setBusy(`Page ${n} of ${of}…`);
+      const out = kind === "word" ? await wordToPdf(f, prog) : kind === "excel" ? await excelToPdf(f, prog) : await slidesToPdf(f, prog);
+      await load(new File([out as BlobPart], `${f.name.replace(/\.[^.]+$/, "")}.pdf`, { type: "application/pdf" })); setDirty(true);
+      setSaid("Made from the file. Pages are pictures of the original, so they can't be searched until you press Make searchable (Convert tab).");
+    } catch (e: any) { console.error("to pdf failed", e); setSaid("That file couldn't be turned into a PDF."); }
+    setBusy("");
+  };
+  const makeSearchable = async () => {
+    if (!doc) return; setBusy("Starting the reader…"); setSaid("");
+    try {
+      const d = await forConvert(); if (!d) { setBusy(""); return; }
+      const words = new Map<number, Word[]>(), texts: string[] = []; let todo = 0, conf = 0;
+      for (let i = 0; i < d.numPages; i++) {
+        const page = await d.getPage(i + 1);
+        if ((await page.getTextContent()).items.some((x: any) => x.str?.trim())) { texts.push(""); continue; }
+        todo++; setBusy(`Reading page ${i + 1} of ${d.numPages}…`);
+        const { renderPage } = await import("./pdf-convert.ts"), canvas = await renderPage(d, i, 2.5);
+        const r = await recognise(canvas, 2.5, ocrLang, (m) => setBusy(`Page ${i + 1}: ${m}`));
+        words.set(i, r.words); texts.push(r.lines.map((l) => l.text).join("\n")); conf += r.confidence;
+      }
+      if (d !== doc) d.destroy?.();
+      if (!todo) { setSaid("Every page already has text you can search. Nothing to do."); setBusy(""); return; }
+      ocrText.current = texts.map((t, i) => (t ? `— Page ${i + 1} —\n${t}` : "")).filter(Boolean).join("\n\n");
+      let written = 0, skipped = 0;
+      await structural(async (b) => { const o = await addTextLayer(b, words, geos); written = o.written; skipped = o.skipped; return o.data; });
+      setSaid(`${todo} scanned page${todo === 1 ? "" : "s"} read (about ${Math.round(conf / todo)}% sure). ${written} words can now be searched${skipped ? `; ${skipped} words (such as Urdu) can't be hidden in the file, so use Recognised text to copy them` : ""}.`);
+      setReadText(ocrText.current);
+    } catch (e: any) { console.error("ocr failed", e); setSaid("The scanned pages couldn't be read."); }
+    setBusy("");
+  };
+
   // ── Find ──
   const runFind = async (next = true) => {
     if (!doc || !find.trim()) { setFound([]); return; }
@@ -664,6 +746,11 @@ export default function MavinPdf() {
       <Group label="Stamps"><Stack>{[0, 1, 2, 3].map((r) => <Line key={r}>{STAMPS.slice(r * 2, r * 2 + 2).map(([t, c], i) => <button key={t} type="button" className={`pdf-stampbtn${tool === "stamp" && stamp === r * 2 + i ? " on" : ""}`} style={{ color: c, borderColor: c }} onClick={() => { setStamp(r * 2 + i); setToolState("stamp"); }}>{t}</button>)}</Line>)}</Stack></Group>
       <Group label="Comments"><RBtn big icon={MessageSquare} label="Comment list" active={listOn} onClick={() => setListOn(!listOn)} /><RBtn big icon={Eraser} label="Remove all" disabled={!anns.length} onClick={() => { commit([]); setSelId(null); }} /></Group>
     </>) },
+    { id: "convert", label: "Convert", content: (<>
+      <Group label="PDF to"><RBtn big icon={FileTypeIcon} label="Word" onClick={() => convertFrom("word")} disabled={!doc} /><RBtn big icon={FileSpreadsheet} label="Excel" onClick={() => convertFrom("excel")} disabled={!doc} /><RBtn big icon={Presentation} label="PowerPoint" onClick={() => convertFrom("ppt")} disabled={!doc} /><RBtn big icon={FileImage} label="JPG" title="One picture for each page" onClick={() => convertFrom("jpg")} disabled={!doc} /><RBtn big icon={FileImage} label="PNG" onClick={() => convertFrom("png")} disabled={!doc} /><RBtn big icon={FileText} label="Text" onClick={() => convertFrom("text")} disabled={!doc} /></Group>
+      <Group label="To PDF from"><RBtn big icon={FileTypeIcon} label="Word" onClick={() => convertTo("word")} /><RBtn big icon={FileSpreadsheet} label="Excel" onClick={() => convertTo("excel")} /><RBtn big icon={Presentation} label="PowerPoint" onClick={() => convertTo("ppt")} /><RBtn big icon={ImagePlus} label="Pictures" onClick={() => pics.current?.click()} /></Group>
+      <Group label="Scanned pages (OCR)"><RBtn big icon={ScanText} label="Make searchable" title="Read pages that are only pictures, so their words can be searched" onClick={makeSearchable} disabled={!doc} /><RBtn big icon={ClipboardCopy} label="Recognised text" title="The words found on the last scan" onClick={() => setReadText(ocrText.current || "")} disabled={!ocrText.current} /><Stack><span>Language</span><RSelect title="Language of the scanned pages" value={ocrLang} onChange={(v) => setOcrLang(v as OcrLang)} options={OCR_LANGS} /></Stack></Group>
+    </>) },
     { id: "organize", label: "Organize", content: (<>
       <Group label="Rotate"><RBtn big icon={RotateCcw} label="Left" onClick={() => rotate(-90)} disabled={!doc} /><RBtn big icon={RotateCw} label="Right" onClick={() => rotate(90)} disabled={!doc} /></Group>
       <Group label="Pages"><RBtn big icon={Trash2} label="Delete" onClick={removePages} disabled={!doc} /><RBtn big icon={FileOutput} label="Extract" onClick={extract} disabled={!doc} /><RBtn big icon={Scissors} label="Split" onClick={split} disabled={!doc} /><RBtn big icon={Crop} label="Crop" onClick={crop} disabled={!doc} /></Group>
@@ -737,6 +824,15 @@ export default function MavinPdf() {
               {comments.map((a) => <button key={a.id} className={`pdf-item${a.id === selId ? " on" : ""}`} onClick={() => { goto(a.page); setSelId(a.id); setToolState("select"); }}><b>{label[a.kind]}</b> <span className="muted">page {a.page + 1}</span>{a.text && <em>{a.text.slice(0, 80)}</em>}</button>)}
             </aside>
           )}
+        </div>
+      )}
+      {readText !== null && (
+        <div className="ofc-modal" role="dialog" aria-label="Recognised text">
+          <div className="card" style={{ width: "min(40rem, 92vw)" }}>
+            <h3>Recognised text</h3>
+            <textarea dir="auto" readOnly value={readText || "No text yet."} style={{ width: "100%", minHeight: "16rem", fontSize: ".95rem" }} />
+            <div className="row"><button onClick={() => { void navigator.clipboard.writeText(readText); setSaid("Copied."); }}>Copy</button><button onClick={() => void saveFile(new Blob(["\ufeff" + readText], { type: "text/plain;charset=utf-8" }), `${name || "Document"}.txt`, TXT_T, undefined, true)}>Save as text</button><button className="ghost" onClick={() => setReadText(null)}>Close</button></div>
+          </div>
         </div>
       )}
       {askNode}
