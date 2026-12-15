@@ -7,6 +7,8 @@ import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVe
 import { useEffect, useRef, useState } from "react";
 import { fontFaceCss, fontNames, loadFontLibrary } from "./fonts-client.ts";
 import { pickFile, saveFile } from "./files.ts";
+import type { Picked } from "./files.ts";
+import { BackstageView, pageShell, printPages } from "./office-backstage.tsx";
 import type { FileType } from "./files.ts";
 import { Group, Line, RBtn, RColor, Ribbon, RSelect, Stack, TitleBar, useAsk, useShortcuts } from "./office-ui.tsx";
 import { chartFrom, SheetChart } from "./sheet-chart.tsx";
@@ -16,6 +18,10 @@ const blank = () => [{ name: "Sheet1", id: "1", status: 1, order: 0, row: 100, c
 const NUMBER = /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 const escape = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
 const letter = (n: number) => { let s = ""; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+const PAPERS: Record<string, [number, number]> = { A4: [210, 297], A5: [148, 210], A3: [297, 420], Letter: [216, 279], Legal: [216, 356] };
+const MARGINS: Record<string, number> = { Narrow: 8, Normal: 15, Wide: 25 };
+const SCALES: [string, string][] = [["fit", "Fit all columns on one page"], ["100", "No scaling (100%)"], ["75", "75%"], ["50", "50%"]];
+const mmPx = (n: number) => Math.round((n / 25.4) * 96);
 const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
 const FORMATS: [string, string][] = [["General", "General"], ["#,##0", "Number"], ["#,##0.00", "Number (2 decimals)"], ["Rs #,##0.00", "Currency (Rs)"], ["0%", "Percent"], ["0.00%", "Percent (2 decimals)"], ["yyyy-mm-dd", "Date"], ["@", "Text"]];
 const FUNCTIONS = ["SUM", "AVERAGE", "COUNT", "MAX", "MIN", "IF", "VLOOKUP", "SUMIF", "COUNTIF", "ROUND", "CONCATENATE", "LEN", "UPPER", "LOWER", "TODAY", "NOW", "AND", "OR"];
@@ -55,6 +61,9 @@ export default function Sheets() {
   const [stats, setStats] = useState("");
   const [fn, setFn] = useState("SUM");
   const [ask, askNode] = useAsk();
+  const [bs, setBs] = useState<"" | "home" | "open" | "print">("");
+  const [paper, setPaper] = useState("A4"); const [landscape, setLandscape] = useState(false); const [margin, setMargin] = useState("Normal");
+  const [scale, setScale] = useState("fit"); const [grid, setGrid] = useState(true); const [allSheets, setAllSheets] = useState(false);
 
   useEffect(() => { void loadFontLibrary().then((f) => setFonts(fontNames(f))); }, []);
 
@@ -67,8 +76,8 @@ export default function Sheets() {
 
   // ── File ──
   const newBook = () => { if (confirm("Start a new empty workbook? Unsaved work will be lost.")) { setSheets(blank()); setKey((k) => k + 1); setName("Book1"); setHandle(null); setSaved(""); } };
-  const openBook = async () => {
-    const picked = await pickFile([...XLSX, ...CSV], ".xlsx,.csv");
+  const openBook = async (given?: Picked) => {
+    const picked = given ?? await pickFile([...XLSX, ...CSV], ".xlsx,.csv");
     if (!picked) return;
     try {
       await transformExcelToFortune(picked.file, (d: any) => setSheets(numbersBack(typeof d === "function" ? d([]) : d)), setKey, ref);
@@ -88,26 +97,39 @@ export default function Sheets() {
       setSaid("The file couldn't be saved.");
     }
   };
-  const print = async () => {
-    const sheet = active();
-    const rows: any[][] = sheet?.data ?? [];
-    let last = -1, wide = -1;
-    rows.forEach((row, r) => row?.forEach((cell, c) => { if (cell && cell.v !== null && cell.v !== undefined && String(cell.m ?? cell.v) !== "") { last = Math.max(last, r); wide = Math.max(wide, c); } }));
-    if (last < 0) return alert("There is nothing on this sheet to print.");
-    const body = rows.slice(0, last + 1).map((row) => `<tr>${Array.from({ length: wide + 1 }, (_, c) => { const cell = row?.[c]; return `<td dir="auto" style="${cell?.bl ? "font-weight:bold;" : ""}${cell?.it ? "font-style:italic;" : ""}${cell?.fc ? `color:${cell.fc};` : ""}${cell?.bg ? `background:${cell.bg};` : ""}${cell?.ht === 0 ? "text-align:center;" : cell?.ht === 2 ? "text-align:right;" : ""}">${escape(String(cell?.m ?? cell?.v ?? ""))}</td>`; }).join("")}</tr>`).join("");
-    const frame = document.createElement("iframe");
-    frame.style.cssText = "position:fixed;width:0;height:0;border:0";
-    document.body.append(frame);
-    const doc = frame.contentDocument!;
-    doc.open();
-    doc.write(`<!doctype html><title>${escape(name)}</title><style>${await fontFaceCss()}body{font:12px Calibri,Arial,"Noto Nastaliq Urdu",sans-serif}table{border-collapse:collapse}td{border:1px solid #999;padding:3px 6px}</style><table>${body}</table>`);
-    doc.close();
-    await doc.fonts.ready.catch(() => undefined);
-    await new Promise((r) => setTimeout(r, 600));
-    frame.contentWindow!.focus();
-    frame.contentWindow!.print();
-    setTimeout(() => frame.remove(), 60_000);
+  const [pw, ph] = PAPERS[paper] ?? PAPERS.A4, pageW = mmPx(landscape ? ph : pw), pageH = mmPx(landscape ? pw : ph), pad = mmPx(MARGINS[margin]);
+  const sheetCss = ".pp-sheet{font:12px Calibri,Arial,'Noto Nastaliq Urdu',sans-serif}.pp-sheet table{border-collapse:collapse;table-layout:fixed}.pp-sheet td{padding:2px 5px;height:22px;box-sizing:border-box;overflow:hidden;white-space:nowrap}";
+  /** Every printed page of the chosen sheets: rows go down the page, and columns that don't fit carry on to the next pages. */
+  const sheetPages = () => {
+    const list: any[] = allSheets ? ref.current?.getAllSheets?.() ?? [] : [active()].filter(Boolean);
+    const out: string[] = [], innerW = pageW - pad * 2, innerH = pageH - pad * 2 - 18, rowH = 22;
+    for (const sheet of list) {
+      const rows: any[][] = sheet?.data ?? [];
+      let last = -1, wide = -1;
+      rows.forEach((row, r) => row?.forEach((cell, c) => { if (cell && cell.v !== null && cell.v !== undefined && String(cell.m ?? cell.v) !== "") { last = Math.max(last, r); wide = Math.max(wide, c); } }));
+      if (last < 0) continue;
+      const widths = Array.from({ length: wide + 1 }, (_, c) => { let n = 3; for (let r = 0; r <= last; r++) { const cell = rows[r]?.[c]; if (cell) n = Math.max(n, String(cell.m ?? cell.v ?? "").length); } return Math.max(48, Math.min(280, n * 7 + 14)); });
+      const total = widths.reduce((a, b) => a + b, 0), k = scale === "fit" ? Math.min(1, innerW / total) : Number(scale) / 100;
+      const cols: number[][] = []; let cur: number[] = [], used = 0;
+      widths.forEach((w, c) => { if (cur.length && (used + w) * k > innerW) { cols.push(cur); cur = []; used = 0; } cur.push(c); used += w; });
+      if (cur.length) cols.push(cur);
+      const perPage = Math.max(1, Math.floor(innerH / (rowH * k)));
+      for (let r0 = 0; r0 <= last; r0 += perPage) for (const cg of cols) {
+        const body = rows.slice(r0, Math.min(last + 1, r0 + perPage)).map((row) => `<tr>${cg.map((c) => { const cell = row?.[c]; return `<td dir="auto" style="width:${widths[c]}px;${grid ? "border:1px solid #999;" : ""}${cell?.bl ? "font-weight:bold;" : ""}${cell?.it ? "font-style:italic;" : ""}${cell?.fc ? `color:${cell.fc};` : ""}${cell?.bg ? `background:${cell.bg};` : ""}${cell?.ht === 0 ? "text-align:center;" : cell?.ht === 2 ? "text-align:right;" : typeof cell?.v === "number" ? "text-align:right;" : ""}">${escape(String(cell?.m ?? cell?.v ?? ""))}</td>`; }).join("")}</tr>`).join("");
+        out.push(pageShell(`<div class="pp-sheet" style="zoom:${k}"><table style="width:${cg.reduce((a, c) => a + widths[c], 0)}px">${body}</table></div>`, pageW, pageH, pad));
+      }
+    }
+    return out;
   };
+  const print = async () => { const pages = sheetPages(); if (!pages.length) return setSaid("There is nothing on this sheet to print."); await printPages(pages, pageW, pageH, name, sheetCss, await fontFaceCss()); };
+  const backstage = bs ? (
+    <BackstageView app="sheets" accent="#217346" kind="workbook" name={`${name || "Book1"}.xlsx`} where={handle?.name ?? "Not saved yet"} start={bs}
+      info={[["Sheets", String((ref.current?.getAllSheets?.() ?? sheets).length)], ["Paper", `${paper}, ${landscape ? "landscape" : "portrait"}`]]}
+      onClose={() => setBs("")} onNew={newBook} onOpen={(g) => void openBook(g)} onSave={() => void saveBook(false)} onSaveAs={() => void saveBook(true)}
+      exports={[{ label: "Save as Excel workbook", desc: "An .xlsx file you can open in Excel", run: () => void saveBook(true) }, { label: "Save as CSV", desc: "Plain comma-separated text, one sheet", run: () => void saveBook(true, "csv") }, { label: "Create PDF", desc: "Choose Save as PDF in the printer list", to: "print" }]}
+      print={{ key: JSON.stringify([paper, landscape, margin, scale, grid, allSheets, JSON.stringify((ref.current?.getAllSheets?.() ?? []).map((x: any) => x.data)).length]), pageW, pageH, css: sheetCss, build: sheetPages, onPrint: () => void print(), empty: "There is nothing on this sheet to print.", note: "The printer and number of copies are chosen in the next window.",
+        options: [{ label: "What to print", value: allSheets ? "all" : "active", options: [["active", "Print active sheet"], ["all", "Print entire workbook"]], set: (v) => setAllSheets(v === "all") }, { label: "Orientation", value: landscape ? "Landscape" : "Portrait", options: ["Portrait", "Landscape"], set: (v) => setLandscape(v === "Landscape") }, { label: "Paper size", value: paper, options: Object.keys(PAPERS), set: setPaper }, { label: "Margins", value: margin, options: Object.keys(MARGINS), set: setMargin }, { label: "Scaling", value: scale, options: SCALES, set: setScale }, { label: "Gridlines", value: grid ? "on" : "off", options: [["on", "Print gridlines"], ["off", "No gridlines"]], set: (v) => setGrid(v === "on") }] }} />
+  ) : null;
 
   // ── Formulas, sorting, searching ──
   const autoSum = (func = "SUM") => {
@@ -156,7 +178,7 @@ export default function Sheets() {
   const currentFont = () => { const s = sel(); const f = s ? cellAt(s.row[0], s.column[0])?.ff : ""; return typeof f === "string" ? f : ""; };
 
   useShortcuts({
-    "ctrl+s": () => void saveBook(false), "f12": () => void saveBook(true), "ctrl+o": () => void openBook(), "ctrl+p": () => void print(), "ctrl+n": newBook,
+    "ctrl+s": () => void saveBook(false), "f12": () => void saveBook(true), "ctrl+o": () => setBs("open"), "ctrl+p": () => setBs("print"), "ctrl+n": newBook,
     "ctrl+b": () => toggle("bl"), "ctrl+i": () => toggle("it"), "ctrl+u": () => toggle("un"), "ctrl+5": () => toggle("cl"),
     "ctrl+f": () => setPane(true), "ctrl+h": () => setPane(true), "alt+=": () => autoSum("SUM"), "ctrl+;": () => { const s = sel(); if (s) ref.current.setCellValue(s.row[0], s.column[0], new Date().toISOString().slice(0, 10)); },
     "ctrl+shift+4": () => fmt("ct", { fa: "Rs #,##0.00", t: "n" }), "ctrl+shift+5": () => fmt("ct", { fa: "0%", t: "n" }), "ctrl+shift+1": () => fmt("ct", { fa: "#,##0.00", t: "n" }), "ctrl+shift+~": () => fmt("ct", { fa: "General", t: "g" }),
@@ -218,7 +240,8 @@ export default function Sheets() {
       <TitleBar app="Mavin Sheets" accent="#217346" name={name} onName={setName} saved={saved}>
         <RBtn icon={Save} title="Save" shortcut="Ctrl+S" onClick={() => saveBook(false)} /><RBtn icon={Undo2} title="Undo" shortcut="Ctrl+Z" onClick={() => ref.current?.handleUndo()} /><RBtn icon={Redo2} title="Redo" shortcut="Ctrl+Y" onClick={() => ref.current?.handleRedo()} />
       </TitleBar>
-      <Ribbon tabs={tabs} active={tab} onActive={setTab} />
+      <Ribbon tabs={tabs} active={tab} onActive={(id) => (id === "file" ? setBs("home") : setTab(id))} />
+      {backstage}
       {pane && (
         <div className="ofc-pane" role="search">
           <input aria-label="Find" placeholder="Find" value={find} autoFocus onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => e.key === "Enter" && findNext()} />

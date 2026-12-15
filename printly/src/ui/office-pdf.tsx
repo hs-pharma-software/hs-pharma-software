@@ -6,6 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toUrdu, urduMark } from "../roman-urdu.ts";
 import { fontNames, loadFontLibrary } from "./fonts-client.ts";
 import { pickFile, saveFile } from "./files.ts";
+import type { Picked } from "./files.ts";
+import { BackstageView } from "./office-backstage.tsx";
 import type { FileType } from "./files.ts";
 import { Group, Line, RBtn, RColor, Ribbon, RSelect, Stack, TitleBar, useAsk, useShortcuts } from "./office-ui.tsx";
 import { bbox, blankPage, compressPdf, cropPages, decoText, deletePages, extractPages, insertPdf, moveAnn, movePages, picturesToPdf, readForm, replacePagesWithImages, rotatePages, setPdfPassword, splitPages, uid, writePdf } from "./pdf-model.ts";
@@ -301,6 +303,7 @@ export default function MavinPdf() {
   const scroller = useRef<HTMLDivElement>(null), strip = useRef<HTMLDivElement>(null), picture = useRef<HTMLInputElement>(null), recogniser = useRef<any>(null);
   const textsRef = useRef<string[] | null>(null);
   const [ask, askNode] = useAsk();
+  const [bs, setBs] = useState<"" | "home" | "open" | "print">("");
   const [ocrLang, setOcrLang] = useState<OcrLang>("eng"); const [readText, setReadText] = useState<string | null>(null); const ocrText = useRef("");
 
   useEffect(() => { void loadFontLibrary().then((f) => setFonts(["Arial", "Times New Roman", "Courier New", ...fontNames(f).filter((x) => !["Arial", "Times New Roman", "Courier New"].includes(x))])).catch(() => setFonts(["Arial", "Times New Roman", "Courier New"])); }, []);
@@ -702,7 +705,7 @@ export default function MavinPdf() {
   const zoomBy = (d: number) => setZoom(Math.max(25, Math.min(500, Math.round(pct / 5) * 5 + d)));
   const idle = (fn: () => unknown) => () => (typingNow() ? false : fn());
   useShortcuts({
-    "ctrl+o": () => void open(), "ctrl+s": () => void save(false), "ctrl+shift+s": () => void save(true), "ctrl+p": () => void print(),
+    "ctrl+o": () => setBs("open"), "ctrl+s": () => void save(false), "ctrl+shift+s": () => void save(true), "ctrl+p": () => setBs("print"),
     "ctrl+f": () => { setPane(true); setTab("home"); }, "f3": idle(() => runFind(true)), "shift+f3": idle(() => runFind(false)),
     "ctrl+z": idle(undo), "ctrl+y": idle(redo), "ctrl+shift+z": idle(redo),
     "ctrl+=": () => zoomBy(25), "ctrl++": () => zoomBy(25), "ctrl+shift++": () => zoomBy(25), "ctrl+-": () => zoomBy(-25),
@@ -790,7 +793,12 @@ export default function MavinPdf() {
       <TitleBar app="Mavin PDF" accent="#b3202a" name={name} onName={setName} saved={busy || saved}>
         <RBtn icon={Save} title="Save" shortcut="Ctrl+S" onClick={() => save(false)} /><RBtn icon={Undo2} title="Undo" shortcut="Ctrl+Z" onClick={undo} /><RBtn icon={Redo2} title="Redo" shortcut="Ctrl+Y" onClick={redo} />
       </TitleBar>
-      <Ribbon tabs={tabs} active={tab} onActive={setTab} />
+      <Ribbon tabs={tabs} active={tab} onActive={(id) => (id === "file" ? setBs("home") : setTab(id))} />
+      {bs && <BackstageView app="pdf" accent="#b3202a" kind="PDF" name={`${name || "Document"}.pdf`} where={handle?.name ?? "Not saved yet"} start={bs}
+        info={[["Pages", String(geos.length)], ["Marks added", String(anns.length)], ["Password", deco.protect?.user ? "Set" : "None"]]}
+        onClose={() => setBs("")} onOpen={(g?: Picked) => (g ? void load(g.file, g.handle) : void open())} onSave={() => void save(false)} onSaveAs={() => void save(true)}
+        exports={[{ label: "Save a copy as PDF", desc: "Write the PDF with your marks into a new file", run: () => void save(true) }, { label: "Convert to Word, Excel or pictures", desc: "Use the Convert tab", run: () => setTab("convert") }]}
+        print={{ key: "pdf", pageW: 1, pageH: 1, build: () => [], onPrint: () => { setBs(""); void print(); }, empty: "The PDF is shown on the page itself; press Print to choose a printer.", options: [] }} />}
       <input ref={pics} style={{ display: "none" }} type="file" accept="image/*" multiple onChange={(e) => { const f = e.target.files; if (f?.length) void makeFromPictures(f); e.target.value = ""; }} />
       <input ref={picture} style={{ display: "none" }} type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) addPicture(f); }} />
       {pane && (

@@ -5,6 +5,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { toUrdu, urduMark } from "../roman-urdu.ts";
 import { fontFaceCss, fontNames, loadFontLibrary } from "./fonts-client.ts";
 import { pickFile, saveFile } from "./files.ts";
+import type { Picked } from "./files.ts";
+import { BackstageView, pageShell, printPages } from "./office-backstage.tsx";
 import type { FileType } from "./files.ts";
 import { Group, Line, RBtn, RColor, Ribbon, RSelect, Stack, TitleBar, useAsk, useShortcuts } from "./office-ui.tsx";
 import { deckHtml, exportPptx, importPptx } from "./slides-io.ts";
@@ -124,6 +126,8 @@ export default function Slides() {
   const lastKey = useRef({ key: "", at: 0 });
   const dragFrom = useRef<number | null>(null);
   const [ask, askNode] = useAsk();
+  const [bs, setBs] = useState<"" | "home" | "open" | "print">("");
+  const [paper, setPaper] = useState("A4"); const [landscape, setLandscape] = useState(true); const [per, setPer] = useState("1"); const [frame, setFrame] = useState(true); const [mono, setMono] = useState(false);
   void past; void future; void spell;
 
   useEffect(() => { void loadFontLibrary().then((f) => setFonts(fontNames(f))); }, []);
@@ -249,8 +253,8 @@ export default function Slides() {
 
   // ── Files ──
   const newFile = () => { if (confirm("Start a new empty presentation? Unsaved work will be lost.")) { setDeckRaw(newDeck()); setPast([]); setFuture([]); setCur(0); setName("Presentation1"); setHandle(null); setSaved(""); } };
-  const openFile = async () => {
-    const picked = await pickFile(PPTX, ".pptx"); if (!picked) return;
+  const openFile = async (given?: Picked) => {
+    const picked = given ?? await pickFile(PPTX, ".pptx"); if (!picked) return;
     try { const d = await importPptx(picked.file); setDeckRaw(d); setPast([]); setFuture([]); setCur(0); setSelId(null); setName(picked.file.name.replace(/\.[^.]+$/, "")); setHandle(picked.handle ?? null); setSaved(""); setSaid(""); }
     catch { setSaid("That file couldn't be opened. Choose a PowerPoint (.pptx) file."); }
   };
@@ -260,14 +264,32 @@ export default function Slides() {
       if (result) { setHandle(result.handle ?? null); if (result.handle) setName(result.name.replace(/\.[^.]+$/, "")); setSaved("Saved"); setSaid(""); }
     } catch (e) { console.error("pptx export failed", e); setSaid("The PowerPoint file couldn't be made."); }
   };
-  const print = async () => {
-    const frame = document.createElement("iframe");
-    frame.style.cssText = "position:fixed;width:0;height:0;border:0"; document.body.append(frame);
-    const d = frame.contentDocument!; d.open();
-    d.write(`<!doctype html><title>${esc(name)}</title><style>${await fontFaceCss()}@page{size:${deck.w}px ${deck.h}px;margin:0}body{margin:0}.bul>div{display:list-item;list-style:disc;margin-left:1.2em}</style>${deckHtml(deck)}`);
-    d.close(); await d.fonts.ready.catch(() => undefined); await new Promise((r) => setTimeout(r, 600));
-    frame.contentWindow!.focus(); frame.contentWindow!.print(); setTimeout(() => frame.remove(), 60_000);
+  const SHEET: Record<string, [number, number]> = { A4: [794, 1123], Letter: [816, 1056], A3: [1123, 1587] };
+  const [sw, sh] = SHEET[paper] ?? SHEET.A4, pageW = landscape ? sh : sw, pageH = landscape ? sw : sh;
+  const slideCss = ".bul>div{display:list-item;list-style:disc;margin-left:1.2em}";
+  /** One slide to a page, or a handout with several slides on each page. */
+  const slidePages = () => {
+    const n = Number(per), cols = n === 1 ? 1 : n === 2 ? (landscape ? 2 : 1) : n === 4 ? 2 : n === 6 ? (landscape ? 3 : 2) : 3, rows = Math.ceil(n / cols), pad = n === 1 ? 24 : 36, gap = 14;
+    const cw = (pageW - pad * 2 - gap * (cols - 1)) / cols, chh = (pageH - pad * 2 - gap * (rows - 1)) / rows, k = Math.min(cw / deck.w, chh / deck.h);
+    const out: string[] = [];
+    for (let i = 0; i < deck.slides.length; i += n) {
+      const cells = deck.slides.slice(i, i + n).map((s, j) => {
+        const r = Math.floor(j / cols), c = j % cols, html = deckHtml({ ...deck, slides: [s] }).replace(/page-break-after:always;break-after:page/, "");
+        return `<div style="position:absolute;left:${pad + c * (cw + gap) + (cw - deck.w * k) / 2}px;top:${pad + r * (chh + gap) + (chh - deck.h * k) / 2}px;width:${deck.w * k}px;height:${deck.h * k}px;${frame ? "outline:1px solid #888;" : ""}overflow:hidden"><div style="width:${deck.w}px;height:${deck.h}px;transform:scale(${k});transform-origin:0 0">${html}</div></div>`;
+      }).join("");
+      out.push(pageShell(`<div style="position:relative;width:100%;height:100%;${mono ? "filter:grayscale(1);" : ""}">${cells}</div>`, pageW, pageH, 0));
+    }
+    return out;
   };
+  const print = async () => { await printPages(slidePages(), pageW, pageH, name, slideCss, await fontFaceCss()); };
+  const backstage = bs ? (
+    <BackstageView app="slides" accent="#b7472a" kind="presentation" name={`${name || "Presentation1"}.pptx`} where={handle?.name ?? "Not saved yet"} start={bs}
+      info={[["Slides", String(deck.slides.length)], ["Slide size", `${deck.w} × ${deck.h}`]]}
+      onClose={() => setBs("")} onNew={newFile} onOpen={(g) => void openFile(g)} onSave={() => void saveNow(false)} onSaveAs={() => void saveNow(true)}
+      exports={[{ label: "Save as PowerPoint presentation", desc: "A .pptx file you can open in PowerPoint", run: () => void saveNow(true) }, { label: "Create PDF or handouts", desc: "Choose Save as PDF in the printer list", to: "print" }]}
+      print={{ key: JSON.stringify([paper, landscape, per, frame, mono, JSON.stringify(deck).length]), pageW, pageH, css: slideCss, build: slidePages, onPrint: () => void print(), note: "The printer and number of copies are chosen in the next window.",
+        options: [{ label: "Slides per page", value: per, options: [["1", "Full page slides"], ["2", "Handout: 2 slides"], ["4", "Handout: 4 slides"], ["6", "Handout: 6 slides"], ["9", "Handout: 9 slides"]], set: setPer }, { label: "Orientation", value: landscape ? "Landscape" : "Portrait", options: ["Landscape", "Portrait"], set: (v) => setLandscape(v === "Landscape") }, { label: "Paper size", value: paper, options: Object.keys(SHEET), set: setPaper }, { label: "Frame slides", value: frame ? "on" : "off", options: [["on", "Frame slides"], ["off", "No frame"]], set: (v) => setFrame(v === "on") }, { label: "Colour", value: mono ? "mono" : "colour", options: [["colour", "Colour"], ["mono", "Grayscale"]], set: (v) => setMono(v === "mono") }] }} />
+  ) : null;
   const addPicture = (file: File) => {
     const rd = new FileReader();
     rd.onload = () => {
@@ -302,7 +324,7 @@ export default function Slides() {
   const wordCount = () => { const t = deck.slides.flatMap((s) => s.els.map((e) => (e.html ?? "").replace(/<[^>]*>/g, " "))).join(" ").trim(); alert(`Slides: ${deck.slides.length}\nWords: ${t ? t.split(/\s+/).length : 0}`); };
 
   const keys: Record<string, () => unknown> = {
-    "ctrl+s": () => void saveNow(false), "f12": () => void saveNow(true), "ctrl+o": () => void openFile(), "ctrl+p": () => void print(), "ctrl+n": newFile,
+    "ctrl+s": () => void saveNow(false), "f12": () => void saveNow(true), "ctrl+o": () => setBs("open"), "ctrl+p": () => setBs("print"), "ctrl+n": newFile,
     "ctrl+m": () => addSlide(), "ctrl+z": () => { if (editing) return false; undo(); }, "ctrl+y": () => { if (editing) return false; redo(); },
     "ctrl+f": () => setPane(true), "ctrl+h": () => setPane(true), "f5": () => setPresent(0), "shift+f5": () => setPresent(cur),
     "ctrl+d": () => { if (sel) addEl({ ...sel, id: uid(), x: sel.x + 20, y: sel.y + 20 }); else dupSlide(); },
@@ -380,7 +402,8 @@ export default function Slides() {
       <TitleBar app="Mavin Slides" accent="#b7472a" name={name} onName={setName} saved={saved}>
         <RBtn icon={Save} title="Save" shortcut="Ctrl+S" onClick={() => saveNow(false)} /><RBtn icon={Undo2} title="Undo" shortcut="Ctrl+Z" onClick={undo} /><RBtn icon={Redo2} title="Redo" shortcut="Ctrl+Y" onClick={redo} /><RBtn icon={MonitorPlay} title="Start from the beginning" shortcut="F5" onClick={() => setPresent(0)} />
       </TitleBar>
-      <Ribbon tabs={tabs} active={tab} onActive={setTab} />
+      <Ribbon tabs={tabs} active={tab} onActive={(id) => (id === "file" ? setBs("home") : setTab(id))} />
+      {backstage}
       <input ref={picture} style={{ display: "none" }} type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) addPicture(f); }} />
       {pane && (
         <div className="ofc-pane" role="search">

@@ -16,6 +16,8 @@ import { toUrdu, urduMark } from "../roman-urdu.ts";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, CalendarClock, ClipboardPaste, Copy, Eraser, FilePlus, FolderOpen, Highlighter, IndentDecrease, IndentIncrease, Italic, Languages, Link as LinkIcon, List, ListOrdered, Minus, Mic, Palette, Pilcrow, Printer, Quote, Redo2, Replace, Save, SaveAll, Scissors, Search, SeparatorHorizontal, Strikethrough, Subscript as SubIcon, Superscript as SupIcon, Table as TableIcon, Image as ImageIcon, Type, Underline as UnderIcon, Undo2, ZoomIn, ZoomOut, ArrowLeftToLine, ArrowRightToLine, Heading1, Heading2, Heading3, Hash, SpellCheck, TableCellsMerge, TableCellsSplit, Trash2, Rows3, Columns3, Plus, ALargeSmall } from "lucide-react";
 import { fontFaceCss, fontNames, loadFontLibrary } from "./fonts-client.ts";
 import { pickFile, saveFile } from "./files.ts";
+import type { Picked } from "./files.ts";
+import { BackstageView, pageShell, paginateBlocks } from "./office-backstage.tsx";
 import type { FileType } from "./files.ts";
 import { Group, Line, RBtn, RColor, Ribbon, RSelect, Stack, TitleBar, useAsk, useShortcuts } from "./office-ui.tsx";
 
@@ -136,6 +138,7 @@ export default function Docs() {
   const [saved, setSaved] = useState("");
   const [tab, setTab] = useState("home");
   const [fonts, setFonts] = useState<string[]>([]);
+  const [bs, setBs] = useState<"" | "home" | "open" | "print">("");
   const [paper, setPaper] = useState("A4");
   const [landscape, setLandscape] = useState(false);
   const [margin, setMargin] = useState("Normal");
@@ -204,8 +207,8 @@ export default function Docs() {
 
   // ── File ──
   const newDoc = () => { if (confirm("Start a new empty document? Unsaved work will be lost.")) { editor?.commands.clearContent(); setName("Document1"); setHandle(null); setSaved(""); localStorage.removeItem("mavin-docs-draft"); } };
-  const openDoc = async () => {
-    const picked = await pickFile(OPEN_TYPES, ".docx,.txt,.html,.htm");
+  const openDoc = async (given?: Picked) => {
+    const picked = given ?? await pickFile(OPEN_TYPES, ".docx,.txt,.html,.htm");
     if (!picked || !editor) return;
     const { file } = picked;
     try {
@@ -333,7 +336,7 @@ img{max-width:100%}.page-break{break-after:page}mark{background:#ff0}
   const wordCount = () => alert(`Words: ${words}\nCharacters (with spaces): ${text.length}\nCharacters (no spaces): ${text.replace(/\s/g, "").length}\nParagraphs: ${editor!.state.doc.childCount}`);
 
   useShortcuts({
-    "ctrl+s": () => void saveDoc(false), "f12": () => void saveDoc(true), "ctrl+o": () => void openDoc(), "ctrl+p": () => void print(), "ctrl+n": newDoc,
+    "ctrl+s": () => void saveDoc(false), "f12": () => void saveDoc(true), "ctrl+o": () => setBs("open"), "ctrl+p": () => setBs("print"), "ctrl+n": newDoc,
     "ctrl+f": () => setPane("find"), "ctrl+h": () => setPane("find"), "ctrl+k": () => void insertLink(),
     "ctrl+e": () => c().setTextAlign("center").run(), "ctrl+l": () => c().setTextAlign("left").run(), "ctrl+r": () => c().setTextAlign("right").run(), "ctrl+j": () => c().setTextAlign("justify").run(),
     "ctrl+enter": () => c().insertContent({ type: "pageBreak" }).run(),
@@ -342,6 +345,27 @@ img{max-width:100%}.page-break{break-after:page}mark{background:#ff0}
     "ctrl+alt+1": () => setStyle(1), "ctrl+alt+2": () => setStyle(2), "ctrl+alt+3": () => setStyle(3), "ctrl+shift+n": () => setStyle(0),
     "ctrl+shift+c": () => void navigator.clipboard?.writeText?.(""), "f7": wordCount, "ctrl+0": () => setZoom(100),
   });
+
+
+  // ── The File screen ──
+  const DOC_CSS = `font:12pt Calibri,Arial,"Noto Nastaliq Urdu",sans-serif;line-height:1.35;p,li,h1,h2,h3{unicode-bidi:plaintext}`;
+  const PAGE_RULES = `.pp-doc p,.pp-doc li,.pp-doc h1,.pp-doc h2,.pp-doc h3{unicode-bidi:plaintext;margin:0 0 .5em}.pp-doc [dir=rtl]{line-height:2.2}.pp-doc table{border-collapse:collapse}.pp-doc td,.pp-doc th{border:1px solid #888;padding:4px 6px;vertical-align:top}.pp-doc img{max-width:100%}.pp-doc mark{background:#ff0}`;
+  const docPages = () => {
+    if (!editor) return [];
+    const blocks = Array.from(new DOMParser().parseFromString(editor.getHTML(), "text/html").body.children).map((e) => e.outerHTML);
+    if (!blocks.length || !text.trim() && !editor.getHTML().includes("<img")) return [];
+    const css = `font:12pt Calibri,Arial,"Noto Nastaliq Urdu",sans-serif;line-height:1.35;`;
+    const groups = paginateBlocks(blocks, pageW - pad * 2, pageH - pad * 2, `${css}`);
+    return groups.map((g) => pageShell(`<div class="pp-doc" style="${css}">${g.map((i) => blocks[i]).join("")}</div>`, pageW, pageH, pad));
+  };
+  const backstage = bs ? (
+    <BackstageView app="docs" accent="#2b579a" kind="document" name={`${name || "Document1"}.docx`} where={handle?.name ?? "Not saved yet"} start={bs}
+      info={[["Words", String(words)], ["Paper", `${paper}, ${landscape ? "landscape" : "portrait"}`], ["Margins", margin]]}
+      onClose={() => setBs("")} onNew={newDoc} onOpen={(g) => void openDoc(g)} onSave={() => void saveDoc(false)} onSaveAs={() => void saveDoc(true)}
+      exports={[{ label: "Save as Word document", desc: "A .docx file you can open in Word", run: () => void saveDoc(true) }, { label: "Create PDF", desc: "Choose Save as PDF in the printer list", to: "print" }]}
+      print={{ key: JSON.stringify([paper, landscape, margin, editor?.getHTML().length, text.length]), pageW, pageH, css: PAGE_RULES, build: docPages, onPrint: () => void print(), empty: "This document is empty.", note: "The printer and number of copies are chosen in the next window.",
+        options: [{ label: "Paper size", value: paper, options: Object.keys(PAPERS), set: setPaper }, { label: "Orientation", value: landscape ? "Landscape" : "Portrait", options: ["Portrait", "Landscape"], set: (v) => setLandscape(v === "Landscape") }, { label: "Margins", value: margin, options: Object.keys(MARGINS), set: setMargin }] }} />
+  ) : null;
 
   if (!editor) return <p className="muted">Opening Mavin Docs…</p>;
   const inTable = on("table");
@@ -422,7 +446,8 @@ img{max-width:100%}.page-break{break-after:page}mark{background:#ff0}
       <TitleBar app="Mavin Docs" accent="#2b579a" name={name} onName={setName} saved={saved}>
         <RBtn icon={Save} title="Save" shortcut="Ctrl+S" onClick={() => saveDoc(false)} /><RBtn icon={Undo2} title="Undo" shortcut="Ctrl+Z" onClick={() => c().undo().run()} /><RBtn icon={Redo2} title="Redo" shortcut="Ctrl+Y" onClick={() => c().redo().run()} />
       </TitleBar>
-      <Ribbon tabs={tabs} active={tab} onActive={setTab} />
+      <Ribbon tabs={tabs} active={tab} onActive={(id) => (id === "file" ? setBs("home") : setTab(id))} />
+      {backstage}
       <input ref={picture} style={{ display: "none" }} type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const rd = new FileReader(); rd.onload = () => c().setImage({ src: String(rd.result) }).run(); rd.readAsDataURL(f); }} />
       {pane === "find" && (
         <div className="ofc-pane" role="search">

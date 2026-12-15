@@ -6,13 +6,16 @@
 export interface FileType { description: string; accept: Record<string, string[]> }
 export interface Picked { file: File; handle?: any }
 
+import { addRecent } from "./recent.ts";
+
 const w = () => window as any;
 
 export async function pickFile(types: FileType[], fallbackAccept: string): Promise<Picked | null> {
   if (w().showOpenFilePicker) {
     try {
       const [handle] = await w().showOpenFilePicker({ types, multiple: false });
-      return { file: await handle.getFile(), handle };
+      const file = await handle.getFile(); void addRecent(file.name, handle);
+      return { file, handle };
     } catch {
       return null; // cancelled
     }
@@ -34,7 +37,7 @@ export async function saveFile(blob: Blob, name: string, types: FileType[], hand
       const target = !forceAsk && handle ? handle : await w().showSaveFilePicker({ suggestedName: name, types });
       const stream = await target.createWritable();
       await stream.write(blob);
-      await stream.close();
+      await stream.close(); void addRecent(target.name ?? name, target);
       return { handle: target, name: target.name ?? name };
     } catch (e: any) {
       if (e?.name === "AbortError") return null;
