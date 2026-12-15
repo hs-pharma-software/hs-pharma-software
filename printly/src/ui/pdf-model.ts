@@ -1,7 +1,7 @@
 /** Mavin PDF: the comment model, page geometry, and writing everything back into the PDF. */
-import { BlendMode, degrees, LineCapStyle, PDFCheckBox, PDFDocument, PDFDropdown, PDFOptionList, PDFRadioGroup, PDFTextField, rgb } from "pdf-lib";
+import { BlendMode, degrees, LineCapStyle, PDFArray, PDFCheckBox, PDFDocument, PDFDropdown, PDFName, PDFOptionList, PDFRadioGroup, PDFString, PDFTextField, rgb } from "pdf-lib";
 
-export type Kind = "highlight" | "underline" | "strike" | "ink" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "stamp" | "image";
+export type Kind = "highlight" | "underline" | "strike" | "ink" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "stamp" | "image" | "link";
 export interface Rect { x: number; y: number; w: number; h: number }
 /** A mark on a page. Everything is in points on the page as shown (top-left origin, zoom 1). */
 export interface Ann {
@@ -15,6 +15,14 @@ export interface Ann {
 
 /** Where a page sits: its visible box, rotation, and size as shown at zoom 1. */
 export interface Geo { x0: number; y0: number; x1: number; y1: number; rotate: number; vw: number; vh: number }
+
+/** Things that belong to the whole document: watermark, page colour, header and footer. */
+export interface Deco {
+  watermark?: { text: string; size: number; color: string; opacity: number; angle: number };
+  background?: string;
+  header?: [string, string, string]; footer?: [string, string, string]; hfSize?: number;
+}
+export const decoText = (t: string, page: number, pages: number) => t.replace(/\{page\}/gi, String(page)).replace(/\{pages\}/gi, String(pages)).replace(/\{date\}/gi, new Date().toLocaleDateString("en-GB"));
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -128,7 +136,7 @@ export async function readForm(bytes: Uint8Array, geos: Geo[]): Promise<FormFiel
 }
 
 /** Writes the marks and the filled form into a copy of the PDF. The marks become part of the page (flattened). */
-export async function writePdf(bytes: Uint8Array, anns: Ann[], geos: Geo[], form: FormField[], values: Record<string, string | boolean>): Promise<{ data: Uint8Array; skipped: string[] }> {
+export async function writePdf(bytes: Uint8Array, anns: Ann[], geos: Geo[], form: FormField[], values: Record<string, string | boolean>, deco: Deco = {}): Promise<{ data: Uint8Array; skipped: string[] }> {
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   const skipped: string[] = [];
   if (form.length) {
@@ -184,5 +192,108 @@ export async function writePdf(bytes: Uint8Array, anns: Ann[], geos: Geo[], form
       page.drawImage(img, { x: ox, y: oy, width: w, height: h, rotate: degrees(g.rotate) });
     }
   }
+  for (const a of anns) {
+    if (a.kind !== "link" || !a.src) continue;
+    const page = pages[a.page], g = geos[a.page];
+    if (!page || !g) continue;
+    const b = boxOf(g, a);
+    const target = /^#page=(\d+)$/.exec(a.src);
+    const entry: Record<string, any> = { Type: "Annot", Subtype: "Link", Rect: [b.x, b.y, b.x + b.width, b.y + b.height], Border: [0, 0, 0] };
+    if (target && pages[Number(target[1]) - 1]) entry.Dest = doc.context.obj([pages[Number(target[1]) - 1].ref, PDFName.of("Fit")]);
+    else entry.A = doc.context.obj({ Type: "Action", S: "URI", URI: PDFString.of(a.src) });
+    page.node.addAnnot(doc.context.register(doc.context.obj(entry)));
+  }
+  await applyDeco(doc, geos, deco);
   return { data: await doc.save(), skipped };
+}
+
+/** Page colour goes behind the page's own content; the rest is drawn on top as pictures so any font or language works. */
+async function applyDeco(doc: PDFDocument, geos: Geo[], deco: Deco) {
+  const pages = doc.getPages();
+  const draw = async (page: (typeof pages)[number], g: Geo, art: TextArt, vx: number, vy: number, angle = 0, opacity = 1) => {
+    const t = await textPng(art);
+    const img = await doc.embedPng(t.data);
+    let ox = vx, oy = vy + t.h;
+    if (angle) { // vx,vy is where the picture's centre goes; turn it about that centre
+      const th = (angle * Math.PI) / 180, lx = -t.w / 2, ly = t.h / 2;
+      ox = vx + lx * Math.cos(th) + ly * Math.sin(th); oy = vy - lx * Math.sin(th) + ly * Math.cos(th);
+    }
+    const [ux, uy] = toUser(g, ox, oy);
+    pages[pages.indexOf(page)].drawImage(img, { x: ux, y: uy, width: t.w, height: t.h, rotate: degrees(g.rotate + angle), opacity });
+    return t;
+  };
+  for (let i = 0; i < pages.length; i++) {
+    const page = pages[i], g = geos[i]; if (!g) continue;
+    if (deco.background) {
+      const [r, gr, b] = (() => { const c = hex(deco.background!); return [c.red, c.green, c.blue]; })();
+      const { x0, y0, x1, y1 } = g;
+      const stream = doc.context.register(doc.context.stream(`q ${r} ${gr} ${b} rg ${x0} ${y0} ${x1 - x0} ${y1 - y0} re f Q\n`));
+      const old = page.node.get(PDFName.of("Contents"));
+      const list = old instanceof PDFArray ? old.asArray() : old ? [old] : [];
+      page.node.set(PDFName.of("Contents"), doc.context.obj([stream, ...list]));
+    }
+    const w = deco.watermark;
+    if (w?.text) await draw(page, g, { text: w.text, family: "Arial", size: w.size, color: w.color, bold: true }, g.vw / 2, g.vh / 2, w.angle, w.opacity);
+    const size = deco.hfSize ?? 10;
+    for (const [row, y] of [[deco.header, 24], [deco.footer, g.vh - 24 - size * 1.25]] as const) {
+      if (!row) continue;
+      for (let k = 0; k < 3; k++) {
+        const text = decoText(row[k] ?? "", i + 1, pages.length); if (!text) continue;
+        const art = { text, family: "Arial", size, color: "#333333" };
+        const probe = await textPng(art);
+        const x = k === 0 ? 36 : k === 1 ? (g.vw - probe.w) / 2 : g.vw - 36 - probe.w;
+        await draw(page, g, art, x, y);
+      }
+    }
+  }
+}
+
+// ── Whole-page changes: each takes a PDF and gives back a changed one ──
+const load = (b: Uint8Array) => PDFDocument.load(b, { updateMetadata: false });
+export async function rotatePages(b: Uint8Array, idx: number[], delta: number) {
+  const d = await load(b); const pages = d.getPages();
+  for (const i of idx) pages[i]?.setRotation(degrees((((pages[i].getRotation().angle + delta) % 360) + 360) % 360));
+  return d.save();
+}
+export async function deletePages(b: Uint8Array, idx: number[]) {
+  const d = await load(b);
+  for (const i of [...idx].sort((x, y) => y - x)) d.removePage(i);
+  return d.save();
+}
+export async function extractPages(b: Uint8Array, idx: number[]) {
+  const src = await load(b), out = await PDFDocument.create();
+  for (const p of await out.copyPages(src, [...idx].sort((x, y) => x - y))) out.addPage(p);
+  return out.save();
+}
+export async function splitPages(b: Uint8Array, every: number) {
+  const src = await load(b), n = src.getPageCount(), files: Uint8Array[] = [];
+  for (let at = 0; at < n; at += every) files.push(await extractPages(b, Array.from({ length: Math.min(every, n - at) }, (_, k) => at + k)));
+  return files;
+}
+export async function blankPage(b: Uint8Array, after: number, size: [number, number]) {
+  const d = await load(b); d.insertPage(after + 1, size); return d.save();
+}
+export async function insertPdf(b: Uint8Array, other: Uint8Array, after: number) {
+  const d = await load(b), o = await load(other);
+  (await d.copyPages(o, o.getPageIndices())).forEach((p, k) => d.insertPage(after + 1 + k, p));
+  return d.save();
+}
+/** Moves the chosen pages so they sit before page `to` (counted in the original order). */
+export async function movePages(b: Uint8Array, idx: number[], to: number) {
+  const d = await load(b); const pages = d.getPages(), set = new Set(idx);
+  const moving = pages.filter((_, i) => set.has(i)), rest = pages.filter((_, i) => !set.has(i));
+  const at = pages.slice(0, to).filter((_, i) => !set.has(i)).length;
+  const order = [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+  for (let i = pages.length - 1; i >= 0; i--) d.removePage(i);
+  order.forEach((p) => d.addPage(p));
+  return d.save();
+}
+export async function cropPages(b: Uint8Array, idx: number[], geos: Geo[], m: { top: number; bottom: number; left: number; right: number }) {
+  const d = await load(b); const pages = d.getPages();
+  for (const i of idx) {
+    const g = geos[i]; if (!g) continue;
+    const [ax, ay] = toUser(g, m.left, m.top), [bx, by] = toUser(g, g.vw - m.right, g.vh - m.bottom);
+    pages[i].setCropBox(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+  }
+  return d.save();
 }

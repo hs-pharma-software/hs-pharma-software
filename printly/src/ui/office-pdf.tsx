@@ -1,20 +1,20 @@
 "use client";
 
 /** Mavin PDF: open, read, comment on, fill in and save PDF files. The ribbon, shortcuts and saving follow Adobe Acrobat. */
-import { ALargeSmall, ArrowUpRight, Calendar, Check, Circle, FolderOpen, Hand, Highlighter, Image as ImageIcon, Languages, ListChecks, MessageSquare, Mic, MousePointer2, PanelLeft, Pencil, Printer, Redo2, Save, SaveAll, Search, Square, StickyNote, Stamp, Strikethrough, Trash2, Type, Underline as UnderIcon, Undo2, X, ZoomIn, ZoomOut, Minus, Eraser, Maximize2 } from "lucide-react";
+import { ALargeSmall, ArrowUpRight, Calendar, Check, Circle, FolderOpen, Hand, Highlighter, Image as ImageIcon, Languages, ListChecks, MessageSquare, Mic, MousePointer2, PanelLeft, Pencil, Printer, Redo2, Save, SaveAll, Search, Square, StickyNote, Stamp, Strikethrough, Trash2, Type, Underline as UnderIcon, Undo2, X, ZoomIn, ZoomOut, Minus, Eraser, Maximize2, RotateCcw, RotateCw, FilePlus, Files, Scissors, Crop, Link as LinkIcon, Droplets, PaintBucket, PanelTop, PencilLine, ArrowUp, ArrowDown, FileOutput, FileText } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toUrdu, urduMark } from "../roman-urdu.ts";
 import { fontNames, loadFontLibrary } from "./fonts-client.ts";
 import { pickFile, saveFile } from "./files.ts";
 import type { FileType } from "./files.ts";
 import { Group, Line, RBtn, RColor, Ribbon, RSelect, Stack, TitleBar, useAsk, useShortcuts } from "./office-ui.tsx";
-import { bbox, moveAnn, readForm, uid, writePdf } from "./pdf-model.ts";
-import type { Ann, FormField, Geo, Kind, Rect } from "./pdf-model.ts";
+import { bbox, blankPage, cropPages, decoText, deletePages, extractPages, insertPdf, moveAnn, movePages, readForm, rotatePages, splitPages, uid, writePdf } from "./pdf-model.ts";
+import type { Ann, Deco, FormField, Geo, Kind, Rect } from "./pdf-model.ts";
 
 const PDF: FileType[] = [{ description: "PDF document", accept: { "application/pdf": [".pdf"] } }];
-type Tool = "select" | "hand" | "highlight" | "underline" | "strike" | "ink" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "stamp";
-const DRAW: Tool[] = ["ink", "rect", "ellipse", "line", "arrow", "text", "note", "stamp"];
-const TOOL_COLOUR: Partial<Record<Tool, string>> = { highlight: "#ffd400", underline: "#d32f2f", strike: "#d32f2f", ink: "#d32f2f", rect: "#d32f2f", ellipse: "#d32f2f", line: "#d32f2f", arrow: "#d32f2f", text: "#111111", note: "#111111" };
+type Tool = "select" | "hand" | "highlight" | "underline" | "strike" | "ink" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "stamp" | "link" | "edittext";
+const DRAW: Tool[] = ["ink", "rect", "ellipse", "line", "arrow", "text", "note", "stamp", "link"];
+const TOOL_COLOUR: Partial<Record<Tool, string>> = { highlight: "#ffd400", underline: "#d32f2f", strike: "#d32f2f", ink: "#d32f2f", rect: "#d32f2f", ellipse: "#d32f2f", line: "#d32f2f", arrow: "#d32f2f", link: "#0f6cbd", text: "#111111", note: "#111111" };
 const STAMPS: [string, string][] = [["APPROVED", "#2e7d32"], ["DRAFT", "#616161"], ["CONFIDENTIAL", "#c62828"], ["PAID", "#2e7d32"], ["RECEIVED", "#1565c0"], ["REJECTED", "#c62828"], ["URGENT", "#ef6c00"], ["COPY", "#6a1b9a"]];
 const SIZES = [8, 10, 12, 14, 16, 18, 24, 32, 48];
 const PX = 96 / 72;
@@ -30,10 +30,11 @@ interface Api {
   add: (a: Ann) => void; select: (id: string | null) => void; snap: () => void; undoSnap: () => void; live: (id: string, fn: (a: Ann) => Ann) => void;
   edit: (id: string | null) => void; endEdit: (id: string, text: string) => void; place: (page: number, p: [number, number]) => void;
   setValue: (name: string, v: string | boolean) => void; onKey: (e: React.KeyboardEvent) => void;
+  editSpan: (page: number, r: Rect, text: string) => void; addLink: (a: Ann) => void;
 }
 
 /** One page: the picture, the selectable text, the marks, and the form fields. */
-function PageView({ doc, n, geo, anns, form, values, fieldsOn, find, root, api }: { doc: any; n: number; geo: Geo; anns: Ann[]; form: FormField[]; values: Record<string, string | boolean>; fieldsOn: boolean; find: string; root: React.RefObject<HTMLDivElement | null>; api: Api }) {
+function PageView({ doc, n, geo, anns, form, values, fieldsOn, find, root, api, deco, pages }: { doc: any; n: number; geo: Geo; anns: Ann[]; form: FormField[]; values: Record<string, string | boolean>; fieldsOn: boolean; find: string; root: React.RefObject<HTMLDivElement | null>; api: Api; deco: Deco; pages: number }) {
   const { scale, tool } = api;
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), text = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -58,7 +59,7 @@ function PageView({ doc, n, geo, anns, form, values, fieldsOn, find, root, api }
       const vp = page.getViewport({ scale: scale * dpr });
       if (!c) return;
       c.width = vp.width; c.height = vp.height;
-      task = page.render({ canvas: c, viewport: vp, annotationMode: 2 });
+      task = page.render({ canvas: c, viewport: vp, annotationMode: 2, background: deco.background ?? "rgb(255,255,255)" });
       await task.promise.catch(() => undefined);
       if (stop) return;
       const t = text.current; if (!t) return;
@@ -69,7 +70,7 @@ function PageView({ doc, n, geo, anns, form, values, fieldsOn, find, root, api }
       if (!stop) setTick((x) => x + 1);
     })();
     return () => { stop = true; task?.cancel(); };
-  }, [doc, n, scale, visible]);
+  }, [doc, n, scale, visible, deco.background]);
 
   useEffect(() => {
     const q = find.trim().toLowerCase();
@@ -95,8 +96,8 @@ function PageView({ doc, n, geo, anns, form, values, fieldsOn, find, root, api }
     const big = d.kind === "ink" ? (d.pts?.length ?? 0) > 2 : Math.abs(d.w) > 3 || Math.abs(d.h) > 3;
     if (!big) return;
     const done: Ann = { ...d, id: uid() };
-    if (d.kind === "rect" || d.kind === "ellipse") Object.assign(done, { x: Math.min(d.x, d.x + d.w), y: Math.min(d.y, d.y + d.h), w: Math.abs(d.w), h: Math.abs(d.h), pts: undefined });
-    api.add(done);
+    if (d.kind === "rect" || d.kind === "ellipse" || d.kind === "link") Object.assign(done, { x: Math.min(d.x, d.x + d.w), y: Math.min(d.y, d.y + d.h), w: Math.abs(d.w), h: Math.abs(d.h), pts: undefined });
+    if (d.kind === "link") api.addLink(done); else api.add(done);
   };
 
   const drag = (e: React.PointerEvent, a: Ann, mode: "move" | "size") => {
@@ -132,7 +133,8 @@ function PageView({ doc, n, geo, anns, form, values, fieldsOn, find, root, api }
       const [[x1, y1], [x2, y2]] = a.pts && a.pts.length > 1 ? a.pts : [[a.x, a.y], [a.x + a.w, a.y + a.h]];
       const ang = Math.atan2(y2 - y1, x2 - x1), len = 6 + a.width * 2;
       node = <g><line x1={x1} y1={y1} x2={x2} y2={y2} stroke={a.color} strokeWidth={a.width} strokeLinecap="round" {...hit} />{a.kind === "arrow" && [0.5, -0.5].map((d) => <line key={d} x1={x2} y1={y2} x2={x2 - len * Math.cos(ang - d)} y2={y2 - len * Math.sin(ang - d)} stroke={a.color} strokeWidth={a.width} strokeLinecap="round" pointerEvents="none" />)}</g>;
-    } else if (a.kind === "rect") node = <rect x={a.x} y={a.y} width={Math.abs(a.w)} height={Math.abs(a.h)} fill={a.fill ?? "none"} stroke={a.color} strokeWidth={a.width} {...hit} />;
+    } else if (a.kind === "link") node = <rect x={a.x} y={a.y} width={Math.abs(a.w)} height={Math.abs(a.h)} fill="rgba(15,108,189,.1)" stroke="#0f6cbd" strokeDasharray="4 3" strokeWidth={1.2} style={{ pointerEvents: selectable ? "all" : "none", cursor: "move" }} onPointerDown={selectable ? (e) => drag(e, a, "move") : undefined}><title>{a.text}</title></rect>;
+    else if (a.kind === "rect") node = <rect x={a.x} y={a.y} width={Math.abs(a.w)} height={Math.abs(a.h)} fill={a.fill ?? "none"} stroke={a.color} strokeWidth={a.width} {...hit} />;
     else if (a.kind === "ellipse") node = <ellipse cx={a.x + Math.abs(a.w) / 2} cy={a.y + Math.abs(a.h) / 2} rx={Math.abs(a.w) / 2} ry={Math.abs(a.h) / 2} fill={a.fill ?? "none"} stroke={a.color} strokeWidth={a.width} {...hit} />;
     return <g key={a.id}>{node}{outline}</g>;
   });
@@ -143,7 +145,9 @@ function PageView({ doc, n, geo, anns, form, values, fieldsOn, find, root, api }
   return (
     <div ref={box} className="pdf-page" data-page={n} style={{ width: W, height: H }}>
       <canvas ref={canvas} style={{ width: W, height: H }} />
-      <div ref={text} className="pdf-text" style={{ pointerEvents: tool === "select" || tool === "highlight" || tool === "underline" || tool === "strike" ? "auto" : "none" }} />
+      <div ref={text} className="pdf-text" style={{ pointerEvents: tool === "select" || tool === "highlight" || tool === "underline" || tool === "strike" || tool === "edittext" ? "auto" : "none", cursor: tool === "edittext" ? "pointer" : undefined }}
+        onClick={tool === "edittext" ? (e) => { const sp = (e.target as HTMLElement).closest("span"); if (!sp || !sp.textContent?.trim()) return; const r = sp.getBoundingClientRect(), b = box.current!.getBoundingClientRect(); api.editSpan(n, { x: (r.left - b.left) / scale, y: (r.top - b.top) / scale, w: r.width / scale, h: r.height / scale }, sp.textContent); } : undefined} />
+      <Decoration deco={deco} geo={geo} scale={scale} n={n} pages={pages} />
       <svg className="pdf-marks" width={W} height={H} viewBox={`0 0 ${geo.vw} ${geo.vh}`}>{svgBits}</svg>
       {boxes.map((a) => {
         const sel = api.selId === a.id, editing = api.editing === a.id;
@@ -183,8 +187,23 @@ function PageView({ doc, n, geo, anns, form, values, fieldsOn, find, root, api }
   );
 }
 
+/** Watermark, header and footer as they will print. */
+function Decoration({ deco, geo, scale, n, pages }: { deco: Deco; geo: Geo; scale: number; n: number; pages: number }) {
+  const w = deco.watermark, size = (deco.hfSize ?? 10) * scale;
+  const row = (r: [string, string, string] | undefined, at: React.CSSProperties) => r && r.some(Boolean) && (
+    <div className="pdf-hf" style={{ ...at, left: 36 * scale, right: 36 * scale, fontSize: size }}>{r.map((t, i) => <span key={i} dir="auto" style={{ textAlign: i === 0 ? "left" : i === 1 ? "center" : "right" }}>{decoText(t, n + 1, pages)}</span>)}</div>
+  );
+  return (
+    <div className="pdf-deco" aria-hidden>
+      {w?.text && <div className="pdf-wm" dir="auto" style={{ fontSize: w.size * scale, color: w.color, opacity: w.opacity, transform: `translate(-50%, -50%) rotate(${-w.angle}deg)` }}>{w.text}</div>}
+      {row(deco.header, { top: 24 * scale })}
+      {row(deco.footer, { bottom: 24 * scale })}
+    </div>
+  );
+}
+
 /** A small picture of a page for the side strip. */
-function Thumb({ doc, n, geo, on, onGo, root }: { doc: any; n: number; geo: Geo; on: boolean; onGo: () => void; root: React.RefObject<HTMLDivElement | null> }) {
+function Thumb({ doc, n, geo, on, onGo, root, onDragStart, onDropHere }: { doc: any; n: number; geo: Geo; on: boolean; onGo: (e: React.MouseEvent) => void; root: React.RefObject<HTMLDivElement | null>; onDragStart: () => void; onDropHere: () => void }) {
   const box = useRef<HTMLButtonElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const [seen, setSeen] = useState(false);
   const w = 120, s = w / geo.vw;
@@ -195,7 +214,7 @@ function Thumb({ doc, n, geo, on, onGo, root }: { doc: any; n: number; geo: Geo;
     void (async () => { const page = await doc.getPage(n + 1); const vp = page.getViewport({ scale: s * 1.5 }); const c = canvas.current; if (!c || stop) return; c.width = vp.width; c.height = vp.height; task = page.render({ canvas: c, viewport: vp }); await task.promise.catch(() => undefined); })();
     return () => { stop = true; task?.cancel(); };
   }, [seen, doc, n, s]);
-  return <button ref={box} type="button" className={`pdf-thumb${on ? " on" : ""}`} onClick={onGo} aria-label={`Page ${n + 1}`}><canvas ref={canvas} style={{ width: w, height: geo.vh * s }} /><span>{n + 1}</span></button>;
+  return <button ref={box} type="button" draggable className={`pdf-thumb${on ? " on" : ""}`} onClick={onGo} onDragStart={onDragStart} onDragOver={(e) => e.preventDefault()} onDrop={onDropHere} aria-label={`Page ${n + 1}`}><canvas ref={canvas} style={{ width: w, height: geo.vh * s }} /><span>{n + 1}</span></button>;
 }
 
 export default function MavinPdf() {
@@ -219,6 +238,8 @@ export default function MavinPdf() {
   const [stamp, setStamp] = useState(0);
   const [zoom, setZoom] = useState<"auto" | "width" | "page" | number>("auto");
   const [cur, setCur] = useState(0);
+  const [deco, setDeco] = useState<Deco>({}); const [picked, setPicked] = useState<number[]>([]);
+  const hist = useRef<{ bytes: Uint8Array; anns: Ann[]; values: Record<string, string | boolean>; deco: Deco; form: FormField[]; geos: Geo[]; cur: number }[]>([]);
   const [selId, setSelId] = useState<string | null>(null); const [editing, setEditing] = useState<string | null>(null);
   const [thumbs, setThumbs] = useState(true); const [listOn, setListOn] = useState(false);
   const [pane, setPane] = useState(false); const [find, setFind] = useState(""); const [found, setFound] = useState<number[]>([]);
@@ -304,35 +325,122 @@ export default function MavinPdf() {
   const goto = (n: number) => { const i = Math.max(0, Math.min(geos.length - 1, n)); scroller.current?.querySelector<HTMLElement>(`.pdf-page[data-page="${i}"]`)?.scrollIntoView({ block: "start" }); setCur(i); };
 
   // ── Files ──
+  /** Reads a PDF: the viewer's copy, where each page sits, and its form fields. */
+  const parse = async (data: Uint8Array) => {
+    const pdfjs = await getPdfjs();
+    let password: string | undefined, pdf: any;
+    for (;;) {
+      try { pdf = await pdfjs.getDocument({ data: data.slice(), password, fontExtraProperties: true }).promise; break; }
+      catch (e: any) {
+        if (e?.name !== "PasswordException") throw e;
+        const r = await ask(e.code === 2 ? "Wrong password. Try again" : "This PDF is password protected", [{ name: "pw", label: "Password" }]);
+        if (!r) return null;
+        password = r.pw;
+      }
+    }
+    const list: Geo[] = [];
+    for (let i = 1; i <= pdf.numPages; i++) { const p = await pdf.getPage(i); const v = p.getViewport({ scale: 1 }); const [x0, y0, x1, y1] = p.view; list.push({ x0, y0, x1, y1, rotate: ((p.rotate % 360) + 360) % 360, vw: v.width, vh: v.height }); }
+    let fields: FormField[] = []; try { fields = await readForm(data, list); } catch { /* no form, or one we can't read */ }
+    return { pdf, list, fields };
+  };
   const load = async (file: File, h?: any) => {
     setBusy("Opening…");
     try {
       const data = new Uint8Array(await file.arrayBuffer());
-      const pdfjs = await getPdfjs();
-      let password: string | undefined, pdf: any;
-      for (;;) {
-        try { pdf = await pdfjs.getDocument({ data: data.slice(), password, fontExtraProperties: true }).promise; break; }
-        catch (e: any) {
-          if (e?.name !== "PasswordException") throw e;
-          const r = await ask(e.code === 2 ? "Wrong password. Try again" : "This PDF is password protected", [{ name: "pw", label: "Password" }]);
-          if (!r) { setBusy(""); return; }
-          password = r.pw;
-        }
-      }
-      const list: Geo[] = [];
-      for (let i = 1; i <= pdf.numPages; i++) { const p = await pdf.getPage(i); const v = p.getViewport({ scale: 1 }); const [x0, y0, x1, y1] = p.view; list.push({ x0, y0, x1, y1, rotate: ((p.rotate % 360) + 360) % 360, vw: v.width, vh: v.height }); }
-      let fields: FormField[] = []; try { fields = await readForm(data, list); } catch { /* no form, or one we can't read */ }
+      const r = await parse(data);
+      if (!r) { setBusy(""); return; }
       doc?.destroy?.();
-      past.current = []; future.current = []; textsRef.current = null;
-      setDoc(pdf); setBytes(data); setGeos(list); setAnns([]); setForm(fields); setValues(Object.fromEntries(fields.map((f) => [f.name, f.value]))); setSelId(null); setEditing(null);
-      setName(file.name.replace(/\.pdf$/i, "")); setHandle(h ?? null); setSaved(""); setSaid(fields.length ? `${fields.length} fillable fields found` : ""); setDirty(false); setCur(0); setZoom("auto"); setFound([]);
+      past.current = []; future.current = []; textsRef.current = null; hist.current = [];
+      setDoc(r.pdf); setBytes(data); setGeos(r.list); setAnns([]); setDeco({}); setPicked([]); setForm(r.fields); setValues(Object.fromEntries(r.fields.map((f) => [f.name, f.value]))); setSelId(null); setEditing(null);
+      setName(file.name.replace(/\.pdf$/i, "")); setHandle(h ?? null); setSaved(""); setSaid(r.fields.length ? `${r.fields.length} fillable fields found` : ""); setDirty(false); setCur(0); setZoom("auto"); setFound([]);
     } catch { setSaid("That file couldn't be opened. Choose a PDF file."); }
     setBusy("");
+  };
+  const hasDeco = () => JSON.stringify(deco) !== "{}";
+  /** The PDF with every mark, filled field and page setting written in. */
+  const bake = async () => (anns.length || hasDeco() || form.length ? (await writePdf(bytes!, anns, geos, form, values, deco)).data : bytes!);
+  const take = (r: NonNullable<Awaited<ReturnType<typeof parse>>>, data: Uint8Array) => {
+    doc?.destroy?.(); textsRef.current = null;
+    setDoc(r.pdf); setBytes(data); setGeos(r.list); setForm(r.fields); setValues(Object.fromEntries(r.fields.map((f) => [f.name, f.value])));
+  };
+  /** A change to the pages themselves. The marks so far are written in first, so Undo page change brings everything back. */
+  const structural = async (fn: (b: Uint8Array) => Promise<Uint8Array>, goTo?: number) => {
+    if (!bytes) return; setBusy("Working…");
+    const before = { bytes, anns, values, deco, form, geos, cur };
+    try {
+      const out = await fn(await bake());
+      const r = await parse(out); if (!r) { setBusy(""); return; }
+      hist.current.push(before);
+      take(r, out); setAnns([]); setDeco({}); past.current = []; future.current = []; setSelId(null); setPicked([]); setDirty(true); setSaved("");
+      const to = Math.max(0, Math.min(r.list.length - 1, goTo ?? cur)); setCur(to); setTimeout(() => goto(to), 150);
+    } catch (e: any) { setSaid(/encrypt/i.test(String(e?.message)) ? "This PDF is protected, so its pages can't be changed yet." : "That change couldn't be made."); }
+    setBusy("");
+  };
+  const undoPages = async () => {
+    const h = hist.current.pop(); if (!h) return; setBusy("Working…");
+    try {
+      const r = await parse(h.bytes); if (!r) return;
+      take(r, h.bytes); setAnns(h.anns); setValues(h.values); setDeco(h.deco); setForm(h.form); setPicked([]); setSelId(null); past.current = []; future.current = []; setCur(h.cur); setTimeout(() => goto(h.cur), 150);
+    } catch { setSaid("That change couldn't be undone."); }
+    setBusy("");
+  };
+  const chosen = () => (picked.length ? [...picked].sort((a, b) => a - b) : [cur]);
+  const pageText = (idx: number[]) => (idx.length === 1 ? `page ${idx[0] + 1}` : `${idx.length} pages`);
+  const download = (data: Uint8Array, file: string) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data as BlobPart], { type: "application/pdf" })); a.download = file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30_000); };
+  const rotate = (d: number) => { const idx = chosen(); void structural((b) => rotatePages(b, idx, d)); };
+  const removePages = () => { const idx = chosen(); if (idx.length >= geos.length) return setSaid("A PDF needs at least one page."); void structural((b) => deletePages(b, idx), Math.max(0, idx[0] - 1)); };
+  const extract = async () => { const idx = chosen(); const data = await extractPages(await bake(), idx); const r = await saveFile(new Blob([data as BlobPart], { type: "application/pdf" }), `${name || "Document"}-${pageText(idx).replace(" ", "")}.pdf`, PDF, undefined, true); if (r) setSaid(`Saved ${pageText(idx)} as ${r.name}`); };
+  const split = async () => {
+    const r = await ask("Split into files", [{ name: "n", label: "Pages in each file", value: "1", type: "number" }]); if (!r) return;
+    const n = Math.max(1, Math.floor(Number(r.n) || 1)); const files = await splitPages(await bake(), n);
+    files.forEach((f, k) => setTimeout(() => download(f, `${name || "Document"}-part${k + 1}.pdf`), k * 400)); setSaid(`Split into ${files.length} file${files.length === 1 ? "" : "s"}`);
+  };
+  const addBlank = () => { const g = geos[cur]; void structural((b) => blankPage(b, cur, [g.x1 - g.x0, g.y1 - g.y0]), cur + 1); };
+  const mergeIn = async (end: boolean) => {
+    const f = await pickFile(PDF, ".pdf,application/pdf"); if (!f) return;
+    const other = new Uint8Array(await f.file.arrayBuffer()), after = end ? geos.length - 1 : cur;
+    void structural((b) => insertPdf(b, other, after), after + 1);
+  };
+  const moveBy = (dir: -1 | 1) => { const idx = chosen(); const to = dir < 0 ? Math.max(0, idx[0] - 1) : Math.min(geos.length, idx[idx.length - 1] + 2); void structural((b) => movePages(b, idx, to), dir < 0 ? to : to - idx.length); };
+  const dragFrom = useRef<number[]>([]);
+  const dropAt = (to: number) => { const idx = dragFrom.current; dragFrom.current = []; if (!idx.length || idx.includes(to)) return; void structural((b) => movePages(b, idx, to), to > idx[0] ? to - idx.length : to); };
+  const crop = async () => {
+    const idx = chosen(); const r = await ask(`Crop ${pageText(idx)} (points to cut off)`, ["top", "bottom", "left", "right"].map((k) => ({ name: k, label: k[0].toUpperCase() + k.slice(1), value: "0", type: "number" as const }))); if (!r) return;
+    const m = { top: +r.top || 0, bottom: +r.bottom || 0, left: +r.left || 0, right: +r.right || 0 }; void structural((b) => cropPages(b, idx, geos, m));
+  };
+  const pickPage = (i: number, e: React.MouseEvent) => {
+    if (e.ctrlKey || e.metaKey) setPicked((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i]));
+    else if (e.shiftKey) { const from = picked.length ? picked[picked.length - 1] : cur; const [a, b] = from < i ? [from, i] : [i, from]; setPicked(Array.from({ length: b - a + 1 }, (_, k) => a + k)); }
+    else setPicked([i]);
+    goto(i);
+  };
+  const watermark = async () => {
+    const w = deco.watermark;
+    const r = await ask("Watermark (leave the text empty to remove it)", [{ name: "text", label: "Text", value: w?.text ?? "CONFIDENTIAL" }, { name: "size", label: "Size", value: String(w?.size ?? 72), type: "number" }, { name: "color", label: "Colour (hex)", value: w?.color ?? "#999999" }, { name: "opacity", label: "Strength, 5 to 100", value: String(Math.round((w?.opacity ?? 0.3) * 100)), type: "number" }, { name: "angle", label: "Turn, in degrees", value: String(w?.angle ?? 45), type: "number" }]);
+    if (!r) return;
+    setDeco((d) => ({ ...d, watermark: r.text.trim() ? { text: r.text.trim(), size: Math.max(8, +r.size || 72), color: /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : "#999999", opacity: Math.min(1, Math.max(0.05, (+r.opacity || 30) / 100)), angle: +r.angle || 0 } : undefined })); setDirty(true); setSaved("");
+  };
+  const headerFooter = async () => {
+    const h = deco.header ?? ["", "", ""], f = deco.footer ?? ["", "", ""];
+    const r = await ask("Header and footer — use {page}, {pages} and {date}", [{ name: "h0", label: "Header, left", value: h[0] }, { name: "h1", label: "Header, centre", value: h[1] }, { name: "h2", label: "Header, right", value: h[2] }, { name: "f0", label: "Footer, left", value: f[0] }, { name: "f1", label: "Footer, centre", value: f[1] || (h.some(Boolean) || f.some(Boolean) ? "" : "Page {page} of {pages}") }, { name: "f2", label: "Footer, right", value: f[2] }, { name: "size", label: "Text size", value: String(deco.hfSize ?? 10), type: "number" }]);
+    if (!r) return;
+    const hh: [string, string, string] = [r.h0, r.h1, r.h2], ff: [string, string, string] = [r.f0, r.f1, r.f2];
+    setDeco((d) => ({ ...d, header: hh.some(Boolean) ? hh : undefined, footer: ff.some(Boolean) ? ff : undefined, hfSize: Math.max(6, +r.size || 10) })); setDirty(true); setSaved("");
+  };
+  const addLink = async (a: Ann) => {
+    const r = await ask("Add link", [{ name: "to", label: "Web address, or a page number to jump to" }]); if (!r?.to.trim()) return;
+    const v = r.to.trim(); const src = /^\d+$/.test(v) ? `#page=${v}` : /^[a-z]+:/i.test(v) ? v : `https://${v}`;
+    commit([...annsRef.current, { ...a, src, text: v }]); setSelId(a.id);
+  };
+  const editSpan = (page: number, r: Rect, text: string) => {
+    const cover: Ann = { id: uid(), page, kind: "rect", x: r.x - 1, y: r.y - 1, w: r.w * 1.15 + 8, h: r.h + 2, color: "#ffffff", fill: "#ffffff", width: 0 };
+    const t: Ann = { id: uid(), page, kind: "text", x: r.x, y: r.y - r.h * 0.05, w: r.w + 24, h: 0, color: "#111111", width: 1, text, size: Math.round(r.h * 0.9 * 10) / 10, font: "Arial" };
+    commit([...annsRef.current, cover, t]); setSelId(t.id); setEditing(t.id); setToolState("select");
   };
   const open = async () => { const picked = await pickFile(PDF, ".pdf,application/pdf"); if (picked) await load(picked.file, picked.handle); };
   const build = async () => {
     if (!bytes) return null;
-    try { const r = await writePdf(bytes, anns, geos, form, values); if (r.skipped.length) setSaid(`Some fields couldn't take that text: ${r.skipped.slice(0, 3).join(", ")}`); return new Blob([r.data as BlobPart], { type: "application/pdf" }); }
+    try { const r = await writePdf(bytes, anns, geos, form, values, deco); if (r.skipped.length) setSaid(`Some fields couldn't take that text: ${r.skipped.slice(0, 3).join(", ")}`); return new Blob([r.data as BlobPart], { type: "application/pdf" }); }
     catch (e: any) { setSaid(/encrypt/i.test(String(e?.message)) ? "This PDF is protected, so changes can't be saved into it yet." : "The PDF couldn't be saved."); return null; }
   };
   const save = async (as = false) => {
@@ -402,10 +510,10 @@ export default function MavinPdf() {
     v: idle(() => setTool("select")), h: idle(() => setTool("hand")), u: idle(() => setTool("highlight")), t: idle(() => setTool("text")),
   });
 
-  const api: Api = { tool, scale, selId, editing, colour, width, add: (a) => { commit([...annsRef.current, a]); setSelId(a.id); }, select: setSelId, snap, undoSnap, live, edit: setEditing, endEdit, place, setValue, onKey };
+  const api: Api = { tool, scale, selId, editing, colour, width, add: (a) => { commit([...annsRef.current, a]); setSelId(a.id); }, select: setSelId, snap, undoSnap, live, edit: setEditing, endEdit, place, setValue, onKey, editSpan, addLink };
   const T = (t: Tool, icon: any, label: string, shortcut?: string) => <RBtn big icon={icon} label={label} shortcut={shortcut} active={tool === t} onClick={() => setTool(t)} />;
   const comments = useMemo(() => anns.slice().sort((a, b) => a.page - b.page || bbox(a).y - bbox(b).y), [anns]);
-  const label: Record<Kind, string> = { highlight: "Highlight", underline: "Underline", strike: "Strikethrough", ink: "Drawing", rect: "Rectangle", ellipse: "Ellipse", line: "Line", arrow: "Arrow", text: "Text", note: "Note", stamp: "Stamp", image: "Image" };
+  const label: Record<Kind, string> = { highlight: "Highlight", underline: "Underline", strike: "Strikethrough", ink: "Drawing", rect: "Rectangle", ellipse: "Ellipse", line: "Line", arrow: "Arrow", text: "Text", note: "Note", stamp: "Stamp", image: "Image", link: "Link" };
 
   const tabs = [
     { id: "file", label: "File", content: (<>
@@ -423,10 +531,24 @@ export default function MavinPdf() {
       <Group label="Edit"><Stack><Line><RBtn icon={Undo2} label="Undo" shortcut="Ctrl+Z" onClick={undo} /><RBtn icon={Redo2} label="Redo" shortcut="Ctrl+Y" onClick={redo} /></Line><Line><RBtn icon={Trash2} label="Delete" shortcut="Del" disabled={!sel} onClick={del} /></Line></Stack></Group>
       <Group label="Find"><RBtn big icon={Search} label="Find" shortcut="Ctrl+F" onClick={() => setPane(true)} /></Group>
     </>) },
+    { id: "edit", label: "Edit", content: (<>
+      <Group label="Text">{T("edittext", PencilLine, "Edit text", "")}{T("text", Type, "Add text", "T")}</Group>
+      <Group label="Objects">{T("link", LinkIcon, "Add link")}<RBtn big icon={ImageIcon} label="Image" title="Add a picture to the page" onClick={() => picture.current?.click()} disabled={!doc} /></Group>
+      <Group label="Page look"><RBtn big icon={Droplets} label="Watermark" active={!!deco.watermark} onClick={watermark} disabled={!doc} />
+        <Stack><Line><RColor icon={PaintBucket} title="Page colour" value={deco.background ?? "#ffffff"} onChange={(v) => { setDeco((d) => ({ ...d, background: v })); setDirty(true); setSaved(""); }} /><span>Background</span></Line><Line><RBtn label="No colour" disabled={!deco.background} onClick={() => setDeco((d) => ({ ...d, background: undefined }))} /></Line></Stack>
+        <RBtn big icon={PanelTop} label="Header & Footer" active={!!(deco.header || deco.footer)} onClick={headerFooter} disabled={!doc} /></Group>
+    </>) },
     { id: "comment", label: "Comment", content: (<>
       <Group label="Shapes">{T("rect", Square, "Rectangle")}{T("ellipse", Circle, "Ellipse")}{T("line", Minus, "Line")}{T("arrow", ArrowUpRight, "Arrow")}</Group>
       <Group label="Stamps"><Stack>{[0, 1, 2, 3].map((r) => <Line key={r}>{STAMPS.slice(r * 2, r * 2 + 2).map(([t, c], i) => <button key={t} type="button" className={`pdf-stampbtn${tool === "stamp" && stamp === r * 2 + i ? " on" : ""}`} style={{ color: c, borderColor: c }} onClick={() => { setStamp(r * 2 + i); setToolState("stamp"); }}>{t}</button>)}</Line>)}</Stack></Group>
       <Group label="Comments"><RBtn big icon={MessageSquare} label="Comment list" active={listOn} onClick={() => setListOn(!listOn)} /><RBtn big icon={Eraser} label="Remove all" disabled={!anns.length} onClick={() => { commit([]); setSelId(null); }} /></Group>
+    </>) },
+    { id: "organize", label: "Organize", content: (<>
+      <Group label="Rotate"><RBtn big icon={RotateCcw} label="Left" onClick={() => rotate(-90)} disabled={!doc} /><RBtn big icon={RotateCw} label="Right" onClick={() => rotate(90)} disabled={!doc} /></Group>
+      <Group label="Pages"><RBtn big icon={Trash2} label="Delete" onClick={removePages} disabled={!doc} /><RBtn big icon={FileOutput} label="Extract" onClick={extract} disabled={!doc} /><RBtn big icon={Scissors} label="Split" onClick={split} disabled={!doc} /><RBtn big icon={Crop} label="Crop" onClick={crop} disabled={!doc} /></Group>
+      <Group label="Insert"><RBtn big icon={FilePlus} label="Blank page" onClick={addBlank} disabled={!doc} /><RBtn big icon={Files} label="From PDF" title="Insert the pages of another PDF after this page" onClick={() => mergeIn(false)} disabled={!doc} /><RBtn big icon={FileText} label="Add at end" title="Add the pages of another PDF at the end" onClick={() => mergeIn(true)} disabled={!doc} /></Group>
+      <Group label="Order"><RBtn big icon={ArrowUp} label="Move earlier" onClick={() => moveBy(-1)} disabled={!doc} /><RBtn big icon={ArrowDown} label="Move later" onClick={() => moveBy(1)} disabled={!doc} /><RBtn big icon={Undo2} label="Undo page change" onClick={undoPages} disabled={!hist.current.length} /></Group>
+      <Group label="Tip"><span className="muted" style={{ maxWidth: "14rem", fontSize: ".78rem" }}>Click a page picture on the left to choose it. Ctrl-click or Shift-click chooses more. Drag a page picture to move it.</span></Group>
     </>) },
     { id: "fill", label: "Form", content: (<>
       <Group label="Form"><RBtn big icon={ListChecks} label={fieldsOn ? "Fields shown" : "Show fields"} active={fieldsOn} title="Highlight the form fields" onClick={() => setFieldsOn(!fieldsOn)} /><RBtn big icon={Eraser} label="Clear form" disabled={!form.length} onClick={() => { setValues(Object.fromEntries(form.map((f) => [f.name, f.kind === "check" ? false : ""]))); setDirty(true); }} /></Group>
@@ -471,9 +593,9 @@ export default function MavinPdf() {
         </div>
       ) : (
         <div className="pdf-main">
-          {thumbs && <div className="pdf-thumbs" ref={strip} aria-label="Pages">{geos.map((g, i) => <Thumb key={i} doc={doc} n={i} geo={g} on={cur === i} onGo={() => goto(i)} root={strip} />)}</div>}
+          {thumbs && <div className="pdf-thumbs" ref={strip} aria-label="Pages">{geos.map((g, i) => <Thumb key={i} doc={doc} n={i} geo={g} on={picked.includes(i) || (!picked.length && cur === i)} onGo={(e) => pickPage(i, e)} root={strip} onDragStart={() => { dragFrom.current = picked.includes(i) ? [...picked].sort((a, b) => a - b) : [i]; }} onDropHere={() => dropAt(i)} />)}</div>}
           <div className="pdf-scroll" ref={scroller} style={{ cursor: tool === "hand" ? "grab" : undefined }}>
-            {geos.map((g, i) => <PageView key={i} doc={doc} n={i} geo={g} anns={anns.filter((a) => a.page === i)} form={form} values={values} fieldsOn={fieldsOn} find={find} root={scroller} api={api} />)}
+            {geos.map((g, i) => <PageView key={i} doc={doc} n={i} geo={g} anns={anns.filter((a) => a.page === i)} form={form} values={values} fieldsOn={fieldsOn} find={find} root={scroller} api={api} deco={deco} pages={geos.length} />)}
           </div>
           {listOn && (
             <aside className="pdf-list" aria-label="Comments">

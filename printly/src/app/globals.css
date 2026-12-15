@@ -522,3 +522,7 @@ textarea.pdf-field { resize: none; padding-top: 2px; }
 .pdf-empty .card { text-align: center; max-width: 26rem; display: flex; flex-direction: column; gap: .6rem; align-items: center; }
 .ofc-status > span { white-space: nowrap; display: inline-flex; align-items: center; gap: .35rem; }
 .ofc-status .pdf-pageno { width: 3.8rem; display: inline-block; }
+.pdf-deco { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.pdf-wm { position: absolute; left: 50%; top: 50%; white-space: nowrap; font-weight: 700; font-family: Arial, "Noto Nastaliq Urdu", sans-serif; transform-origin: center; }
+.pdf-hf { position: absolute; display: flex; gap: 1rem; color: #333; font-family: Arial, "Noto Nastaliq Urdu", sans-serif; line-height: 1.25; }
+.pdf-hf span { flex: 1; }
