@@ -11,6 +11,9 @@ import type { Picked } from "./files.ts";
 import { BackstageView, pageShell, printPages } from "./office-backstage.tsx";
 import type { FileType } from "./files.ts";
 import { Group, Line, RBtn, RColor, Ribbon, RSelect, Stack, TitleBar, useAsk, useShortcuts } from "./office-ui.tsx";
+import { sheetsTabs } from "./sheets-tabs.tsx";
+import type { Area } from "./sheets-tabs.tsx";
+import type { RibbonTab } from "./office-ui.tsx";
 import { chartFrom, SheetChart } from "./sheet-chart.tsx";
 import type { ChartData } from "./sheet-chart.tsx";
 
@@ -63,6 +66,10 @@ export default function Sheets() {
   const [ask, askNode] = useAsk();
   const [bs, setBs] = useState<"" | "home" | "open" | "print">("");
   const [paper, setPaper] = useState("A4"); const [landscape, setLandscape] = useState(false); const [margin, setMargin] = useState("Normal");
+  const [headings, setHeadings] = useState(false); const [repeatRow, setRepeatRow] = useState(false); const [area, setArea] = useState<Area | null>(null);
+  const [hf, setHf] = useState<{ header: [string, string, string]; footer: [string, string, string] }>({ header: ["", "", ""], footer: ["", "", ""] });
+  const [locked, setLocked] = useState(false); const [formulaBar, setFormulaBar] = useState(true); const [recent, setRecent] = useState<string[]>([]);
+  const [help, setHelp] = useState(false); const [picker, setPicker] = useState<{ title: string; items: { key: string; label: string; run: () => void }[] } | null>(null);
   const [scale, setScale] = useState("fit"); const [grid, setGrid] = useState(true); const [allSheets, setAllSheets] = useState(false);
 
   useEffect(() => { void loadFontLibrary().then((f) => setFonts(fontNames(f))); }, []);
@@ -104,7 +111,8 @@ export default function Sheets() {
     const list: any[] = allSheets ? ref.current?.getAllSheets?.() ?? [] : [active()].filter(Boolean);
     const out: string[] = [], innerW = pageW - pad * 2, innerH = pageH - pad * 2 - 18, rowH = 22;
     for (const sheet of list) {
-      const rows: any[][] = sheet?.data ?? [];
+      let rows: any[][] = sheet?.data ?? [];
+      if (area && !allSheets) rows = rows.slice(0, area.r[1] + 1).map((row, r) => (r < area.r[0] ? [] : (row ?? []).map((cell, c) => (c >= area.c[0] && c <= area.c[1] ? cell : null))));
       let last = -1, wide = -1;
       rows.forEach((row, r) => row?.forEach((cell, c) => { if (cell && cell.v !== null && cell.v !== undefined && String(cell.m ?? cell.v) !== "") { last = Math.max(last, r); wide = Math.max(wide, c); } }));
       if (last < 0) continue;
@@ -113,13 +121,21 @@ export default function Sheets() {
       const cols: number[][] = []; let cur: number[] = [], used = 0;
       widths.forEach((w, c) => { if (cur.length && (used + w) * k > innerW) { cols.push(cur); cur = []; used = 0; } cur.push(c); used += w; });
       if (cur.length) cols.push(cur);
+      const first = area && !allSheets ? area.r[0] : 0;
       const perPage = Math.max(1, Math.floor(innerH / (rowH * k)));
-      for (let r0 = 0; r0 <= last; r0 += perPage) for (const cg of cols) {
-        const body = rows.slice(r0, Math.min(last + 1, r0 + perPage)).map((row) => `<tr>${cg.map((c) => { const cell = row?.[c]; return `<td dir="auto" style="width:${widths[c]}px;${grid ? "border:1px solid #999;" : ""}${cell?.bl ? "font-weight:bold;" : ""}${cell?.it ? "font-style:italic;" : ""}${cell?.fc ? `color:${cell.fc};` : ""}${cell?.bg ? `background:${cell.bg};` : ""}${cell?.ht === 0 ? "text-align:center;" : cell?.ht === 2 ? "text-align:right;" : typeof cell?.v === "number" ? "text-align:right;" : ""}">${escape(String(cell?.m ?? cell?.v ?? ""))}</td>`; }).join("")}</tr>`).join("");
-        out.push(pageShell(`<div class="pp-sheet" style="zoom:${k}"><table style="width:${cg.reduce((a, c) => a + widths[c], 0)}px">${body}</table></div>`, pageW, pageH, pad));
+      for (let r0 = first; r0 <= last; r0 += perPage) for (const cg of cols) {
+        const slice = rows.slice(r0, Math.min(last + 1, r0 + perPage));
+        if (repeatRow && r0 > first) slice.unshift(rows[first] ?? []);
+        const body = slice.map((row) => `<tr>${cg.map((c) => { const cell = row?.[c]; return `<td dir="auto" style="width:${widths[c]}px;${grid ? "border:1px solid #999;" : ""}${cell?.bl ? "font-weight:bold;" : ""}${cell?.it ? "font-style:italic;" : ""}${cell?.fc ? `color:${cell.fc};` : ""}${cell?.bg ? `background:${cell.bg};` : ""}${cell?.ht === 0 ? "text-align:center;" : cell?.ht === 2 ? "text-align:right;" : typeof cell?.v === "number" ? "text-align:right;" : ""}">${escape(String(cell?.m ?? cell?.v ?? ""))}</td>`; }).join("")}</tr>`).join("");
+        const head = headings ? `<tr>${cg.map((c) => `<td style="width:${widths[c]}px;background:#eee;text-align:center;font-weight:bold;border:1px solid #999">${letter(c)}</td>`).join("")}</tr>` : "";
+        out.push(pageShell(`<div class="pp-sheet" style="zoom:${k}"><table style="width:${cg.reduce((a, c) => a + widths[c], 0)}px">${head}${body}</table></div>`, pageW, pageH, pad, "position:relative;"));
       }
     }
-    return out;
+    const has = hf.header.some(Boolean) || hf.footer.some(Boolean);
+    if (!has) return out;
+    const fill = (t: string, n: number) => escape(t.replace(/\{page\}/g, String(n)).replace(/\{pages\}/g, String(out.length)).replace(/\{date\}/g, new Date().toLocaleDateString()));
+    const bar = (cells: string[], n: number, at: string) => `<div style="position:absolute;left:${pad}px;right:${pad}px;${at};display:flex;justify-content:space-between;font:10px Calibri,Arial,sans-serif;color:#444"><span>${fill(cells[0], n)}</span><span>${fill(cells[1], n)}</span><span>${fill(cells[2], n)}</span></div>`;
+    return out.map((p, i) => p.replace(/<\/div>$/, `${bar(hf.header, i + 1, "top:" + Math.round(pad / 3) + "px")}${bar(hf.footer, i + 1, "bottom:" + Math.round(pad / 3) + "px")}</div>`));
   };
   const print = async () => { const pages = sheetPages(); if (!pages.length) return setSaid("There is nothing on this sheet to print."); await printPages(pages, pageW, pageH, name, sheetCss, await fontFaceCss()); };
   const backstage = bs ? (
@@ -127,7 +143,7 @@ export default function Sheets() {
       info={[["Sheets", String((ref.current?.getAllSheets?.() ?? sheets).length)], ["Paper", `${paper}, ${landscape ? "landscape" : "portrait"}`]]}
       onClose={() => setBs("")} onNew={newBook} onOpen={(g) => void openBook(g)} onSave={() => void saveBook(false)} onSaveAs={() => void saveBook(true)}
       exports={[{ label: "Save as Excel workbook", desc: "An .xlsx file you can open in Excel", run: () => void saveBook(true) }, { label: "Save as CSV", desc: "Plain comma-separated text, one sheet", run: () => void saveBook(true, "csv") }, { label: "Create PDF", desc: "Choose Save as PDF in the printer list", to: "print" }]}
-      print={{ key: JSON.stringify([paper, landscape, margin, scale, grid, allSheets, JSON.stringify((ref.current?.getAllSheets?.() ?? []).map((x: any) => x.data)).length]), pageW, pageH, css: sheetCss, build: sheetPages, onPrint: () => void print(), empty: "There is nothing on this sheet to print.", note: "The printer and number of copies are chosen in the next window.",
+      print={{ key: JSON.stringify([paper, landscape, margin, scale, grid, allSheets, headings, repeatRow, area, hf, JSON.stringify((ref.current?.getAllSheets?.() ?? []).map((x: any) => x.data)).length]), pageW, pageH, css: sheetCss, build: sheetPages, onPrint: () => void print(), empty: "There is nothing on this sheet to print.", note: "The printer and number of copies are chosen in the next window.",
         options: [{ label: "What to print", value: allSheets ? "all" : "active", options: [["active", "Print active sheet"], ["all", "Print entire workbook"]], set: (v) => setAllSheets(v === "all") }, { label: "Orientation", value: landscape ? "Landscape" : "Portrait", options: ["Portrait", "Landscape"], set: (v) => setLandscape(v === "Landscape") }, { label: "Paper size", value: paper, options: Object.keys(PAPERS), set: setPaper }, { label: "Margins", value: margin, options: Object.keys(MARGINS), set: setMargin }, { label: "Scaling", value: scale, options: SCALES, set: setScale }, { label: "Gridlines", value: grid ? "on" : "off", options: [["on", "Print gridlines"], ["off", "No gridlines"]], set: (v) => setGrid(v === "on") }] }} />
   ) : null;
 
@@ -137,6 +153,7 @@ export default function Sheets() {
     const [r1, r2] = s.row, [c1, c2] = s.column;
     for (let c = c1; c <= c2; c++) ref.current.setCellValue(r2 + 1, c, `=${func}(${letter(c)}${r1 + 1}:${letter(c)}${r2 + 1})`);
   };
+  const useFn = async (name: string) => { const s = sel(); if (!s) return setSaid("Select a cell first."); const v = await ask(`Insert ${name}`, [{ name: "args", label: "Arguments, for example A1:A10", value: "" }]); if (v) { ref.current.setCellValue(s.row[0], s.column[0], `=${name}(${v.args})`); setRecent((r) => [name, ...r.filter((n) => n !== name)].slice(0, 8)); } };
   const insertFn = async () => { const s = sel(); if (!s) return setSaid("Select a cell first."); const v = await ask(`Insert ${fn}`, [{ name: "args", label: "Arguments, for example A1:A10", value: "" }]); if (v) ref.current.setCellValue(s.row[0], s.column[0], `=${fn}(${v.args})`); };
   const sort = (desc: boolean) => {
     const s = sel(); if (!s) return setSaid("Select the cells to sort first.");
@@ -185,7 +202,8 @@ export default function Sheets() {
     "ctrl+e": () => fmt("ht", 0), "ctrl+l": () => fmt("ht", 1), "ctrl+r": () => fmt("ht", 2),
   });
 
-  const tabs = [
+  const x = sheetsTabs({ ref, sel, active, ask, say: setSaid, fmt, autoSum, sort, freeze, insert, remove, makeChart, more, setMore, setPane, paper, setPaper, papers: Object.keys(PAPERS), landscape, setLandscape, margin, setMargin, margins: Object.keys(MARGINS), scale, setScale, scales: SCALES, grid, setGrid, headings, setHeadings, repeatRow, setRepeatRow, area, setArea, hf, setHf, locked, setLocked, formulaBar, setFormulaBar, recent, useFn, setBs, setHelp, setPicker });
+  const tabs: RibbonTab[] = [
     { id: "file", label: "File", content: (<>
       <Group label="Workbook"><RBtn big icon={FilePlus} label="New" shortcut="Ctrl+N" onClick={newBook} /><RBtn big icon={FolderOpen} label="Open" shortcut="Ctrl+O" onClick={openBook} /><RBtn big icon={Save} label="Save" shortcut="Ctrl+S" onClick={() => saveBook(false)} /><RBtn big icon={SaveAll} label="Save as…" shortcut="F12" onClick={() => saveBook(true)} /></Group>
       <Group label="Export"><RBtn big icon={FileSpreadsheet} label="Save as CSV" onClick={() => saveBook(true, "csv")} /><RBtn big icon={Printer} label="Print" shortcut="Ctrl+P" onClick={print} /></Group>
@@ -210,29 +228,7 @@ export default function Sheets() {
       <Group label="Cells"><RBtn big icon={Eraser} label="Clear" onClick={() => { const s = sel(); if (s) ref.current.setCellValuesByRange(Array.from({ length: s.row[1] - s.row[0] + 1 }, () => Array(s.column[1] - s.column[0] + 1).fill("")), s); }} /></Group>
       <Group label="Editing"><RBtn big icon={Sigma} label="AutoSum" shortcut="Alt+=" onClick={() => autoSum("SUM")} /><Stack><RBtn icon={ArrowDownAZ} label="Sort A→Z" onClick={() => sort(false)} /><RBtn icon={ArrowUpAZ} label="Sort Z→A" onClick={() => sort(true)} /><RBtn icon={Search} label="Find" shortcut="Ctrl+F" onClick={() => setPane(true)} /></Stack></Group>
     </>) },
-    { id: "insert", label: "Insert", content: (<>
-      <Group label="Cells"><RBtn big icon={Rows3} label="Row above" onClick={() => insert("row", "lefttop")} /><RBtn big icon={Rows3} label="Row below" onClick={() => insert("row", "rightbottom")} /><RBtn big icon={Columns3} label="Column left" onClick={() => insert("column", "lefttop")} /><RBtn big icon={Columns3} label="Column right" onClick={() => insert("column", "rightbottom")} /></Group>
-      <Group label="Delete"><RBtn big icon={Trash2} label="Row" onClick={() => remove("row")} /><RBtn big icon={Trash2} label="Column" onClick={() => remove("column")} /></Group>
-      <Group label="Charts"><RBtn big icon={BarChart3} label="Chart" onClick={makeChart} /></Group>
-      <Group label="Sheets"><RBtn big icon={Plus} label="New sheet" onClick={() => ref.current.addSheet()} /><RBtn big icon={Trash2} label="Delete sheet" onClick={() => confirm("Delete this sheet?") && ref.current.deleteSheet()} /></Group>
-      <Group label="Text"><RBtn big icon={CalendarClock} label="Today" shortcut="Ctrl+;" onClick={() => { const s = sel(); if (s) ref.current.setCellValue(s.row[0], s.column[0], new Date().toISOString().slice(0, 10)); }} /></Group>
-    </>) },
-    { id: "formulas", label: "Formulas", content: (<>
-      <Group label="Function library"><RBtn big icon={Sigma} label="AutoSum" shortcut="Alt+=" onClick={() => autoSum("SUM")} />
-        <Stack><Line><RBtn icon={Calculator} label="Average" onClick={() => autoSum("AVERAGE")} /><RBtn icon={Calculator} label="Count" onClick={() => autoSum("COUNT")} /></Line><Line><RBtn icon={Calculator} label="Max" onClick={() => autoSum("MAX")} /><RBtn icon={Calculator} label="Min" onClick={() => autoSum("MIN")} /></Line></Stack>
-        <Stack><RSelect title="Function" value={fn} width={150} onChange={setFn} options={FUNCTIONS} /><RBtn icon={Type} label="Insert function" onClick={insertFn} /></Stack></Group>
-    </>) },
-    { id: "data", label: "Data", content: (<>
-      <Group label="Sort"><RBtn big icon={ArrowDownAZ} label="Sort A→Z" onClick={() => sort(false)} /><RBtn big icon={ArrowUpAZ} label="Sort Z→A" onClick={() => sort(true)} /></Group>
-      <Group label="Tools"><RBtn big icon={Wrench} label={more ? "Hide more tools" : "More tools"} active={more} title="Filter, conditional formatting, data validation, borders and more" onClick={() => setMore(!more)} /></Group>
-    </>) },
-    { id: "review", label: "Review", content: (<>
-      <Group label="Find"><RBtn big icon={Search} label="Find" shortcut="Ctrl+F" onClick={() => setPane(true)} /><RBtn big icon={Replace} label="Replace" shortcut="Ctrl+H" onClick={() => setPane(true)} /></Group>
-    </>) },
-    { id: "view", label: "View", content: (<>
-      <Group label="Freeze panes"><RBtn big icon={Snowflake} label="Freeze rows" onClick={() => freeze("row")} /><RBtn big icon={Snowflake} label="Freeze columns" onClick={() => freeze("column")} /><RBtn big icon={Snowflake} label="Freeze both" onClick={() => freeze("both")} /></Group>
-      <Group label="Show"><RBtn big icon={PanelTop} label={more ? "Hide more tools" : "More tools"} active={more} onClick={() => setMore(!more)} /></Group>
-    </>) },
+    x.insert, x.pagelayout, x.formulas, x.data, x.review, x.view, x.help,
   ];
 
   return (
@@ -255,9 +251,19 @@ export default function Sheets() {
         const vals = (ref.current.getCellsByRange(s) as any[][]).flat().map((c) => c?.v).filter((v) => typeof v === "number") as number[];
         setStats(vals.length ? `Average: ${Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100}   Count: ${vals.length}   Sum: ${Math.round(vals.reduce((a, b) => a + b, 0) * 100) / 100}` : "");
       }}>
-        <Workbook key={key} data={sheets} ref={ref} showFormulaBar showToolbar={more} showSheetTabs allowEdit onChange={(d: any[]) => setSheets(d)} />
+        <Workbook key={key} data={sheets} ref={ref} showFormulaBar={formulaBar} showToolbar={more} showSheetTabs allowEdit={!locked} onChange={(d: any[]) => setSheets(d)} />
       </div>
       <div className="ofc-status"><span>Ready</span>{said && <span role="alert">{said}</span>}<span style={{ marginLeft: "auto" }}>{stats}</span></div>
+      {picker && (
+        <div className="ofc-modal" role="dialog" aria-label={picker.title} onClick={(e) => { if (e.target === e.currentTarget) setPicker(null); }}>
+          <div className="card" style={{ width: "min(40rem, 94vw)" }}><h3>{picker.title}</h3><div className="pk-grid sym">{picker.items.map((i) => <button key={i.key} type="button" className="pk-item" onClick={() => i.run()}>{i.label}</button>)}</div><div className="row"><button className="ghost" onClick={() => setPicker(null)}>Close</button></div></div>
+        </div>
+      )}
+      {help && (
+        <div className="ofc-modal" role="dialog" aria-label="Help" onClick={(e) => { if (e.target === e.currentTarget) setHelp(false); }}>
+          <div className="card"><h3>Mavin Sheets help</h3><ul className="help-keys">{[["Ctrl+S", "Save"], ["F12", "Save as"], ["Ctrl+O", "Open"], ["Ctrl+P", "Print and preview"], ["Ctrl+Z / Ctrl+Y", "Undo / Redo"], ["Ctrl+B / I / U", "Bold, italic, underline"], ["Ctrl+F / Ctrl+H", "Find / Replace"], ["Alt+=", "AutoSum"], ["Ctrl+;", "Today's date"], ["Ctrl+Shift+4 / 5 / 1", "Currency / percent / comma"]].map(([k, v]) => <li key={k}><kbd>{k}</kbd> {v}</li>)}</ul><div className="row"><button onClick={() => setHelp(false)}>Close</button></div></div>
+        </div>
+      )}
       {askNode}
     </div>
   );
