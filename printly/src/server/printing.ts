@@ -8,7 +8,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { PHOTO_SIZES } from "../layout.ts";
-import { requireShop } from "./auth.ts";
+import { requirePlatform, requireShop } from "./auth.ts";
 import type { Session } from "./auth.ts";
 import { limits } from "./config.ts";
 import type { Db, Q, Row } from "./db.ts";
@@ -251,7 +251,10 @@ export async function deleteIfDone(db: Db, storage: Storage, documentId: string)
        AND NOT EXISTS (SELECT 1 FROM print_jobs j WHERE j.document_id=d.id AND j.state NOT IN ('completed','cancelled','expired'))`,
     [documentId],
   );
-  if (doc) await deleteFiles(db, storage, doc as any);
+  if (!doc) return;
+  // Kept out of reach for an hour so Super Admin can bring it back, unless the customer asked for it to go at once.
+  if (doc.delete_after_print) await deleteFiles(db, storage, doc as any);
+  else if (!doc.hold_until) await db.query("UPDATE documents SET hold_until = now() + make_interval(mins => $2) WHERE id=$1", [doc.id, limits.recoverMinutes]);
 }
 
 /** A person looked at the printer and says what happened. */
@@ -284,7 +287,7 @@ async function shopJobFile(db: Db, s: Session, jobId: string) {
   requireShop(s, "queue");
   const [job] = await db.query("SELECT j.id, j.branch_id, j.document_id, j.options FROM print_jobs j JOIN branches b ON b.id=j.branch_id WHERE j.id=$1 AND b.tenant_id=$2", [uuid(jobId, "Job"), s.tenantId]);
   if (!job || (s.branchId && job.branch_id !== s.branchId)) throw missing("That file");
-  const [doc] = await db.query("SELECT kind, original_key, print_key FROM documents WHERE id=$1 AND deleted_at IS NULL", [job.document_id]);
+  const [doc] = await db.query("SELECT kind, original_key, print_key FROM documents WHERE id=$1 AND deleted_at IS NULL AND hold_until IS NULL", [job.document_id]);
   if (!doc?.print_key) throw missing("The file");
   await audit(db, s.tenantId, s.userId, "document.viewed", job.id);
   return { doc, options: job.options as PrintOptions };
@@ -320,7 +323,7 @@ export async function originalForShop(db: Db, storage: Storage, s: Session, jobI
   requireShop(s, "queue");
   const doc = await db.tx(async (q) => {
     const job = await handJob(q, s, jobId);
-    const [d] = await q.query("SELECT file_name, kind, original_key FROM documents WHERE id=$1 AND deleted_at IS NULL", [job.document_id]);
+    const [d] = await q.query("SELECT file_name, kind, original_key FROM documents WHERE id=$1 AND deleted_at IS NULL AND hold_until IS NULL", [job.document_id]);
     if (!d?.original_key) throw missing("The file");
     await audit(q, s.tenantId, s.userId, "document.downloaded", job.id);
     return d;
@@ -356,8 +359,8 @@ export async function sweep(db: Db, storage: Storage) {
   });
   const due = await db.query(
     `SELECT * FROM documents d WHERE d.deleted_at IS NULL AND (
-       (d.expires_at < now() AND NOT EXISTS (SELECT 1 FROM print_jobs j WHERE j.document_id=d.id AND j.state IN ('claimed','downloading','submitting','submitted','printing')))
-       OR (EXISTS (SELECT 1 FROM print_jobs j WHERE j.document_id=d.id)
+       (d.hold_until IS NULL AND d.expires_at < now() AND NOT EXISTS (SELECT 1 FROM print_jobs j WHERE j.document_id=d.id AND j.state IN ('claimed','downloading','submitting','submitted','printing')))
+       OR (EXISTS (SELECT 1 FROM print_jobs j WHERE j.document_id=d.id) AND COALESCE(d.hold_until, now()) <= now()
            AND NOT EXISTS (SELECT 1 FROM print_jobs j WHERE j.document_id=d.id AND j.state NOT IN ('completed','cancelled','expired'))))
      LIMIT 200`,
   );
@@ -365,4 +368,34 @@ export async function sweep(db: Db, storage: Storage) {
   await db.query("DELETE FROM sessions WHERE expires_at < now()");
   await db.query("DELETE FROM rate_limits WHERE reset_at < now()");
   return { deleted: due.length };
+}
+
+/** Printed files still held for the hour, for Super Admin. Never the file or its name: only which shop, which order and how long is left. */
+export async function recoverable(db: Db, s: Session) {
+  requirePlatform(s, "operations");
+  return (
+    await db.query(
+      `SELECT j.id, j.state, o.collection_code, t.name AS shop, d.hold_until, j.finished_at
+       FROM documents d JOIN print_jobs j ON j.document_id=d.id JOIN orders o ON o.id=j.order_id JOIN branches b ON b.id=j.branch_id JOIN tenants t ON t.id=b.tenant_id
+       WHERE d.deleted_at IS NULL AND d.hold_until > now() ORDER BY d.hold_until DESC LIMIT 200`,
+    )
+  ).map((r) => ({ id: r.id, shop: r.shop, code: r.collection_code, state: r.state, finishedAt: r.finished_at, holdUntil: r.hold_until }));
+}
+
+/** Brings a printed file back for the shop to print again, free to the customer. Only while the hour lasts. */
+export async function recoverJob(db: Db, s: Session, jobId: string) {
+  requirePlatform(s, "operations");
+  await db.tx(async (q) => {
+    const [job] = await q.query(
+      `SELECT j.*, b.tenant_id FROM print_jobs j JOIN branches b ON b.id=j.branch_id JOIN documents d ON d.id=j.document_id
+       WHERE j.id=$1 AND d.deleted_at IS NULL AND d.hold_until > now() FOR UPDATE OF j`,
+      [uuid(jobId, "Job")],
+    );
+    if (!job) throw conflict("The hour is over, so this file has been deleted. Ask the customer to send it again.", "gone");
+    if (job.state !== "completed") throw conflict("Only a printed file can be brought back.");
+    await q.query("UPDATE documents SET hold_until=NULL, expires_at = now() + make_interval(hours => $2) WHERE id=$1", [job.document_id, limits.paidHours]);
+    await q.query("UPDATE print_jobs SET state=$2, finished_at=NULL, agent_id=NULL, printer_id=NULL, not_before=now(), detail='Brought back by Super Admin' WHERE id=$1", [job.id, job.by_hand ? "held" : "queued"]);
+    await audit(q, job.tenant_id, s.userId, "job.recovered", job.id);
+    await notify(q, job.tenant_id, job.branch_id, "recovered", "A file was brought back for you to print again.");
+  });
 }

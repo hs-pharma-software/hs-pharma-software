@@ -75,7 +75,7 @@ export async function createOrder(db: Db, token: string, input: any, customerTok
          VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,'held',$10)`,
         [randomUUID(), id, session.branch_id, line.documentId, seq, JSON.stringify(line.options), line.printedPages, line.sheets, line.pricePaisa, line.byHand],
       );
-      await q.query("UPDATE documents SET expires_at = now() + make_interval(mins => $2) WHERE id=$1", [line.documentId, limits.unpaidMinutes]);
+      await q.query("UPDATE documents SET expires_at = now() + make_interval(mins => $2), delete_after_print = $3 WHERE id=$1", [line.documentId, limits.unpaidMinutes, input.deleteAfterPrint === true]);
     }
     if (method === "wallet") {
       await wallet.spend(q, customer!.id, priced.totalPaisa, id);

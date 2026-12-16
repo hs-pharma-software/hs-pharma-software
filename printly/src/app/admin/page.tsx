@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, CreditCard, LogOut, ScrollText, Store, Tags, Type, UsersRound, Wallet } from "lucide-react";
+import { Activity, CreditCard, LogOut, RotateCcw, ScrollText, Store, Tags, Type, UsersRound, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CustomersAdmin } from "../../ui/admin-customers.tsx";
 import { FontsAdmin } from "../../ui/admin-fonts.tsx";
@@ -10,7 +10,7 @@ import { api, Header, Problem, rupees, useAction, useLoad } from "../../ui/clien
 
 export default function Admin() {
   const me = useLoad<any>("/auth/me");
-  const [tab, setTab] = useState<"shops" | "customers" | "wallet" | "gateways" | "fonts" | "plans" | "health" | "audit">("shops");
+  const [tab, setTab] = useState<"shops" | "customers" | "wallet" | "gateways" | "fonts" | "plans" | "recover" | "health" | "audit">("shops");
   const shops = useLoad<any[]>(me.data?.platformRole && tab === "shops" ? "/admin/shops" : null, 20_000);
   const plans = useLoad<any[]>(tab === "plans" ? "/public/plans" : null);
   const health = useLoad<any>(me.data?.platformRole && tab === "health" ? "/admin/health" : null, 20_000);
@@ -35,7 +35,7 @@ export default function Admin() {
       <main className="wrap">
         <h1>Super Admin</h1>
         <nav className="tabs" aria-label="Sections">
-          {([["shops", "Shops", Store], ["customers", "Customers", UsersRound], ["wallet", "Wallet", Wallet], ["gateways", "Payment gateways", CreditCard], ["fonts", "Fonts", Type], ["plans", "Plans", Tags], ["health", "Printers & jobs", Activity], ["audit", "Audit log", ScrollText]] as const).map(([t, label, Icon]) => (
+          {([["shops", "Shops", Store], ["customers", "Customers", UsersRound], ["wallet", "Wallet", Wallet], ["gateways", "Payment gateways", CreditCard], ["fonts", "Fonts", Type], ["plans", "Plans", Tags], ["recover", "Bring back a file", RotateCcw], ["health", "Printers & jobs", Activity], ["audit", "Audit log", ScrollText]] as const).map(([t, label, Icon]) => (
             <button key={t} aria-current={tab === t ? "page" : undefined} onClick={() => { setTab(t); setOpened(null); }}><Icon size={18} aria-hidden />{label}</button>
           ))}
         </nav>
@@ -88,6 +88,8 @@ export default function Admin() {
           </>
         )}
 
+        {tab === "recover" && me.data?.platformRole && <RecoverAdmin />}
+
         {tab === "audit" && (
           <section className="card scroll">
             <table><tbody>
@@ -119,5 +121,35 @@ function PlanForm({ plan, onSave }: { plan: any; onSave: (body: unknown) => void
       </div>
       <button>Save {plan.name}</button>
     </form>
+  );
+}
+
+/** A printed file is kept out of reach for an hour. A shop that needs it again asks, and Super Admin brings it back here. */
+function RecoverAdmin() {
+  const list = useLoad<any[]>("/admin/recoverable", 20_000);
+  const [done, setDone] = useState("");
+  const act = useAction();
+  const bring = async (id: string) => {
+    setDone("");
+    if (await act.run(() => api(`/admin/jobs/${id}/recover`, { body: {} }))) {
+      setDone("Brought back. The shop will see it in its queue.");
+      void list.reload();
+    }
+  };
+  return (
+    <section className="card scroll">
+      <p>Printed files are kept private for one hour, then deleted for good. You never see the file, only the shop and the order code.</p>
+      <Problem text={act.error || list.error?.message || ""} />
+      {done && <p role="status">{done}</p>}
+      {list.data?.length === 0 && <p>Nothing is being held right now.</p>}
+      <table><tbody>
+        {list.data?.map((r) => (
+          <tr key={r.id}>
+            <td>{r.shop}</td><td>{r.code}</td><td>Deleted at {new Date(r.holdUntil).toLocaleTimeString("en-PK")}</td>
+            <td><button onClick={() => bring(r.id)}>Bring back</button></td>
+          </tr>
+        ))}
+      </tbody></table>
+    </section>
   );
 }

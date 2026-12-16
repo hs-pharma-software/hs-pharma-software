@@ -12,6 +12,7 @@ import 'shelf.dart';
 import 'shops.dart';
 import 'store.dart';
 import 'tools.dart';
+import 'view.dart';
 import 'words.dart';
 
 /// "Where do you want to print?" for a file that is already chosen.
@@ -79,6 +80,7 @@ class FilesTab extends StatefulWidget {
 
 class _FilesTabState extends State<FilesTab> {
   List<File>? _files;
+  List<Map<String, dynamic>> _prints = const [];
   String _error = '';
 
   @override
@@ -89,7 +91,13 @@ class _FilesTabState extends State<FilesTab> {
 
   Future<void> _load() async {
     final files = await widget.shelf.list();
-    if (mounted) setState(() => _files = files);
+    final prints = await widget.store.orders();
+    if (mounted) {
+      setState(() {
+        _files = files;
+        _prints = prints;
+      });
+    }
   }
 
   Future<void> _add() async {
@@ -109,6 +117,13 @@ class _FilesTabState extends State<FilesTab> {
     if (!await confirm(context, t('Delete this file?'), t('Delete'))) return;
     await widget.shelf.delete(file);
     await _load();
+  }
+
+  String _when(String iso) {
+    final d = DateTime.tryParse(iso)?.toLocal();
+    if (d == null) return '';
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(d.day)}-${two(d.month)} ${two(d.hour)}:${two(d.minute)}';
   }
 
   @override
@@ -159,10 +174,13 @@ class _FilesTabState extends State<FilesTab> {
               IconChip(file.path.toLowerCase().endsWith('.pdf') ? Icons.picture_as_pdf_outlined : Icons.image_outlined),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                child: InkWell(
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => FileViewScreen(api: widget.api, store: widget.store, shelf: widget.shelf, file: file))).then((_) => _load()),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(fileName(file), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
                   Text(fileSize(file.lengthSync()), style: Theme.of(context).textTheme.bodySmall),
-                ]),
+                  ]),
+                ),
               ),
               IconButton(tooltip: t('Print'), onPressed: () => printSheet(context, widget.api, widget.store, file), icon: const Icon(Icons.print_outlined)),
               IconButton(tooltip: t('Share'), onPressed: () => shareAs(context, file), icon: const Icon(Icons.share_outlined)),
@@ -170,6 +188,20 @@ class _FilesTabState extends State<FilesTab> {
             ]),
           ),
         ),
+      if (_prints.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        Text(t('Recent prints'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+        for (final p in _prints)
+          Card(
+            child: ListTile(
+              leading: const IconChip(Icons.receipt_long_outlined),
+              title: Text('${p['shop']}'),
+              subtitle: Text('${t('Code')} ${p['code']} · ${_when('${p['at']}')}'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TrackScreen(api: widget.api, token: '${p['token']}'))),
+            ),
+          ),
+      ],
     ]);
   }
 }

@@ -74,7 +74,10 @@ test("guest: upload, cash approval, exactly one dispatch, file deleted after pri
   assert.equal((await PDFDocument.load(file)).getPageCount(), 3);
   for (const s of ["submitting", "submitted", "printing", "completed"]) assert.equal((await report(job, s)).status, 200, s);
   assert.equal(await status(w, order.tracking), "completed");
-  assert.equal(files().length, 0, "the document is gone once printed");
+  assert.equal(files().length, 1, "kept out of reach for an hour after printing, so Super Admin can bring it back");
+  await w.db.query("UPDATE documents SET hold_until = now() - interval '1 minute' WHERE hold_until IS NOT NULL");
+  await sweep(w.db, w.storage);
+  assert.equal(files().length, 0, "then it is gone");
   assert.equal(await claim(), null);
 });
 
@@ -202,6 +205,7 @@ test("printer offline: new orders paused, a paid job waits", async () => {
 
 test("a paid job nobody could print in time becomes a refund, and money is only 'returned' when recorded", async () => {
   const order = await paidOrder();
+  await w.db.query("UPDATE documents SET hold_until = now() - interval '1 minute' WHERE hold_until IS NOT NULL");
   await w.db.query("UPDATE documents SET expires_at = now() - interval '1 minute' WHERE deleted_at IS NULL");
   await sweep(w.db, w.storage);
   assert.equal(await status(w, order.tracking), "refund_due");
@@ -242,6 +246,7 @@ test("an unpaid order has nothing to report", async () => {
 test("abandoned uploads are deleted by the retention worker", async () => {
   await customer(w, shop.slug);
   assert.ok(files().length > 0);
+  await w.db.query("UPDATE documents SET hold_until = now() - interval '1 minute' WHERE hold_until IS NOT NULL");
   await w.db.query("UPDATE documents SET expires_at = now() - interval '1 minute' WHERE deleted_at IS NULL");
   await sweep(w.db, w.storage);
   assert.equal(files().length, 0);

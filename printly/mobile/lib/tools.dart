@@ -178,11 +178,14 @@ class _ReadyScreenState extends State<ReadyScreen> {
 
 /// Both sides of a CNIC at real size: on one side of the paper, or back to back.
 class CardCopyScreen extends StatefulWidget {
-  const CardCopyScreen({super.key, required this.api, required this.store, required this.shelf, this.shop = false});
+  const CardCopyScreen({super.key, required this.api, required this.store, required this.shelf, this.shop = false, this.sendTo});
   final Api api;
   final Store store;
   final Shelf shelf;
   final bool shop;
+
+  /// At a shop's counter: the finished sheet goes straight to that shop instead of the Ready screen.
+  final Future<void> Function(String name, Uint8List bytes)? sendTo;
 
   @override
   State<CardCopyScreen> createState() => _CardCopyScreenState();
@@ -218,7 +221,16 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
     final bytes = await cardSheetPdf([for (final c in _cards) CardSet(c.front!, c.back, c.copies)], purpose: _purpose.text, doubleSided: _twoSided);
     if (!mounted) return;
     setState(() => _busy = false);
-    await finishFile(context, widget.api, widget.store, widget.shelf, '${stamp(cardCopyFileName(_twoSided, _total))}.pdf', bytes, shop: widget.shop);
+    final name = '${stamp(cardCopyFileName(_twoSided, _total))}.pdf';
+    final send = widget.sendTo;
+    if (send != null) {
+      // A copy stays on this phone too.
+      await widget.shelf.add(name, bytes);
+      await send(name, bytes);
+      if (mounted) Navigator.pop(context);
+      return;
+    }
+    await finishFile(context, widget.api, widget.store, widget.shelf, name, bytes, shop: widget.shop);
   }
 
   /// One side of the paper holds fewer cards than both, so copies are taken off the last CNIC first.

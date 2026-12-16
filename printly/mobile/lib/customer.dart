@@ -10,12 +10,14 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'account.dart';
+import 'editor.dart';
 import 'api.dart';
 import 'lan_screen.dart';
 import 'main.dart';
 import 'pages.dart';
 import 'preview.dart';
 import 'shelf.dart';
+import 'tools.dart';
 import 'store.dart';
 import 'words.dart';
 
@@ -223,6 +225,7 @@ class _ShopScreenState extends State<ShopScreen> {
   Map<String, dynamic>? _me;
   String _error = '';
   bool _busy = false;
+  bool _deleteAfter = false;
   Timer? _converting;
   int _quoteNo = 0;
 
@@ -335,6 +338,86 @@ class _ShopScreenState extends State<ShopScreen> {
         await _price();
       });
 
+  /// Scans pages at the counter, lets the customer fix them, then sends them to this shop.
+  Future<void> _scanHere() async {
+    final pages = await scanPages(context);
+    if (pages == null || !mounted) return;
+    final edited = await Navigator.push<List<Uint8List>>(
+      context,
+      MaterialPageRoute(builder: (_) => PageEditorScreen(pages: pages, retake: (c) async => (await scanPages(c))?.firstOrNull)),
+    );
+    if (edited == null || !mounted) return;
+    await _run(() async {
+      final name = '${stamp('Scan')}.pdf';
+      final bytes = await scanPdf(edited);
+      await Shelf().add(name, bytes);
+      await _upload(name, bytes);
+      await _price();
+    });
+  }
+
+  /// CNIC copy made here: the finished sheet goes straight into this order.
+  Future<void> _cnicHere() => Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => CardCopyScreen(
+          api: widget.api,
+          store: widget.store,
+          shelf: Shelf(),
+          sendTo: (name, bytes) async {
+            await _run(() async {
+              await _upload(name, bytes);
+              await _price();
+            });
+          },
+        ),
+      ));
+
+  /// Files already on this phone's shelf.
+  Future<void> _fromShelf() async {
+    final files = await Shelf().list();
+    if (!mounted) return;
+    if (files.isEmpty) {
+      setState(() => _error = t('No files yet'));
+      return;
+    }
+    final chosen = await showModalBottomSheet<List<File>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) {
+        final picked = <File>{};
+        return StatefulBuilder(
+          builder: (context, set) => SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(t('My files'), style: Theme.of(context).textTheme.titleLarge),
+              Flexible(
+                child: ListView(shrinkWrap: true, children: [
+                  for (final f in files)
+                    CheckboxListTile(
+                      value: picked.contains(f),
+                      title: Text(fileName(f), maxLines: 2, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(fileSize(f.lengthSync())),
+                      onChanged: (v) => set(() => v == true ? picked.add(f) : picked.remove(f)),
+                    ),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: FilledButton(onPressed: picked.isEmpty ? null : () => Navigator.pop(sheet, picked.toList()), child: Text(t('Send to this shop'))),
+              ),
+            ]),
+          ),
+        );
+      },
+    );
+    if (chosen == null || !mounted) return;
+    await _run(() async {
+      for (final f in chosen) {
+        await _upload(fileName(f), await f.readAsBytes());
+      }
+      await _price();
+    });
+  }
+
   List<Map<String, dynamic>> get _items => [for (final f in _files.where((f) => f.status == 'ready')) f.item(_services)];
 
   /// The server's price. An older answer arriving late is ignored.
@@ -385,7 +468,7 @@ class _ShopScreenState extends State<ShopScreen> {
           // Signed in, the order counts towards the account (and a friend's invite reward).
           final token = await customerToken(widget.store);
           final order = await widget.api.call('/public/orders',
-              body: {'items': _items, 'payMethod': _method, 'expectedTotalPaisa': _total}, headers: {..._auth, if (token != null) ...customerAuth(token)}) as Map;
+              body: {'items': _items, 'payMethod': _method, 'expectedTotalPaisa': _total, if (_deleteAfter) 'deleteAfterPrint': true}, headers: {..._auth, if (token != null) ...customerAuth(token)}) as Map;
           await widget.store.addOrder(shop: '${_shop!['name']}', code: '${order['collectionCode']}', token: '${order['trackingToken']}');
           if (mounted) {
             await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => TrackScreen(api: widget.api, token: '${order['trackingToken']}')));
@@ -415,6 +498,12 @@ class _ShopScreenState extends State<ShopScreen> {
             const SizedBox(width: 8),
             OutlinedButton.icon(onPressed: _busy ? null : _takePhoto, icon: const Icon(Icons.photo_camera_outlined), label: const Text('Photo')),
           ]),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            ActionChip(avatar: const Icon(Icons.document_scanner_outlined, size: 18), label: Text(t('Scan documents')), onPressed: _busy ? null : _scanHere),
+            ActionChip(avatar: const Icon(Icons.badge_outlined, size: 18), label: Text(t('CNIC copy')), onPressed: _busy ? null : _cnicHere),
+            ActionChip(avatar: const Icon(Icons.folder_outlined, size: 18), label: Text(t('My files')), onPressed: _busy ? null : _fromShelf),
+          ]),
           if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
           const SizedBox(height: 12),
           Problem(_error),
@@ -422,6 +511,13 @@ class _ShopScreenState extends State<ShopScreen> {
           if (_items.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(t('The shop can view your file to check it before printing.'), style: Theme.of(context).textTheme.bodySmall),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _deleteAfter,
+              onChanged: (v) => setState(() => _deleteAfter = v),
+              title: Text(t('Delete my files as soon as they are printed')),
+              subtitle: Text(t('Otherwise they are kept private for one hour, then deleted.')),
+            ),
             const SizedBox(height: 8),
             Text('How will you pay?', style: Theme.of(context).textTheme.titleMedium),
             Wrap(spacing: 8, children: [

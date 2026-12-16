@@ -19,6 +19,7 @@ export const limits = {
   unpaidMinutes: num("PRINTLY_UNPAID_MINUTES", 30),
   /** A paid job nobody could print: after this it is expired and refunded. */
   paidHours: num("PRINTLY_PAID_HOURS", 24),
+  recoverMinutes: num("PRINTLY_RECOVER_MINUTES", 60),
   agentHeartbeatSeconds: num("PRINTLY_HEARTBEAT_SECONDS", 20),
   /** An agent silent for this long counts as offline. */
   agentOfflineSeconds: num("PRINTLY_AGENT_OFFLINE_SECONDS", 70),
