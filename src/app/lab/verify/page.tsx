@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Field, Input, Textarea } from "@/components/ui/Field";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { ClinicReportModal } from "@/components/clinic/ClinicPrints";
-import { VisitProgress, PRIORITY_CLS } from "@/components/lab/labUi";
+import { VisitProgress, PRIORITY_CLS, Waiting } from "@/components/lab/labUi";
 import { isTauri } from "@/lib/platform";
 import { parseComponents } from "@/config/labPanels";
 import { getLabVisit, listLabVisits, returnForRecheck, verifyLabResults, type LabVisitDetail, type LabVisitRow } from "@/lib/repo/lab";
@@ -38,6 +38,7 @@ export default function LabVerifyPage() {
     { header: "Referred by", render: (v) => v.referred_by ?? "—" },
     { header: "Priority", render: (v) => <span className={`text-xs font-semibold uppercase ${PRIORITY_CLS[v.priority] ?? ""}`}>{v.priority}</span> },
     { header: "Progress", render: (v) => <VisitProgress v={v} /> },
+    { header: "Since sample", render: (v) => <Waiting since={v.verify_wait} priority={v.priority} /> },
     {
       header: "",
       render: (v) => (

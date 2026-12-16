@@ -11,6 +11,7 @@ import { calcDoc, toRupees, type PaymentIn } from "@/lib/electric/engine";
 import { ES_SETTINGS, type EsProduct } from "@/lib/electric/store";
 import type { InvoiceLang } from "./EsInvoice";
 import { DocModal, Err, Id, Note, PageTitle, ProductSearch, SerialPicker, Txt, money, todayYmd, useLoad } from "./ui";
+import { Rolling } from "@/components/haseena/Rolling";
 
 interface Line {
   key: string;
@@ -158,7 +159,7 @@ export function SaleForm({ mode }: { mode: "sale" | "quotation" }) {
       <div className="rounded-xl bg-white p-4 ring-1 ring-black/5">
         <ProductSearch onPick={add} autoFocus />
         <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="bill-lines w-full text-sm">
             <thead className="text-xs text-neutral-500">
               <tr>
                 <th className="px-2 py-1.5 text-start">{t("w.product")}</th>
@@ -291,7 +292,7 @@ export function SaleForm({ mode }: { mode: "sale" | "quotation" }) {
           </div>
           <Row label={t("s.discount")} value={money(toRupees(calc.discountPaisa))} />
           <Row label={t("s.tax")} value={money(toRupees(calc.taxPaisa))} />
-          <Row label={t("s.grandTotal")} value={money(total)} big />
+          <Row label={t("s.grandTotal")} value={<Rolling value={total} format={money} />} big />
           {sale && (
             <>
               <Row label={t("pay.received")} value={money(Math.min(tendered, total))} />
@@ -330,7 +331,7 @@ export function SaleForm({ mode }: { mode: "sale" | "quotation" }) {
   );
 }
 
-function Row({ label, value, big, tone }: { label: string; value: string; big?: boolean; tone?: "rose" }) {
+function Row({ label, value, big, tone }: { label: string; value: React.ReactNode; big?: boolean; tone?: "rose" }) {
   return (
     <div className={`flex justify-between ${big ? "border-t border-neutral-200 pt-2 text-lg font-bold" : ""} ${tone === "rose" ? "text-rose-600" : ""}`}>
       <span>{label}</span>

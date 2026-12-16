@@ -9,6 +9,7 @@ import { listForms, roleAllowed, currentActor } from "@/lib/repo/medicalRecord";
 import { formDef } from "@/config/forms";
 import { FormEditor, FormStatusPill, fmtWhen } from "@/components/hospital/record/FormEditor";
 import type { FormRecord, HospitalEpisode } from "@/lib/types-hospital";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const TYPE: Record<string, { label: string; cls: string }> = {
   opd: { label: "OPD", cls: "bg-blue-100 text-blue-700" },
@@ -54,7 +55,7 @@ export default function PatientRecordPage() {
   }
 
   if (error) return <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>;
-  if (!patient) return <p className="p-6 text-sm text-neutral-400">Loading…</p>;
+  if (!patient) return <Skeleton rows={4} className="px-4" />;
 
   const line = (label: string, value: string | null | undefined) => value?.trim()
     ? <p className="text-xs"><span className="font-medium text-neutral-500">{label}: </span><span className="whitespace-pre-line">{value}</span></p> : null;

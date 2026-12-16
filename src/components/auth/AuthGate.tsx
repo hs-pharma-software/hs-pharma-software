@@ -14,6 +14,7 @@ import { LoginScreen } from "./LoginScreen";
 import { usePublicPage } from "./usePublicPage";
 import { SERVER_DB, SESSION_EXPIRED_EVENT, desktopViaServer, serverJson } from "@/lib/serverMode";
 import { desktopBridge } from "@/lib/desktopBridge";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 type GateState = "checking" | "setup" | "login" | "offline";
 
@@ -165,7 +166,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     return (
       <div className="flex h-screen flex-col items-center justify-center gap-3 bg-neutral-50">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-amber-500 border-t-transparent" />
-        <p className="text-xs text-neutral-400">Loading accounts...</p>
+        <Skeleton rows={2} label="Loading accounts" />
       </div>
     );
   }

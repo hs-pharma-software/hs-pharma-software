@@ -11,10 +11,12 @@ import { isTauri, useIsTauri } from "@/lib/platform";
 import type { Customer } from "@/lib/types";
 import { can } from "@/lib/actionPermissions";
 import { FormError } from "@/components/ui/FormError";
+import { useFindFromSearch } from "@/lib/haseena/findOnPage";
 
 export default function CustomersPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [search, setSearch] = useState("");
+  useFindFromSearch(setSearch);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
 

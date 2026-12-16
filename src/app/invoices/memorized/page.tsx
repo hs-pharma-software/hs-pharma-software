@@ -15,6 +15,8 @@ import { useCan } from "@/lib/actionPermissions";
 import { localDate } from "@/lib/localDate";
 import type { Invoice } from "@/lib/types2";
 import { notify } from "@/lib/notify";
+import { holdToDeleteWithReason } from "@/lib/haseena/confirmDelete";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 type ViewRow = { invoice: Invoice; customerName: string; salesmanName: string | null };
 
@@ -64,8 +66,8 @@ export default function MemorizedInvoicesPage() {
     void run(r, () => convertMemorizedInvoice(r.id, localDate()));
   }
 
-  function remove(r: InvoiceListRow) {
-    const reason = window.prompt(`Delete draft #${r.invoice_no ?? ""} (${r.customer_name})? It took no stock, so none is put back. Reason:`);
+  async function remove(r: InvoiceListRow) {
+    const reason = await holdToDeleteWithReason(`Delete draft #${r.invoice_no ?? ""} (${r.customer_name})? It took no stock, so none is put back.`);
     if (reason === null) return;
     void run(r, () => deleteMemorizedInvoice(r.id, reason || undefined));
   }
@@ -112,7 +114,7 @@ export default function MemorizedInvoicesPage() {
     <div>
       <PageHeader title="Memorized Invoices" actions={<Button onClick={() => void reload()}>Refresh</Button>} />
       {!tauriReady ? (
-        <p className="p-6 text-sm text-neutral-400">Loading…</p>
+        <Skeleton rows={4} className="px-4" />
       ) : (
         <DataTable
           columns={columns}

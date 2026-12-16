@@ -27,6 +27,7 @@ import { imeiListProblem, parseImeis, receiveImeis } from "@/lib/repo/imei";
 import { CLOTH_SIZES, CLOTH_TYPES, MULTIPLE_SIZE, MULTI_SIZE_CHOICES, MULTI_SIZE_DEFAULT, loadClothTypes, sizedName } from "@/lib/cloth";
 import { notify } from "@/lib/notify";
 import { catalogPricesAvailable, requestPacking } from "@/lib/repo/catalogPrices";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 function UomCombobox({ value, onChange, uoms, required, placeholder }: {
   value: string;
@@ -811,7 +812,7 @@ export function ProductFormModal({
               )}
             </div>
             {!ratesLoaded ? (
-              <p className="text-sm text-neutral-400">Loading current rates...</p>
+              <Skeleton rows={3} label="Loading current rates" />
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field

@@ -8,6 +8,7 @@ import { BUSINESS_TYPES, FAMILY_LABELS } from "@/config/businessTypes";
 import { appLabel, money, ownerCall, when } from "@/lib/subSupersClient";
 import { ListState, Notice, PaymentPill, SetupLink, StatusPill, errText } from "./shared";
 import { RequestReviewModal } from "./RequestReviewModal";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 interface DistributorRow {
   id: string; name: string; business_name: string | null; phone: string | null; email: string | null; city: string | null;
@@ -192,7 +193,7 @@ function DistributorDetail({ id, onClose }: { id: string; onClose: () => void })
   return (
     <Modal title={d ? d.distributor.name : "Distributor"} onClose={onClose} width="max-w-4xl">
       {!d ? (
-        error ? <Notice kind="error">{error}</Notice> : <p className="py-6 text-center text-sm text-neutral-400">Loading…</p>
+        error ? <Notice kind="error">{error}</Notice> : <Skeleton rows={4} />
       ) : (
         <div className="space-y-5">
           {error && <Notice kind="error">{error}</Notice>}

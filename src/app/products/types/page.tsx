@@ -9,6 +9,7 @@ import { isTauri } from "@/lib/platform";
 import { useAuthStore } from "@/store/authStore";
 import { addClothType, clothTypeCounts, deleteClothType, loadClothTypes, renameClothType } from "@/lib/cloth";
 import { FormError } from "@/components/ui/FormError";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 /** Cloth store: the product types (Shalwar Kameez, Kurta, ...) offered on
  * the product form. Renaming a type renames it on its products too. */
@@ -70,7 +71,7 @@ export default function ProductTypesPage() {
                     <span className="flex-1 font-medium text-neutral-800">{t}</span>
                     <span className="text-xs text-neutral-500">{n} product{n === 1 ? "" : "s"}</span>
                     <button type="button" title="Edit" aria-label={`Edit ${t}`} onClick={() => setEditing({ from: t, to: t })} className="rounded-full p-1.5 text-neutral-600 hover:bg-neutral-100"><Pencil size={15} /></button>
-                    <button type="button" title="Delete" aria-label={`Delete ${t}`} onClick={() => { if (window.confirm(`Delete the type ${t}?`)) void run(() => deleteClothType(t)); }} className="rounded-full p-1.5 text-rose-600 hover:bg-rose-50"><Trash2 size={15} /></button>
+                    <button type="button" title="Delete" aria-label={`Delete ${t}`} onClick={() => void holdToDelete(`Delete the type ${t}?`).then((ok) => { if (ok) void run(() => deleteClothType(t)); })} className="rounded-full p-1.5 text-rose-600 hover:bg-rose-50"><Trash2 size={15} /></button>
                   </>
                 )}
               </li>

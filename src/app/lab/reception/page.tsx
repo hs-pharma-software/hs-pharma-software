@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Printer, Trash2 } from "lucide-react";
+import { Printer, Tag, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Select } from "@/components/ui/Field";
@@ -10,6 +10,7 @@ import { DataTable, type Column } from "@/components/ui/DataTable";
 import { ClinicPatientPicker } from "@/components/clinic/ClinicPatientPicker";
 import { ServiceBillModal } from "@/components/print/ServiceBillModal";
 import { VisitProgress, PRIORITY_CLS, money } from "@/components/lab/labUi";
+import { SampleLabelsModal } from "@/components/lab/SampleLabelsModal";
 import { isTauri } from "@/lib/platform";
 import { localDate } from "@/lib/localDate";
 import { patientsRepo } from "@/lib/repo/clinic";
@@ -35,6 +36,8 @@ export default function LabReceptionPage() {
   const [error, setError] = useState<string | null>(null);
   const [today, setToday] = useState<LabVisitRow[]>([]);
   const [bill, setBill] = useState<{ invoiceId: string; lines: ServiceLine[]; autoPrint: boolean } | null>(null);
+  const [saved, setSaved] = useState<{ id: string; no: string } | null>(null);
+  const [labels, setLabels] = useState<string | null>(null);
 
   async function reload() {
     if (!isTauri()) return;
@@ -77,6 +80,7 @@ export default function LabReceptionPage() {
       setReferredBy("");
       setPriority("routine");
       setPatientId("");
+      setSaved({ id: r.visit.id, no: r.visit.visit_no });
       await reload();
       await openBill(r.invoice.id, true);
     } catch (e) {
@@ -95,8 +99,11 @@ export default function LabReceptionPage() {
     { header: "Balance", render: (v) => <span className={`tabular-nums ${v.balance > 0.009 ? "font-semibold text-rose-700" : "text-neutral-500"}`}>{money(v.balance)}</span> },
     {
       header: "",
-      render: (v) => v.invoice_id && (
-        <button type="button" title="Print bill" aria-label="Print bill" onClick={(e) => { e.stopPropagation(); void openBill(v.invoice_id!); }} className="rounded-full p-1.5 text-neutral-600 hover:bg-neutral-100"><Printer size={15} /></button>
+      render: (v) => (
+        <div className="flex items-center gap-0.5">
+          <button type="button" title="Print sample labels" aria-label="Print sample labels" onClick={(e) => { e.stopPropagation(); setLabels(v.id); }} className="rounded-full p-1.5 text-neutral-600 hover:bg-neutral-100"><Tag size={15} /></button>
+          {v.invoice_id && <button type="button" title="Print bill" aria-label="Print bill" onClick={(e) => { e.stopPropagation(); void openBill(v.invoice_id!); }} className="rounded-full p-1.5 text-neutral-600 hover:bg-neutral-100"><Printer size={15} /></button>}
+        </div>
       ),
     },
   ];
@@ -151,9 +158,18 @@ export default function LabReceptionPage() {
         <FormError message={error} className="mt-2" />
       </section>
 
+      {saved && !bill && (
+        <div role="status" className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200">
+          <span className="min-w-0 flex-1">Visit <b className="font-mono">{saved.no}</b> saved.</span>
+          <Button onClick={() => { setLabels(saved.id); setSaved(null); }}><Tag size={14} />Print sample labels</Button>
+          <Button variant="ghost" onClick={() => setSaved(null)}>Dismiss</Button>
+        </div>
+      )}
+
       <h2 className="mb-2 text-sm font-semibold text-neutral-700">Today&apos;s visits</h2>
       <DataTable columns={columns} rows={today} emptyMessage="No visits today yet." />
       {bill && <ServiceBillModal invoiceId={bill.invoiceId} lines={bill.lines} title="Lab Bill" autoPrint={bill.autoPrint} onClose={() => setBill(null)} />}
+      {labels && <SampleLabelsModal visitId={labels} onClose={() => setLabels(null)} />}
     </div>
   );
 }

@@ -14,6 +14,7 @@ import { decideIndentReturn, issueIndent, issueIndentBook, listIndentBooks, stor
 import { StockSearchBox, type StockPick } from "@/components/stock/StockSearchBox";
 import { ProductLedgerModal } from "@/components/stock/ProductLedger";
 import { matchingItems } from "@/lib/stockLedger";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const card = "rounded-2xl bg-white p-5 shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04]";
 const money = (n: number) => Number(n).toLocaleString("en-PK", { maximumFractionDigits: 2 });
@@ -26,7 +27,7 @@ export function StoreDashboardTab({ store, onGo }: { store: StoreId; onGo: (tab:
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { void storeDashboard(store).then(setD).catch((e) => setError(msg(e))); }, [store]);
   if (error) return <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>;
-  if (!d) return <p className="text-sm text-neutral-400">Loading…</p>;
+  if (!d) return <Skeleton rows={3} />;
   const tiles: [string, number, string, (() => void) | null][] = [
     ["Purchases to verify", d.pendingArrivals, "text-sky-700", () => onGo("arrivals")],
     ["Indents to issue", d.pendingIndents, "text-amber-700", () => onGo("indents")],

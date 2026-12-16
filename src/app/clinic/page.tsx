@@ -20,6 +20,7 @@ import {
   type TodayAppointmentRow,
 } from "@/lib/repo/clinic";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const STATUS_COLORS: Record<string, string> = {
   scheduled: "bg-blue-100 text-blue-700",
@@ -114,7 +115,7 @@ export default function ClinicDashboardPage() {
           </Link>
         </div>
         {loading ? (
-          <p className="px-5 py-6 text-sm text-neutral-400">Loading…</p>
+          <Skeleton rows={4} className="px-4" />
         ) : appointments.length === 0 ? (
           <p className="px-5 py-6 text-sm text-neutral-400">No appointments scheduled for today.</p>
         ) : (

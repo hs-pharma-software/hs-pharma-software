@@ -19,6 +19,7 @@ import { printDirect } from "@/lib/print";
 import { EsInvoice, type EsBusiness, type InvoiceLang } from "./EsInvoice";
 import { BranchPrintLine } from "@/components/branches/BranchSwitcher";
 import { PrintFooterFrame } from "@/components/brand/PageFooterLine";
+import { ScanButton } from "@/components/haseena/CameraScanner";
 
 export { useLoad, useAction } from "@/components/restaurant/ui";
 
@@ -98,6 +99,8 @@ export function ProductSearch({ onPick, autoFocus }: { onPick: (p: EsProduct) =>
   }, [q]);
   return (
     <div className="relative">
+      <div className="flex gap-1.5">
+      <ScanButton onCode={(code) => void electric.findByCode(code).then((found) => { if (found) onPick(found); else setQ(code); })} />
       <Input
         autoFocus={autoFocus}
         value={q}
@@ -115,6 +118,7 @@ export function ProductSearch({ onPick, autoFocus }: { onPick: (p: EsProduct) =>
           }
         }}
       />
+      </div>
       {hits.length > 0 && (
         <div className="absolute z-20 mt-1 max-h-72 w-full overflow-y-auto rounded-xl bg-white shadow-lg ring-1 ring-black/10">
           {hits.map((p) => (

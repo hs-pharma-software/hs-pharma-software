@@ -17,6 +17,7 @@ import {
 } from "@/lib/repo/clinic";
 import type { ClinicDoctor } from "@/lib/types-clinic";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   scheduled: { label: "Waiting", cls: "bg-sky-100 text-sky-800" },
@@ -116,7 +117,7 @@ export default function ConsultationsPage() {
           <Stethoscope size={16} />{date === localDate() ? "Today's queue" : `Queue for ${date}`}
           <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">{shownQueue.length}</span>
         </h2>
-        {!tauriReady ? <p className="text-sm text-neutral-400">Loading…</p> : shownQueue.length === 0 ? (
+        {!tauriReady ? <Skeleton rows={3} /> : shownQueue.length === 0 ? (
           <p className="text-sm text-neutral-500">
             No patients waiting{doctorId ? " for this doctor" : ""}. Appointments booked at reception for {date === localDate() ? "today" : "this day"} appear here.
           </p>
@@ -154,7 +155,7 @@ export default function ConsultationsPage() {
         <Input placeholder="Search consultations by patient, doctor or diagnosis…" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-md" />
       </div>
       {!tauriReady ? (
-        <p className="p-6 text-sm text-neutral-400">Loading…</p>
+        <Skeleton rows={4} className="px-4" />
       ) : (
         <DataTable columns={columns} rows={filtered} emptyMessage="No consultations yet. Start one from the queue above." />
       )}

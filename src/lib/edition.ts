@@ -6,6 +6,11 @@
  * online login and no FBR/PRAL. Set at build time (NEXT_PUBLIC_EDITION), so
  * the hosted app never contains these paths' effects. */
 export const STANDALONE = process.env.NEXT_PUBLIC_EDITION === "standalone";
+/** Mavin Restaurant Offline (desktop-restaurant/) is the standalone edition built for restaurants. */
+export const OFFLINE_RESTAURANT = STANDALONE && process.env.NEXT_PUBLIC_OFFLINE_PRODUCT === "restaurant";
+export const OFFLINE_NAME = OFFLINE_RESTAURANT ? "Mavin Restaurant Offline" : "Mavin Pharmacy Offline";
+/** The word used in messages: "this pharmacy", "this restaurant". */
+export const OFFLINE_PLACE = OFFLINE_RESTAURANT ? "restaurant" : "pharmacy";
 
 export type BridgeResult<T> = { ok: true; value: T } | { ok: false; error: string };
 export type Row = Record<string, unknown>;

@@ -5,15 +5,22 @@ import { FBR_HS_CODES, FBR_SALE_TYPES, fbrProvinceCode, findSaleType } from "./f
 import { STORE_HS_PREFIXES } from "./fbrAutofill";
 import { geminiGenerate, type GeminiContent, type GeminiSchema } from "./gemini";
 import { fetchDrapRecords, searchDrapBrands, searchDrapGenerics } from "./drapClient";
+import { figures, topItems, moneyOwed, stockNeeds, expiringStock, findRecords } from "./haseena/insights";
+import { businessType } from "../config/businessTypes";
+import { familyOf } from "./haseena/family";
+import { localDate } from "./localDate";
 
 const VALID_HS = new Map(FBR_HS_CODES.map((h) => [h.code, h.description]));
 
-const SYSTEM_PROMPT = `You are the assistant built into a retail pharmacy's point-of-sale system in Pakistan. Pharmacy staff ask you about:
+const SYSTEM_PROMPT = `You are Ask Haseena, the assistant built into a business's point-of-sale system in Pakistan. Staff ask you about:
+0. Their own business: sales, profit, expenses, best sellers, money customers owe, stock to order, expiring stock, and finding a record.
 1. HS codes and FBR Digital Invoicing details for products (HS code, sale type, rate, UOM, SRO schedule and item serial).
 2. Medicines: generic names, strengths and dosage forms, common uses, usual adult dosing, important interactions and warnings, and whether a drug is controlled (narcotic / psychotropic).
 3. Products in this pharmacy's own catalog.
 
 Use the tools rather than memory for facts they cover:
+- Lookups end with a "Source:" line; it is shown to the user under your answer, so do not repeat it or invent one. State the date range your figures cover.
+- For questions about the business's own figures, use business_figures, top_items, money_owed, stock_to_order, expiring_stock or find_records. Work out the dates from today's date, given below. Never guess or estimate a figure; if a tool says the login may not see it, say that.
 - Never state an HS code without confirming it with search_hs_codes; only codes in FBR's list are accepted on invoices.
 - For the UOM FBR allows for a code, use fbr_allowed_uoms. When FBR only allows a weight or volume (KG, Liter), tell the user to set the product's "quantity per unit" so invoice quantities convert correctly.
 - For tax rates, use fbr_sale_type_rates.
@@ -167,7 +174,70 @@ const drapLookup = tool({
   },
 });
 
-export const ASSISTANT_TOOLS = [searchHsCodes, fbrAllowedUoms, fbrSaleTypeRates, searchCatalog, drapLookup];
+const currentType = () => useAuthStore.getState().currentTenant?.businessType ?? "";
+const dates = { from: str("First day, as YYYY-MM-DD"), to: str("Last day, as YYYY-MM-DD") };
+
+const businessFigures = tool({
+  name: "business_figures",
+  description: "The business's sales, number of bills and expenses between two dates (and gross profit for shops, when allowed).",
+  parameters: obj(dates),
+  run: ({ from, to }) => figures(currentType(), from, to),
+});
+const topSelling = tool({
+  name: "top_items",
+  description: "The business's best-selling items between two dates, ranked by amount, quantity or profit.",
+  parameters: obj({ ...dates, by: { type: "STRING", description: "What to rank by", enum: ["amount", "quantity", "profit"] } }),
+  run: ({ from, to, by }) => topItems(currentType(), from, to, by),
+});
+const owed = tool({
+  name: "money_owed",
+  description: "Who owes the business money, and how much.",
+  parameters: obj({ about: str("What the user asked, in a few words") }),
+  run: () => moneyOwed(currentType()),
+});
+const toOrder = tool({
+  name: "stock_to_order",
+  description: "Items running out, with quantities to order so stock covers a number of days.",
+  parameters: obj({ days: str("Days the stock should cover, such as 7") }),
+  run: ({ days }) => stockNeeds(currentType(), days),
+});
+const expiry = tool({
+  name: "expiring_stock",
+  description: "Stock that expires within a number of days, or has already expired.",
+  parameters: obj({ days: str("Days from today, such as 90") }),
+  run: ({ days }) => expiringStock(currentType(), days),
+});
+const records = tool({
+  name: "find_records",
+  description: "Find a product, customer, supplier, bill, patient or booking in this business by name or number.",
+  parameters: obj({ query: str("Name or number") }),
+  run: ({ query }) => findRecords(query),
+});
+
+export const ASSISTANT_TOOLS = [businessFigures, topSelling, owed, toOrder, expiry, records, searchHsCodes, fbrAllowedUoms, fbrSaleTypeRates, searchCatalog, drapLookup];
+
+/** Hospitals, clinics, labs and radiology centres: the assistant helps run them
+ * and gives no medical advice. */
+export const givesNoMedicalAdvice = (typeId: string): boolean => ["hospital", "clinic", "lab", "radiology"].includes(familyOf(typeId));
+
+const MEDICINE_TOPIC = "2. Medicines: generic names, strengths and dosage forms, common uses, usual adult dosing, important interactions and warnings, and whether a drug is controlled (narcotic / psychotropic).";
+const MEDICINE_RULE = "Medicine information is for pharmacy staff, not a diagnosis or prescription: give general, well-established information, mention when a prescription or a doctor's advice is needed, and flag controlled drugs. If you are not sure of a fact, say so instead of guessing.";
+const NO_ADVICE_RULE = "This is a healthcare business. Never give a diagnosis, a treatment or medicine recommendation, a dose, a drug interaction opinion, or an interpretation of a test, scan or symptom, even if asked as an example or by a clinician: say that a qualified clinician must decide, and offer help with the business's records instead. You may report registration facts from drap_lookup and operational figures only. If you are not sure of a fact, say so instead of guessing.";
+
+/** The standing instructions with today's date and the kind of business. */
+export function instructions(typeId: string = currentType()): string {
+  const text = givesNoMedicalAdvice(typeId)
+    ? SYSTEM_PROMPT.replace(MEDICINE_TOPIC, "2. Medicines: registration facts only. No medical advice of any kind.").replace(MEDICINE_RULE, NO_ADVICE_RULE)
+    : SYSTEM_PROMPT;
+  return `${text}\n\nThis business: ${businessType(typeId).label}. Today is ${localDate()}.`;
+}
+
+/** Where an answer's figures came from, taken from the lookups themselves, so it
+ * does not depend on the model remembering to say. */
+export function withSources(reply: string, results: string[]): string {
+  const sources = [...new Set(results.flatMap((r) => r.split("\n").filter((line) => line.startsWith("Source: ")).map((line) => line.slice(8))))];
+  return sources.length ? `${reply}\n\nSource: ${sources.join("; ")}` : reply;
+}
 
 export interface AssistantTurn {
   /** Full Gemini conversation. Model turns are kept exactly as returned
@@ -181,9 +251,10 @@ const TOOLS = [{ functionDeclarations: ASSISTANT_TOOLS.map(({ name, description,
 
 export async function askAssistant(transcript: GeminiContent[], question: string): Promise<AssistantTurn> {
   const contents: GeminiContent[] = [...transcript, { role: "user", parts: [{ text: question }] }];
+  const looked: string[] = [];
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const r = await geminiGenerate(
-      { systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] }, contents, tools: TOOLS, generationConfig: { maxOutputTokens: 8192 } },
+      { systemInstruction: { parts: [{ text: instructions() }] }, contents, tools: TOOLS, generationConfig: { maxOutputTokens: 8192 } },
       120_000
     );
     contents.push(r.content);
@@ -195,7 +266,7 @@ export async function askAssistant(transcript: GeminiContent[], question: string
           : r.finishReason === "SAFETY"
             ? "Sorry, I can't help with that request."
             : "I couldn't produce an answer. Please rephrase the question.");
-      return { transcript: contents, reply };
+      return { transcript: contents, reply: withSources(reply, looked) };
     }
     // Run every requested tool and answer all calls in one user turn.
     const results = await Promise.all(
@@ -208,6 +279,7 @@ export async function askAssistant(transcript: GeminiContent[], question: string
         } catch (e) {
           result = `Tool failed: ${e instanceof Error ? e.message : String(e)}`;
         }
+        looked.push(result);
         return { functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name, response: { result } } };
       })
     );

@@ -31,6 +31,7 @@ import {
   type CapabilityKey,
 } from "@/config/businessTypes";
 import { notify } from "@/lib/notify";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 
 function Section({ title, children, hint }: { title: string; hint?: string; children: React.ReactNode }) {
@@ -103,7 +104,7 @@ export function TenantDetailPanel({
   }, [tenant.id]);
 
   async function unlink() {
-    if (!window.confirm(`Remove the pharmacy link of ${tenant.name}? They can then link a pharmacy again with a new token.`)) return;
+    if (!(await holdToDelete(`Remove the pharmacy link of ${tenant.name}? They can then link a pharmacy again with a new token.`, "Remove"))) return;
     try {
       await unlinkPharmacy(tenant.id);
       setPharmacyLink(null);

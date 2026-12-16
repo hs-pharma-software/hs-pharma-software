@@ -12,6 +12,7 @@ import { listTemplates, saveTemplate, deleteTemplate, listModalities, type Radio
 import type { HospitalService } from "@/lib/types-hospital";
 import { Panel, errMsg } from "@/components/hospital/radiology/common";
 import { notify } from "@/lib/notify";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 /** Report templates: the usual findings and impression for a study or modality,
  * which the radiologist fills in and edits while reporting. */
@@ -51,7 +52,7 @@ export default function TemplatesPage() {
               </div>
               <div className="flex gap-1">
                 <Button variant="ghost" aria-label="Edit" onClick={() => setEditing(t)}><Pencil size={14} /></Button>
-                <Button variant="ghost" aria-label="Delete" onClick={() => { if (window.confirm(`Delete template ${t.name}?`)) void deleteTemplate(t.id).then(reload).catch((e) => notify(errMsg(e))); }}><Trash2 size={14} /></Button>
+                <Button variant="ghost" aria-label="Delete" onClick={() => void holdToDelete(`Delete template ${t.name}?`).then((ok) => { if (ok) void deleteTemplate(t.id).then(reload).catch((e) => notify(errMsg(e))); })}><Trash2 size={14} /></Button>
               </div>
             </div>
             {t.findings && <p className="mt-2 line-clamp-4 whitespace-pre-line text-sm text-neutral-700">{t.findings}</p>}

@@ -33,6 +33,7 @@ import { invoiceAuthority, praPrint, praRecord, type PraRecord } from "@/lib/pra
 import { isPraInvoice } from "@/lib/pra/services";
 import { notify } from "@/lib/notify";
 import { localDate } from "@/lib/localDate";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 interface InvoiceViewRow {
   invoice: Invoice;
@@ -301,7 +302,7 @@ export function InvoiceViewModal({
             ) : <p className="text-sm text-neutral-500">Invoice edit permission is required to issue a delivery challan.</p>}
           </div>
           {(dateError || printError) && <p role="alert" className="mb-3 text-sm text-rose-700">{dateError ?? printError}</p>}
-          {loading && <p className="py-10 text-center text-sm text-neutral-400">Loading...</p>}
+          {loading && <Skeleton rows={4} />}
           {printArea && <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-neutral-50 p-3">{printArea}</div>}
         </Modal>
         {waOpen && <WhatsAppShareDialog invoiceId={inv.id} deliveryChallan onClose={() => setWaOpen(false)} />}
@@ -358,7 +359,7 @@ export function InvoiceViewModal({
         </div>
       )}
       {!printArea ? (
-        <p className="py-10 text-center text-sm text-neutral-400">Loading...</p>
+        <Skeleton rows={4} />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-neutral-50 p-3">{printArea}</div>
       )}

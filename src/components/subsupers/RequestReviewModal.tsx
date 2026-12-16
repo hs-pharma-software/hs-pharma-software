@@ -6,6 +6,7 @@ import { Field, Input, Textarea } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
 import { appLabel, money, ownerCall, when } from "@/lib/subSupersClient";
 import { Notice, PaymentPill, SetupLink, StatusPill, errText } from "./shared";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 interface Loaded { request: Record<string, unknown>; events: Record<string, unknown>[]; problems: string[] }
 
@@ -53,7 +54,7 @@ export function RequestReviewModal({ id, onClose }: { id: string; onClose: () =>
   return (
     <Modal title={r ? `Setup: ${String(r.business_name ?? "")}` : "Setup"} onClose={onClose} width="max-w-3xl">
       {!r ? (
-        error ? <Notice kind="error">{error}</Notice> : <p className="py-6 text-center text-sm text-neutral-400">Loading…</p>
+        error ? <Notice kind="error">{error}</Notice> : <Skeleton rows={4} />
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap gap-2"><StatusPill status={status} /><PaymentPill status={String(r.payment_status)} /></div>

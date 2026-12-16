@@ -9,6 +9,7 @@ import { Field, Input, Select } from "@/components/ui/Field";
 import { ServiceBillModal } from "@/components/print/ServiceBillModal";
 import { addBookingPayment, bookingBillLines, cancelBooking, completeBooking, getBooking, slotLabel, type BookingDetail } from "@/lib/repo/banquet";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const money = (n: number) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 export const STATUS_CLS: Record<string, string> = {
@@ -45,7 +46,7 @@ export function BookingDetailModal({ bookingId, onClose, onChanged }: { bookingI
     }
   }
 
-  if (!d) return <Modal title="Booking" onClose={onClose} width="max-w-3xl"><p className="p-6 text-sm text-neutral-400">Loading…</p></Modal>;
+  if (!d) return <Modal title="Booking" onClose={onClose} width="max-w-3xl"><Skeleton rows={4} className="px-4" /></Modal>;
   const b = d.booking;
   const due = Math.max(0, b.total - b.paid);
   const live = b.status !== "cancelled";

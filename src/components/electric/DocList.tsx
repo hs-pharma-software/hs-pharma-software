@@ -8,6 +8,7 @@ import { useT } from "@/lib/i18n";
 import { electric } from "@/lib/electric";
 import type { DocType } from "@/lib/electric/store";
 import { DocModal, Err, Id, Txt, money, monthStart, todayYmd, useLoad } from "./ui";
+import { useFindFromSearch } from "@/lib/haseena/findOnPage";
 
 /** Searchable list of one document type with the document viewer. */
 export function DocList({ type, extra }: { type: DocType; extra?: React.ReactNode }) {
@@ -15,6 +16,7 @@ export function DocList({ type, extra }: { type: DocType; extra?: React.ReactNod
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(todayYmd);
   const [search, setSearch] = useState("");
+  useFindFromSearch(setSearch);
   const [open, setOpen] = useState<string | null>(null);
   const list = useLoad(() => electric.listDocs({ type, from, to, search }), [type, from, to, search]);
   const rows = list.data ?? [];

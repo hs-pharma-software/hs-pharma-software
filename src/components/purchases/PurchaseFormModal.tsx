@@ -50,6 +50,8 @@ import { useAuthStore } from "@/store/authStore";
 import type { Supplier, Product, Uom } from "@/lib/types";
 import { localDate } from "@/lib/localDate";
 import { PHONE_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
+import { Skeleton } from "@/components/haseena/Skeleton";
+import { Rolling } from "@/components/haseena/Rolling";
 import { LastRateBubble } from "./LastRateBubble";
 
 interface Line {
@@ -744,7 +746,7 @@ export function PurchaseFormModal({
   return (
     <Modal title={isEdit ? `Edit Purchase #${purchase?.purchase_no ?? ""}` : "Add Purchase"} onClose={onClose} width="max-w-6xl">
       {loadingExisting ? (
-        <p className="py-10 text-center text-sm text-neutral-400">Loading purchase...</p>
+        <Skeleton rows={4} label="Loading purchase" />
       ) : (
       <form ref={formRef} onSubmit={handleSubmit} onKeyDown={(e) => enterToNextField(e, () => pickerRef.current?.focus())} className="flex flex-col gap-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -918,7 +920,7 @@ export function PurchaseFormModal({
         </div>
         ) : (
         <div ref={linesRef} onKeyDown={onLineKeyDown} {...watchRate} className="overflow-x-auto rounded-xl ring-1 ring-black/[0.06]">
-          <table className="w-full min-w-max text-sm">
+          <table className="bill-lines w-full min-w-max text-sm">
             <thead>
               <tr className="bg-neutral-900 text-left text-white">
                 <th className="px-2 py-2">Product</th>
@@ -1153,7 +1155,7 @@ export function PurchaseFormModal({
           {!isEdit && draftStatus && <span className="mr-auto text-[11px] text-neutral-400 max-sm:hidden">{draftStatus}</span>}
           <span className="mr-auto flex shrink-0 flex-col text-[11px] leading-tight text-neutral-500 sm:hidden">
             Payable
-            <span className="text-sm font-semibold tabular-nums text-neutral-900">{payable.toFixed(2)}</span>
+            <span className="text-sm font-semibold tabular-nums text-neutral-900"><Rolling value={payable} /></span>
           </span>
           <Button type="button" onClick={onClose}>
             Reset

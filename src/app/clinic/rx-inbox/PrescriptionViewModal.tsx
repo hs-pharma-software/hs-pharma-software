@@ -9,6 +9,7 @@ import { printDirect } from "@/lib/print";
 import { getMailboxPrescription, type MailboxPrescription } from "@/lib/repo/clinic";
 import type { PaperSize } from "@/lib/printTemplates";
 import { doctorLabel } from "@/lib/doctorName";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** A received prescription, as sent by the clinic / hospital, ready to print
  * or to bill. Only the print area is printed. */
@@ -48,7 +49,7 @@ export function PrescriptionViewModal({
   return (
     <Modal title="Prescription" onClose={onClose} width="max-w-3xl">
       {rx === undefined ? (
-        <p className="p-6 text-sm text-neutral-400">Loading…</p>
+        <Skeleton rows={4} className="px-4" />
       ) : rx === null || !n ? (
         <p className="p-6 text-sm text-rose-600">This prescription could not be found.</p>
       ) : (

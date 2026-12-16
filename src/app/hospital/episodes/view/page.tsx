@@ -26,6 +26,7 @@ import {
 import type { HospitalEpisode, PaymentMethod } from "@/lib/types-hospital";
 import { localDate, localDateTime } from "@/lib/localDate";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 export default function EpisodeDetailPage() {
   // Static export: the id arrives as ?id=, read after mount.
@@ -192,7 +193,7 @@ export default function EpisodeDetailPage() {
 
   if (blocked) return <div className="p-8 text-sm text-rose-600">This patient is in another department. You see the patients of the department you are on duty in.</div>;
   if (!episode) {
-    return <div className="p-8 text-neutral-400 text-sm">Loading episode…</div>;
+    return <Skeleton rows={4} label="Loading episode" />;
   }
 
   return (

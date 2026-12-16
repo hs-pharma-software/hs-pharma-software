@@ -4,7 +4,7 @@
  * the recovery key, backups, the medicine catalogue and the local audit log. */
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { LICENSE_CHANGED, localBridge, localSession, unwrap, type CatalogueStatus, type LicenseInfo, type Row, type StandaloneInfo } from "@/lib/edition";
+import { LICENSE_CHANGED, OFFLINE_NAME, OFFLINE_PLACE, OFFLINE_RESTAURANT, localBridge, localSession, unwrap, type CatalogueStatus, type LicenseInfo, type Row, type StandaloneInfo } from "@/lib/edition";
 import { useAuthStore } from "@/store/authStore";
 import { RecoveryKeyNotice } from "./RecoveryKeyNotice";
 
@@ -30,7 +30,7 @@ export function StandaloneSettingsCard() {
     try {
       setInfo(await unwrap(local.info()));
       setLic(await unwrap(local.license()));
-      setCat(await unwrap(local.catalogueStatus()));
+      if (!OFFLINE_RESTAURANT) setCat(await unwrap(local.catalogueStatus()));
       const a = await local.audit({ session: localSession(), limit: 30 });
       if (a.ok) setAudit(a.value);
     } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); }
@@ -50,15 +50,15 @@ export function StandaloneSettingsCard() {
   return (
     <section className="space-y-3 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/5">
       <div>
-        <h2 className="text-base font-semibold text-neutral-900">Mavin Pharmacy Offline</h2>
+        <h2 className="text-base font-semibold text-neutral-900">{OFFLINE_NAME}</h2>
         <p className="text-xs text-neutral-500">Version {info.appVersion} · Installation {info.installationId} · Data folder {info.dataFolder}</p>
       </div>
       {msg && <p className={`whitespace-pre-line rounded-lg px-3 py-2 text-sm ${msg.ok ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-800"}`}>{msg.text}</p>}
-      {!isAdmin && <p className="text-sm text-neutral-600">License, backups and the recovery key are managed by this pharmacy&apos;s local Super Admin.</p>}
+      {!isAdmin && <p className="text-sm text-neutral-600">License, backups and the recovery key are managed by this {OFFLINE_PLACE}&apos;s local Super Admin.</p>}
 
       {lic && (
         <div className={box}>
-          <p className="text-xs font-medium uppercase tracking-wide text-neutral-400">License (separate from medicine expiry)</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-neutral-400">{OFFLINE_RESTAURANT ? "License" : "License (separate from medicine expiry)"}</p>
           <p className={`mt-1 text-sm font-semibold ${lic.canTransact === false ? "text-rose-700" : lic.status === "active" ? "text-emerald-700" : "text-amber-700"}`}>
             {lic.status === "active" ? "Active" : lic.status === "trial" ? "Trial" : lic.status === "expired" ? "Expired" : "Not valid"} · expires {lic.expiresAt ? new Date(lic.expiresAt).toDateString() : "—"}{lic.daysLeft !== null && lic.daysLeft >= 0 ? ` (${lic.daysLeft} day(s) left)` : ""}
           </p>

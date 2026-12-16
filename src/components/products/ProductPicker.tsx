@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/Field";
 import { looksLikeBarcode, searchProductsByNameOrBarcode } from "@/lib/repo/products";
 import { notify } from "@/lib/notify";
 import type { Product } from "@/lib/types";
+import { ScanButton } from "@/components/haseena/CameraScanner";
 
 export interface ProductPickerHandle {
   focus: () => void;
@@ -121,14 +122,17 @@ export const ProductPicker = forwardRef<
 
   return (
     <div className="relative">
-      <Input
-        ref={inputRef}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={handleKeyDown}
-        placeholder={placeholder}
-        autoFocus={autoFocus}
-      />
+      <div className="flex gap-1.5">
+        <Input
+          ref={inputRef}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder={placeholder}
+          autoFocus={autoFocus}
+        />
+        {!services && <ScanButton onCode={(code) => void scanned(code)} />}
+      </div>
       {results.length > 0 && (
         <div
           ref={listRef}

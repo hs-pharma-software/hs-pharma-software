@@ -11,6 +11,7 @@ import { listModalities, saveModality, deleteModality, loadStandardModalities, t
 import { DICOM_MODALITY_CODES } from "@/config/radiologyPortal";
 import { Panel, errMsg } from "@/components/hospital/radiology/common";
 import { notify } from "@/lib/notify";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 /** The imaging modalities this hospital offers (X-Ray, Ultrasound, CT...). */
 export default function ModalitiesPage() {
@@ -47,7 +48,7 @@ export default function ModalitiesPage() {
             {m.outsourced ? <p className="text-sm text-neutral-500">Outsourced</p> : null}
             <div className="mt-3 flex gap-2">
               <Button variant="secondary" className="flex-1 justify-center" onClick={() => setEditing(m)}><Pencil size={14} />Edit</Button>
-              <Button variant="danger" onClick={() => { if (window.confirm(`Delete ${m.name}?`)) void deleteModality(m.id).then(reload).catch((e) => notify(errMsg(e))); }}><Trash2 size={14} />Delete</Button>
+              <Button variant="danger" onClick={() => void holdToDelete(`Delete ${m.name}?`).then((ok) => { if (ok) void deleteModality(m.id).then(reload).catch((e) => notify(errMsg(e))); })}><Trash2 size={14} />Delete</Button>
             </div>
           </Panel>
         ))}

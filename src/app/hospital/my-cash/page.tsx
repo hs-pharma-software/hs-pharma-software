@@ -7,6 +7,7 @@ import { isTauri } from "@/lib/platform";
 import { myOpenCollections, myClosings, type CashClosing } from "@/lib/repo/cashClosing";
 import { CloseDayModal, ClosingSlipModal, DeptTable, PaymentList, TotalsTable, rs } from "@/components/hospital/finance/CloseDay";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const card = "rounded-2xl bg-white p-5 shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04]";
 
@@ -27,7 +28,7 @@ export default function MyCashPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <div className={card}>
           <h2 className="mb-2 text-sm font-semibold text-neutral-700">Since my last closing</h2>
-          {!open ? <p className="text-sm text-neutral-400">Loading…</p> : open.rows.length === 0 ? <p className="text-sm text-neutral-400">Nothing collected since your last closing.</p> : (
+          {!open ? <Skeleton rows={3} /> : open.rows.length === 0 ? <p className="text-sm text-neutral-400">Nothing collected since your last closing.</p> : (
             <>
               <DeptTable rows={open.rows} />
               <div className="mt-2 border-t border-neutral-200 pt-2"><TotalsTable t={open.totals} expectedCash={open.expectedCash} /></div>

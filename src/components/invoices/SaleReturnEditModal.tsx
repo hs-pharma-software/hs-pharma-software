@@ -7,6 +7,7 @@ import { Field, Input } from "@/components/ui/Field";
 import { editSaleReturn, invoicesRepo, listItemsForInvoice, type InvoiceItemWithProduct } from "@/lib/repo/invoices";
 import type { Invoice } from "@/lib/types2";
 import { FormError } from "@/components/ui/FormError";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** Changes a sale return: date, paid back, description, quantities returned. */
 export function SaleReturnEditModal({ returnId, onClose, onSaved }: { returnId: string; onClose: () => void; onSaved: () => void }) {
@@ -48,7 +49,7 @@ export function SaleReturnEditModal({ returnId, onClose, onSaved }: { returnId: 
 
   return (
     <Modal title={ret ? `Edit return #${ret.invoice_no ?? ""}` : "Edit return"} onClose={onClose} width="max-w-3xl">
-      {!ret ? <p className="p-6 text-sm text-neutral-400">Loading…</p> : (
+      {!ret ? <Skeleton rows={4} className="px-4" /> : (
         <div className="flex flex-col gap-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Field label="Date" required><Input id="sre-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>

@@ -4,7 +4,7 @@
  * recovery key, offline. The old key stops working and a new one is shown. */
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { localBridge, unwrap } from "@/lib/edition";
+import { OFFLINE_PLACE, localBridge, unwrap } from "@/lib/edition";
 import { RecoveryKeyNotice } from "./RecoveryKeyNotice";
 import { FormError } from "@/components/ui/FormError";
 
@@ -37,7 +37,7 @@ export function StandaloneRecovery({ onDone, onCancel }: { onDone: (username: st
   return (
     <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-3">
       <h2 className="text-base font-semibold text-neutral-900">Reset the local Super Admin password</h2>
-      <p className="text-sm text-neutral-600">Enter the recovery key shown when this pharmacy was set up. Other logins are reset by the Super Admin from Settings.</p>
+      <p className="text-sm text-neutral-600">Enter the recovery key shown when this {OFFLINE_PLACE} was set up. Other logins are reset by the Super Admin from Settings.</p>
       <input className={`${input} font-mono`} placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" value={key} onChange={(e) => setKey(e.target.value)} required autoFocus />
       <input className={input} type="password" placeholder="New password (10+ characters)" value={pw} onChange={(e) => setPw(e.target.value)} required minLength={10} autoComplete="new-password" />
       <input className={input} type="password" placeholder="Repeat new password" value={pw2} onChange={(e) => setPw2(e.target.value)} required autoComplete="new-password" />

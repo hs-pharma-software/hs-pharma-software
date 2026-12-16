@@ -11,6 +11,7 @@ import { visitReceiptFor, collectVisitFees, type FeeScope, type ScopedReceipt } 
 import type { PaymentMethod } from "@/lib/types-hospital";
 import { PrintFooterFrame } from "@/components/brand/PageFooterLine";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const METHOD: Record<string, string> = { cash: "Cash", card: "Card", online: "QR payment", bank: "Bank transfer" };
 const rs = (n: number) => n.toLocaleString("en-PK", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -57,7 +58,7 @@ export function ReceiptModal({ episodeId, scope = "all", readOnly = false, onClo
 
   return (
     <Modal title="Payment receipt" onClose={onClose}>
-      {!r ? <p className="text-sm text-neutral-400">Loading…</p> : (
+      {!r ? <Skeleton rows={3} /> : (
         <>
           <div ref={areaRef} className="print-area mx-auto w-full max-w-[140mm] bg-white text-[12px] text-neutral-900">
             <PrintFooterFrame thermal={false}>

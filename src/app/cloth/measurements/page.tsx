@@ -12,6 +12,7 @@ import { isTauri } from "@/lib/platform";
 import { printDirect } from "@/lib/print";
 import { measurementCategory, measurementsRepo, measurementSummary, parseMeasurements, searchMeasurements, type ClothMeasurement } from "@/lib/cloth";
 import { FormError } from "@/components/ui/FormError";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 const catLabel = (m: ClothMeasurement) => ({ male: "Male", female: "Female" } as const)[measurementCategory(m) ?? "male"] ?? "";
 
@@ -39,7 +40,7 @@ export default function MeasurementsPage() {
   }, [term]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function remove(m: ClothMeasurement) {
-    if (!window.confirm(`Delete ${m.customer_name}'s ${m.garment} measurements?`)) return;
+    if (!(await holdToDelete(`Delete ${m.customer_name}'s ${m.garment} measurements?`))) return;
     await measurementsRepo.remove(m.id, "Deleted from Measurements", "Measurements");
     await reload();
   }

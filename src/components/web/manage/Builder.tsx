@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { SECTION_LABELS, type Section, type SectionType, type SiteSettings } from "@/lib/web/sections";
 import { SectionView, SiteFooter, SiteHeader, themeStyle, type Links, type RenderData } from "@/components/web/Render";
 import { ImageField, Note, card, errText, inputCls, labelCls, useUnsavedGuard, webCall } from "./shared";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 /** Pages & Builder: sections in order, edited on the left, previewed on the
  * right exactly as the website shows them. Changes save to the DRAFT
@@ -212,7 +213,7 @@ export function Builder({ pages, settings, tenantId, onPagesChanged, storeOn }: 
         <div className="ml-auto flex flex-wrap items-end gap-2">
           <label htmlFor="b-new" className={labelCls}>New page<input id="b-new" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="e.g. Services" className={`${inputCls} w-40`} /></label>
           <Button disabled={newTitle.trim().length < 2} onClick={async () => { try { const r = await webCall<{ id: string }>("createPage", { title: newTitle }, tenantId); setNewTitle(""); onPagesChanged(); setPageId(r.id); } catch (e) { setError(errText(e)); } }}><Plus size={14} /> Add page</Button>
-          {page.kind !== "home" && <Button variant="danger" onClick={async () => { if (!confirm(`Delete the page “${page.title}”? It leaves the website when you next publish.`)) return; try { await webCall("deletePage", { id: page.id }, tenantId); onPagesChanged(); setPageId(pages[0].id); } catch (e) { setError(errText(e)); } }}>Delete page</Button>}
+          {page.kind !== "home" && <Button variant="danger" onClick={async () => { if (!(await holdToDelete(`Delete the page “${page.title}”? It leaves the website when you next publish.`))) return; try { await webCall("deletePage", { id: page.id }, tenantId); onPagesChanged(); setPageId(pages[0].id); } catch (e) { setError(errText(e)); } }}>Delete page</Button>}
         </div>
       </div>
       {error && <Note kind="error">{error} {status === "error" && <button type="button" className="ml-2 font-medium underline" onClick={() => void save()}>Try again</button>}</Note>}

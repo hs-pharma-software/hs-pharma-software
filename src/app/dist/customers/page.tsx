@@ -9,6 +9,8 @@ import { dist, errorText, fbrAtlVerifier, getFix } from "@/lib/dist";
 import { cdslState } from "@/lib/dist/engine";
 import type { DistCustomer } from "@/lib/dist/store";
 import { Badge, DistGuard, Err, MapView, Note, PageTitle, todayYmd, useLoad, type DistCtx } from "@/components/dist/ui";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
+import { useFindFromSearch } from "@/lib/haseena/findOnPage";
 
 export default function CustomersPage() {
   return <DistGuard need="customers.view">{(c) => <Customers c={c} />}</DistGuard>;
@@ -18,6 +20,7 @@ const ATL_TONE = { active: "green", inactive: "red", unverified: "amber" } as co
 
 function Customers({ c }: { c: DistCtx }) {
   const [search, setSearch] = useState("");
+  useFindFromSearch(setSearch);
   const [status, setStatus] = useState("active");
   const [missingGeo, setMissingGeo] = useState(false);
   const [editing, setEditing] = useState<Partial<DistCustomer> | null>(null);
@@ -330,7 +333,7 @@ function CustomerView({ c, customer, onClose, onChanged }: { c: DistCtx; custome
             <Input placeholder="Reason (required)" value={reason} onChange={(e) => setReason(e.target.value)} />
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => void run(() => dist.setCustomerStatus(customer.id, customer.status === "active" ? "inactive" : "active", reason), "Status changed.", true)}>{customer.status === "active" ? "Deactivate" : "Reactivate"}</Button>
-              <Button variant="danger" onClick={() => confirm(`Delete ${customer.business_name}? Invoices stay available.`) && void run(() => dist.deleteCustomer(customer.id, reason), "Customer deleted.", true)}>Delete customer</Button>
+              <Button variant="danger" onClick={() => void holdToDelete(`Delete ${customer.business_name}? Invoices stay available.`).then((ok) => { if (ok) void run(() => dist.deleteCustomer(customer.id, reason), "Customer deleted.", true); })}>Delete customer</Button>
             </div>
           </section>
         )}

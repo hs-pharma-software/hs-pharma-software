@@ -7,6 +7,8 @@ import { Modal } from "@/components/ui/Modal";
 import { createRepo, type BaseRow } from "@/lib/repo/base";
 import { BUSINESS_TYPES } from "@/config/businessTypes";
 import { FormError } from "@/components/ui/FormError";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** Super Admin > Subscription Plans > Add-ons: extras sold on top of a plan
  * (website, online store, own domain, extra staff logins...), listed on the
@@ -42,7 +44,7 @@ export function PlanAddonsCard() {
         <Button variant="primary" onClick={() => setEditing("new")}>Add add-on</Button>
       </div>
       <FormError message={error} />
-      {!rows ? <p className="text-sm text-neutral-500">Loading…</p> : !rows.length ? <p className="py-4 text-center text-sm text-neutral-400">No add-ons yet. Add Website, Online store or Own domain, with their prices.</p> : (
+      {!rows ? <Skeleton rows={3} /> : !rows.length ? <p className="py-4 text-center text-sm text-neutral-400">No add-ons yet. Add Website, Online store or Own domain, with their prices.</p> : (
         <ul className="divide-y divide-neutral-100 text-sm">
           {rows.map((a) => (
             <li key={a.id}>
@@ -118,7 +120,7 @@ function AddonForm({ addon, onClose, onSaved }: { addon: PlanAddon | null; onClo
         </div>
         <FormError message={error} />
         <div className="flex justify-between border-t border-neutral-200 pt-3">
-          {addon ? <Button type="button" variant="danger" onClick={async () => { if (!confirm(`Delete the add-on “${addon.name}”?`)) return; await planAddonsRepo.remove(addon.id, "Deleted by admin"); onSaved(); }}>Delete</Button> : <span />}
+          {addon ? <Button type="button" variant="danger" onClick={async () => { if (!(await holdToDelete(`Delete the add-on “${addon.name}”?`))) return; await planAddonsRepo.remove(addon.id, "Deleted by admin"); onSaved(); }}>Delete</Button> : <span />}
           <div className="flex gap-2"><Button type="button" onClick={onClose}>Cancel</Button><Button loading={busy} type="submit" variant="primary" disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>
         </div>
       </form>

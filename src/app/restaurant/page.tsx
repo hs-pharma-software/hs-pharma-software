@@ -12,6 +12,8 @@ import type { OrderItemRow, OrderRow } from "@/lib/restaurant/store";
 import { useCan } from "@/lib/actionPermissions";
 import { restPrinters } from "@/lib/restaurant/printers";
 import { Badge, KITCHEN_BADGE, Note, ORDER_TYPE_LABEL, RestGuard, money, useAction, useLoad, usePrinter, useReceiptBusiness, type ReceiptData } from "@/components/restaurant/ui";
+import { Skeleton } from "@/components/haseena/Skeleton";
+import { Rolling } from "@/components/haseena/Rolling";
 
 const STATUS_STYLE: Record<string, { label: string; cls: string }> = {
   available: { label: "Available", cls: "bg-emerald-50 ring-emerald-300 text-emerald-800" },
@@ -211,7 +213,7 @@ function OrderScreen({ orderId, onClose, onSwitch, printer, business, praTexts }
   }
 
   if (order.error) return <Note tone="rose">{order.error}</Note>;
-  if (!o) return <p className="py-10 text-center text-sm text-neutral-400">Loading order...</p>;
+  if (!o) return <Skeleton rows={4} label="Loading order" />;
 
   return (
     <div className="flex h-[calc(100vh-6.5rem)] flex-col gap-3 lg:flex-row">
@@ -304,7 +306,7 @@ function OrderScreen({ orderId, onClose, onSwitch, printer, business, praTexts }
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
           {fresh.length > 0 && (
-            <div>
+            <div className="bill-list">
               <p className="mb-1 text-[10px] font-semibold uppercase tracking-widest text-sky-700">New — not sent yet</p>
               {fresh.map((i) => (
                 <ItemRow key={i.id} item={i} comps={comps(i.id)} editable onChanged={refresh} />
@@ -634,7 +636,7 @@ function PaymentModal({ order, onClose, onDone, onPartial }: { order: OrderRow; 
               {preview.bill.servicePaisa > 0 && <Row label="Service charge" value={money(preview.bill.servicePaisa / 100)} />}
               <Row label={`Sales tax (${preview.bill.taxRate}% ${methods.includes("cash") || !methods.length ? "cash" : "card/digital"} rate)`} value={money(preview.bill.taxPaisa / 100)} />
               <div className="border-t border-neutral-200 pt-1">
-                <Row label="Grand total" value={money(total)} bold />
+                <Row label="Grand total" value={<Rolling value={total} format={money} />} bold />
               </div>
               {paidBefore > 0 && <Row label="Already paid" value={money(paidBefore)} />}
               <Row label="Due now" value={money(due)} bold />
@@ -676,7 +678,7 @@ function PaymentModal({ order, onClose, onDone, onPartial }: { order: OrderRow; 
   );
 }
 
-function Row({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
+function Row({ label, value, bold }: { label: string; value: React.ReactNode; bold?: boolean }) {
   return (
     <div className={`flex justify-between ${bold ? "font-semibold" : ""}`}>
       <span className="text-neutral-600">{label}</span>

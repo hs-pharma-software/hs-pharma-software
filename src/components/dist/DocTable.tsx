@@ -6,11 +6,13 @@ import { dist } from "@/lib/dist";
 import type { DistDoc, DistDocItem, DistDocType } from "@/lib/dist/store";
 import { Badge, Err, money, monthStart, todayYmd, useLoad } from "./ui";
 import { DocView } from "./DocView";
+import { useFindFromSearch } from "@/lib/haseena/findOnPage";
 
 export function DocTable({ type, reloadKey = 0, onEdit }: { type: DistDocType; reloadKey?: number; onEdit?: (d: { doc: DistDoc; items: DistDocItem[] }) => void }) {
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(todayYmd);
   const [search, setSearch] = useState("");
+  useFindFromSearch(setSearch);
   const [open, setOpen] = useState<string | null>(null);
   const list = useLoad(() => dist.listDocs({ type, from, to, search }), [type, from, to, search, reloadKey]);
   const rows = list.data ?? [];

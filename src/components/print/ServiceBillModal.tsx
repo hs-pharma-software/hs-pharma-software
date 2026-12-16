@@ -21,6 +21,7 @@ import { labReportUrl, publicOrigin } from "@/lib/labReportView";
 import { BranchPrintLine } from "@/components/branches/BranchSwitcher";
 import { PrintFooterFrame } from "@/components/brand/PageFooterLine";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** A service bill (lab visit, banquet booking) printed with the business's
  * own invoice template and theme (General Settings > Print Templates), the
@@ -128,7 +129,7 @@ export function ServiceBillModal({ invoiceId, lines, title = "Bill", note = null
 
   return (
     <Modal title={inv ? `${title} #${inv.invoice_no ?? ""}` : title} onClose={onClose} width="max-w-4xl">
-      {!data || !template ? <p className="p-6 text-sm text-neutral-400">Loading…</p> : (
+      {!data || !template ? <Skeleton rows={4} className="px-4" /> : (
         <>
           <div className="max-h-[65vh] overflow-auto">
             <div ref={areaRef} className="print-area mx-auto w-fit bg-white p-3 print:p-0">

@@ -22,6 +22,8 @@ import type { Customer, Product, Uom } from "@/lib/types";
 import type { Salesman } from "@/lib/types2";
 import { localDate } from "@/lib/localDate";
 import { FormError } from "@/components/ui/FormError";
+import { Skeleton } from "@/components/haseena/Skeleton";
+import { Rolling } from "@/components/haseena/Rolling";
 
 interface Line {
   product: Product;
@@ -261,7 +263,7 @@ export function QuotationFormModal({ onClose, onSaved, quotationId, viewOnly = f
 
   return (
     <Modal title={viewOnly ? `Quotation #${quotationNo ?? ""}` : quotationId ? `Edit Quotation #${quotationNo ?? ""}` : "Add Quotation"} onClose={onClose} width="max-w-6xl">
-      {loading ? <p className="py-10 text-center text-sm text-neutral-400">Loading quotation...</p> : (
+      {loading ? <Skeleton rows={4} label="Loading quotation" /> : (
       <form ref={formRef} onSubmit={handleSubmit} onKeyDown={(e) => enterToNextField(e, () => pickerRef.current?.focus())} className="flex flex-col gap-3">
         <fieldset disabled={viewOnly} className="contents">
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
@@ -320,7 +322,7 @@ export function QuotationFormModal({ onClose, onSaved, quotationId, viewOnly = f
 
         <div className="overflow-x-auto rounded-xl ring-1 ring-black/[0.06]">
           {/* rt: on a phone each line is a card of "label: value" rows, as on invoices. */}
-          <table className="rt w-full min-w-max text-sm">
+          <table className="rt bill-lines w-full min-w-max text-sm">
             <thead>
               <tr className="bg-neutral-900 text-left text-white">
                 <th className="px-2 py-2">Product</th>
@@ -458,7 +460,7 @@ export function QuotationFormModal({ onClose, onSaved, quotationId, viewOnly = f
         <div className="sticky -bottom-3 z-10 -mx-3 flex flex-wrap items-center justify-end gap-2 border-t border-neutral-200 bg-white px-3 py-2.5 shadow-[0_-6px_12px_-8px_rgba(0,0,0,0.15)] sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3 sm:shadow-none">
           <span className="flex w-full items-baseline justify-between text-sm font-semibold tabular-nums text-neutral-900 sm:hidden">
             <span className="text-neutral-500">Payable (Est.)</span>
-            <span className="text-base">Rs {payable.toFixed(2)}</span>
+            <span className="text-base">Rs <Rolling value={payable} /></span>
           </span>
           {viewOnly ? (
             <Button type="button" onClick={onClose} className="max-sm:flex-1">Close</Button>

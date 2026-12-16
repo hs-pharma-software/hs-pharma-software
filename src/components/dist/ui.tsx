@@ -9,6 +9,7 @@ import { businessType } from "@/config/businessTypes";
 import { dist, DIST_TYPE, MAPS_KEY, openMaps } from "@/lib/dist";
 import type { DistMode, DistSettings } from "@/lib/dist/engine";
 import { useLoad } from "@/components/restaurant/ui";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 export { useLoad, useAction } from "@/components/restaurant/ui";
 
@@ -79,7 +80,7 @@ export function DistGuard({ children, need }: { children: (c: DistCtx) => React.
   }, [type, tenantId]);
   if (type !== DIST_TYPE) return <Note tone="amber">These screens are for Wholesaler / Distributor accounts.</Note>;
   if (data.error) return <Err error={data.error} />;
-  if (!data.data) return <p className="text-sm text-neutral-400">Loading…</p>;
+  if (!data.data) return <Skeleton rows={3} />;
   const { cfg, perms, me } = data.data;
   if (!cfg)
     return perms.admin ? (

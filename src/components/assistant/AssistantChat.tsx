@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Sparkles, X, Send, RotateCcw } from "lucide-react";
 import type { GeminiContent } from "@/lib/gemini";
-import { askAssistant } from "@/lib/assistant";
+import { askAssistant, givesNoMedicalAdvice } from "@/lib/assistant";
 import { hasAiKey } from "@/lib/gemini";
 import { useIsTauri } from "@/lib/platform";
 import { usePathname } from "next/navigation";
@@ -18,11 +18,16 @@ interface ChatLine {
 }
 
 const SUGGESTIONS = [
+  "How much did we sell this week, and what sold most?",
+  "Who owes us the most money?",
+  "What should we order for the next 7 days?",
   "HS code and FBR details for a rubber nipple",
   "FBR details for phenyl liquid 500 ml",
   "Is tramadol a controlled drug? Usual adult dose?",
-  "Which DRAP-registered brands contain amoxicillin + clavulanic acid?",
 ];
+
+/** Questions about medicines, not offered to healthcare businesses. */
+const MEDICAL = /controlled drug|dose|DRAP/i;
 
 /** Floating AI assistant (bottom-right) for HS codes, FBR fields and medicine questions.
  * Only while Billori is on for the business (Settings > Billori AI Assistant):
@@ -47,6 +52,8 @@ export function AssistantChat() {
 
 function AssistantPanel() {
   const dialogs = useOpenDialogCount();
+  const noAdvice = givesNoMedicalAdvice(useAuthStore((s) => s.currentTenant?.businessType ?? ""));
+  const suggestions = noAdvice ? SUGGESTIONS.filter((s) => !MEDICAL.test(s)) : SUGGESTIONS;
   const [open, setOpen] = useState(false);
   const [keySet, setKeySet] = useState<boolean | null>(null);
   const [lines, setLines] = useState<ChatLine[]>([]);
@@ -98,8 +105,8 @@ function AssistantPanel() {
               <Sparkles size={15} />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-neutral-900">AI Assistant</p>
-              <p className="truncate text-[11px] text-neutral-400">HS codes · FBR details · Medicines</p>
+              <p className="text-sm font-semibold text-neutral-900">Ask Haseena</p>
+              <p className="truncate text-[11px] text-neutral-400">{noAdvice ? "Your business · HS codes" : "Your business · HS codes · Medicines"}</p>
             </div>
             {lines.length > 0 && (
               <button type="button" title="New chat" onClick={reset} className="rounded-full p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700">
@@ -124,10 +131,11 @@ function AssistantPanel() {
             {lines.length === 0 && (
               <div className="space-y-2">
                 <p className="text-xs text-neutral-500">
-                  Ask about HS codes, FBR invoice fields, products in your catalog, or medicines. Answers are checked
-                  against FBR&apos;s and DRAP&apos;s lists where possible.
+                  {noAdvice
+                    ? "Ask about your billing, balances and stock, or about HS codes and FBR invoice fields. It gives no medical advice. Figures are read from your own records."
+                    : "Ask about your sales, balances and stock, or about HS codes, FBR invoice fields and medicines. Figures are read from your own records."}
                 </p>
-                {SUGGESTIONS.map((s) => (
+                {suggestions.map((s) => (
                   <button
                     key={s}
                     type="button"
@@ -194,7 +202,7 @@ function AssistantPanel() {
             </button>
           </form>
           <p className="px-3 pb-2 text-[10px] text-neutral-400">
-            AI answers can be wrong. Medicine information is general guidance for pharmacy staff, not a prescription.
+            AI answers can be wrong. What it looks up is sent to the AI service. {noAdvice ? "It is not a clinician: it gives no diagnosis or treatment advice." : "Medicine information is general guidance, not a prescription."}
           </p>
         </div>
       )}
@@ -203,8 +211,8 @@ function AssistantPanel() {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        title="AI Assistant"
-        aria-label="AI Assistant"
+        title="Ask Haseena"
+        aria-label="Ask Haseena"
         className={`fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-[60] h-12 w-12 items-center justify-center rounded-full bg-neutral-900 text-white shadow-[0_6px_20px_rgba(0,0,0,0.25)] transition hover:scale-105 md:bottom-5 md:right-5 ${dialogs > 0 && !open ? "hidden" : "flex"}`}
       >
         {open ? <X size={20} /> : <Sparkles size={20} />}

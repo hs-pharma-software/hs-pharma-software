@@ -7,6 +7,7 @@ import { DataTable, type Column } from "@/components/ui/DataTable";
 import { QuotationFormModal } from "@/components/invoices/QuotationFormModal";
 import { listQuotations, convertQuotationToInvoice, deleteQuotation, type QuotationListRow } from "@/lib/repo/invoices";
 import { isTauri, useIsTauri } from "@/lib/platform";
+import { holdToDeleteWithReason } from "@/lib/haseena/confirmDelete";
 
 export default function QuotationsPage() {
   const [rows, setRows] = useState<QuotationListRow[]>([]);
@@ -45,7 +46,7 @@ export default function QuotationsPage() {
 
   async function handleDelete(row: QuotationListRow) {
     if (row.converted_invoice_id) return;
-    const reason = window.prompt(`Delete Quotation #${row.quotation_no ?? ""}? It does not affect stock or sales.\n\nReason (kept in the delete history):`);
+    const reason = await holdToDeleteWithReason(`Delete Quotation #${row.quotation_no ?? ""}? It does not affect stock or sales.`);
     if (reason === null) return;
     setDeletingId(row.id);
     setError(null);

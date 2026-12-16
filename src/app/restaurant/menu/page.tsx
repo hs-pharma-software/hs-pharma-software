@@ -10,6 +10,7 @@ import { restaurant } from "@/lib/restaurant";
 import type { PriceOption } from "@/lib/restaurant/engine";
 import { REST_SETTINGS, type CategoryRow, type MenuItemRow } from "@/lib/restaurant/store";
 import { Badge, Note, RestGuard, money, useAction, useLoad } from "@/components/restaurant/ui";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 export default function MenuPage() {
   return (
@@ -106,7 +107,7 @@ function Menu() {
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editCat.is_active !== 0} onChange={(e) => setEditCat({ ...editCat, is_active: e.target.checked ? 1 : 0 })} /> Active (shown on the POS)</label>
             {act.error && <Note tone="rose">{act.error}</Note>}
             <div className="flex justify-between gap-2 border-t border-neutral-100 pt-3">
-              {editCat.id ? <Button variant="danger" onClick={async () => { if (window.confirm("Delete this category? Its dishes stay, without a category.")) { await act.run(() => restaurant.deleteCategory(editCat.id!)); setEditCat(null); void cats.reload(); } }}>Delete</Button> : <span />}
+              {editCat.id ? <Button variant="danger" onClick={async () => { if (await holdToDelete(`Delete the category "${editCat.name}"? Its dishes stay, without a category.`)) { await act.run(() => restaurant.deleteCategory(editCat.id!)); setEditCat(null); void cats.reload(); } }}>Delete</Button> : <span />}
               <div className="flex gap-2">
                 <Button onClick={() => setEditCat(null)}>Cancel</Button>
                 <Button variant="primary" disabled={act.busy} onClick={async () => { const r = await act.run(() => restaurant.saveCategory({ ...editCat, sort_order: editCat.sort_order ?? (cats.data?.length ?? 0) })); if (r) { setEditCat(null); void cats.reload(); } }}>Save</Button>
@@ -205,7 +206,7 @@ function ItemModal({ item, categories, onClose, onSaved }: { item: Partial<Item>
       </div>
       {act.error && <div className="mt-3"><Note tone="rose">{act.error}</Note></div>}
       <div className="mt-4 flex justify-between gap-2 border-t border-neutral-100 pt-3">
-        {item.id ? <Button variant="danger" onClick={async () => { if (window.confirm("Delete this dish? Past invoices keep its name and price.")) { const r = await act.run(() => restaurant.deleteMenuItem(item.id!)); if (r) onSaved(); } }}>Delete</Button> : <span />}
+        {item.id ? <Button variant="danger" onClick={async () => { if (await holdToDelete(`Delete the dish "${item.name}"? Past invoices keep its name and price.`)) { const r = await act.run(() => restaurant.deleteMenuItem(item.id!)); if (r) onSaved(); } }}>Delete</Button> : <span />}
         <div className="flex gap-2">
           <Button onClick={onClose}>Cancel</Button>
           <Button

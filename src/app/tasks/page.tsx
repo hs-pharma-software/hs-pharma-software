@@ -13,6 +13,7 @@ import { salesmenRepo } from "@/lib/repo/salesmen";
 import type { TaskItem } from "@/lib/types2";
 import type { Salesman } from "@/lib/types2";
 import { localDate } from "@/lib/localDate";
+import { holdToDeleteWithReason } from "@/lib/haseena/confirmDelete";
 
 export default function TasksPage() {
   const [rows, setRows] = useState<TaskItem[]>([]);
@@ -67,7 +68,7 @@ export default function TasksPage() {
   }
 
   async function handleDelete(t: TaskItem) {
-    const reason = window.prompt(`Delete task "${t.task_name}"? Reason:`);
+    const reason = await holdToDeleteWithReason(`Delete task "${t.task_name}"?`);
     if (reason === null) return;
     setDeletingId(t.id);
     try {

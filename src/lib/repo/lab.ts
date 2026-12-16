@@ -10,7 +10,7 @@
  * verified it. */
 import { dbSelect } from "../db";
 import { createTenantRepo, requireCurrentTenantId, type TenantRow } from "./base";
-import { localDate, localDateTime } from "../localDate";
+import { localDate, localDateTime, localDayUtcRange } from "../localDate";
 import { invoicesRepo, nextInvoiceNo } from "./invoices";
 import { patientsRepo } from "./clinic";
 import { isMissingSchemaError } from "../dbErrors";
@@ -21,6 +21,7 @@ import type { LabComponent } from "../types-hospital";
 import type { ClinicPatient } from "../types-clinic";
 import type { Invoice } from "../types2";
 import { settlingCreate } from "./docNumbers";
+import type { ReleasedTest } from "../labTime";
 
 export const LAB_VISIT_INVOICE_TYPE = "lab_visit";
 
@@ -157,6 +158,10 @@ export interface LabVisitRow extends LabVisit {
   performed: number;
   reported: number;
   test_names: string;
+  /** Since when the visit's oldest step still waits for the technologist, and for
+   * the pathologist (local "YYYY-MM-DD HH:MM"), or null. */
+  sample_wait: string | null;
+  verify_wait: string | null;
   invoice_id: string | null;
   invoice_no: number | null;
   payable: number;
@@ -179,20 +184,53 @@ export async function listLabVisits(opts: { date?: string; term?: string; stage?
             SUM(CASE WHEN o.status = 'performed' THEN 1 ELSE 0 END) AS performed,
             SUM(CASE WHEN o.status = 'reported' THEN 1 ELSE 0 END) AS reported,
             GROUP_CONCAT(o.name, ', ') AS test_names,
+            MIN(CASE o.status WHEN 'ordered' THEN o.ordered_at WHEN 'collected' THEN COALESCE(o.collected_at, o.ordered_at) END) AS sample_wait,
+            MIN(CASE WHEN o.status = 'performed' THEN COALESCE(o.collected_at, o.ordered_at) END) AS verify_wait,
             MAX(o.invoice_id) AS invoice_id, i.invoice_no, COALESCE(i.payable, 0) AS payable, COALESCE(i.paid, 0) AS paid, COALESCE(i.balance, 0) AS balance
      FROM lab_visits v
      JOIN clinic_patients p ON p.id = v.patient_id
      LEFT JOIN clinic_orders o ON o.lab_visit_id = v.id AND o.deleted_at IS NULL AND o.status != 'cancelled'
      LEFT JOIN invoices i ON i.id = o.invoice_id
      WHERE v.tenant_id = ? AND v.deleted_at IS NULL
-       ${opts.date ? "AND substr(v.created_at, 1, 10) = ?" : ""}
+       ${opts.date ? "AND v.created_at >= ? AND v.created_at < ?" : ""}
        ${t ? "AND (p.name LIKE ? OR p.mrn LIKE ? OR p.phone LIKE ? OR v.visit_no LIKE ?)" : ""}
      GROUP BY v.id
      ${having}
      ORDER BY CASE v.priority WHEN 'stat' THEN 0 WHEN 'urgent' THEN 1 ELSE 2 END, v.created_at ${opts.stage === "released" || !opts.stage ? "DESC" : "ASC"}
      LIMIT 300`,
-    [requireCurrentTenantId(), ...(opts.date ? [opts.date] : []), ...(t ? Array(4).fill(`%${t}%`) : [])]
+    [requireCurrentTenantId(), ...(opts.date ? localDayUtcRange(opts.date) : []), ...(t ? Array(4).fill(`%${t}%`) : [])]
   ));
+}
+
+/** The visit with exactly this number (what a sample label's barcode holds), or null. */
+export async function findLabVisitByNo(code: string): Promise<string | null> {
+  const no = code.trim().toUpperCase();
+  if (!/^LV-\d{8}-\d+$/.test(no)) return null;
+  const rows = await v67(() => dbSelect<{ id: string }>(`SELECT id FROM lab_visits WHERE tenant_id = ? AND visit_no = ? AND deleted_at IS NULL`, [requireCurrentTenantId(), no]));
+  return rows[0]?.id ?? null;
+}
+
+export interface SampleLabel {
+  /** The kind of sample (one label for each tube), as set in Tests & Rates. */
+  sample: string;
+  tests: string[];
+}
+
+/** The labels a visit needs: its tests grouped by the sample they are done on. */
+export async function labSampleLabels(visitId: string): Promise<SampleLabel[]> {
+  const rows = await v67(() => dbSelect<{ name: string; sample_type: string | null }>(
+    `SELECT o.name, s.sample_type FROM clinic_orders o LEFT JOIN clinic_services s ON s.id = o.service_id AND s.tenant_id = o.tenant_id
+     WHERE o.tenant_id = ? AND o.lab_visit_id = ? AND o.deleted_at IS NULL AND o.status != 'cancelled' ORDER BY o.ordered_at, o.order_no`,
+    [requireCurrentTenantId(), visitId]
+  ));
+  const groups = new Map<string, SampleLabel>();
+  for (const r of rows) {
+    const sample = r.sample_type?.trim() || "Sample";
+    const key = sample.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { sample, tests: [] });
+    groups.get(key)!.tests.push(r.name);
+  }
+  return [...groups.values()];
 }
 
 export interface LabVisitDetail {
@@ -291,6 +329,42 @@ export async function listLabBills(opts: { from?: string; to?: string; term?: st
   );
 }
 
+/** The most tests the turnaround report reads at once. */
+export const TURNAROUND_LIMIT = 10_000;
+
+export interface TurnaroundData {
+  /** Tests released (verified) in the period. */
+  released: ReleasedTest[];
+  /** More were released than the report reads: choose a shorter period. */
+  cut: boolean;
+  /** Tests not yet released, whenever they were registered, and since when the oldest waits. */
+  open: number;
+  oldestOpen: string | null;
+}
+
+/** What the turnaround report is worked out from: tests released between two
+ * local days (both included), optionally of one priority. */
+export async function labTurnaroundData(o: { from: string; to: string; priority?: LabVisit["priority"] | "" }): Promise<TurnaroundData> {
+  const tenantId = requireCurrentTenantId();
+  const priority = o.priority ? " AND priority = ?" : "";
+  const extra = o.priority ? [o.priority] : [];
+  return v67(async () => {
+    const released = await dbSelect<ReleasedTest>(
+      `SELECT name, ordered_at, collected_at, verified_at FROM clinic_orders
+       WHERE tenant_id = ? AND kind = 'lab' AND deleted_at IS NULL AND lab_visit_id IS NOT NULL AND status = 'reported'
+         AND substr(verified_at, 1, 10) BETWEEN ? AND ?${priority}
+       ORDER BY verified_at DESC LIMIT ${TURNAROUND_LIMIT + 1}`,
+      [tenantId, o.from, o.to, ...extra]
+    );
+    const [w] = await dbSelect<{ n: number; oldest: string | null }>(
+      `SELECT COUNT(*) AS n, MIN(ordered_at) AS oldest FROM clinic_orders
+       WHERE tenant_id = ? AND kind = 'lab' AND deleted_at IS NULL AND lab_visit_id IS NOT NULL AND status IN ('ordered', 'collected', 'performed')${priority}`,
+      [tenantId, ...extra]
+    );
+    return { released: released.slice(0, TURNAROUND_LIMIT), cut: released.length > TURNAROUND_LIMIT, open: Number(w?.n) || 0, oldestOpen: w?.oldest ?? null };
+  });
+}
+
 /** A lab bill's lines (its tests). */
 export async function labBillLines(invoiceId: string): Promise<ClinicOrder[]> {
   return clinicOrdersRepo.list({ where: "invoice_id = ? AND status != 'cancelled'", params: [invoiceId], orderBy: "order_no ASC" });
@@ -312,7 +386,8 @@ export interface LabDayStats {
 export async function labDayStats(date = localDate()): Promise<LabDayStats> {
   const tenantId = requireCurrentTenantId();
   return v67(async () => {
-    const [w] = await dbSelect<{ visits: number }>(`SELECT COUNT(*) AS visits FROM lab_visits WHERE tenant_id = ? AND deleted_at IS NULL AND substr(created_at, 1, 10) = ?`, [tenantId, date]);
+    // created_at is stamped in UTC: the local day's own hours, not its UTC date.
+    const [w] = await dbSelect<{ visits: number }>(`SELECT COUNT(*) AS visits FROM lab_visits WHERE tenant_id = ? AND deleted_at IS NULL AND created_at >= ? AND created_at < ?`, [tenantId, ...localDayUtcRange(date)]);
     const [o] = await dbSelect<{ tests: number; released: number }>(
       `SELECT COUNT(*) AS tests, SUM(CASE WHEN status = 'reported' THEN 1 ELSE 0 END) AS released FROM clinic_orders
        WHERE tenant_id = ? AND deleted_at IS NULL AND lab_visit_id IS NOT NULL AND status != 'cancelled' AND substr(ordered_at, 1, 10) = ?`, [tenantId, date]

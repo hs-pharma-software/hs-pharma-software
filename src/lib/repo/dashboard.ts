@@ -6,6 +6,7 @@ import { nextDay } from "../dayBounds";
 import { notServiceSql, splitYearTax, type YearTaxReturn, type YearTaxSale } from "../pra/services";
 import { CARRIED_PRODUCTS } from "../carriedProducts";
 import { cachedForHours } from "../cachedForHours";
+import { maySeePurchases } from "../purchaseAccess";
 
 function currentTenantId(): string | null {
   return useAuthStore.getState().currentTenant?.id ?? null;
@@ -239,8 +240,9 @@ export interface TodaySummary {
   sales: number;
   invoiceCount: number;
   expenses: number;
-  cashIn: number;
-  cashOut: number;
+  /** Null for a login without access to purchases: the figure would be wrong without them. */
+  cashIn: number | null;
+  cashOut: number | null;
 }
 
 /** Today's figures. "Today" is the business's own (local) date, as invoices
@@ -254,6 +256,8 @@ export async function getTodaySummary(today: string = localDate()): Promise<Toda
   const day = `date >= ? AND date < ?`;
   const dayArgs = [today, nextDay(today)];
   const one = async (sql: string, params: unknown[]) => Number((await dbSelect<{ n: number | null }>(sql, params))[0]?.n ?? 0) || 0;
+  // A login without purchases is refused those reads: they are not asked, and the cash figures that need them are left out.
+  const purchases = maySeePurchases();
   const [salesRows, expenses, register, salePaid, refunds, purchasePaid, purchaseRefunds, received, paidOut] = await Promise.all([
     dbSelect<{ sales: number | null; n: number | null }>(
       `SELECT COALESCE(SUM(CASE WHEN COALESCE(is_return, 0) = 0 THEN COALESCE(total, 0) ELSE -COALESCE(total, 0) END), 0) AS sales,
@@ -273,8 +277,8 @@ export async function getTodaySummary(today: string = localDate()): Promise<Toda
          AND COALESCE(is_memorized, 0) = 0 AND COALESCE(is_quotation, 0) = 0 AND ${day}`, [t, ...dayArgs]),
     one(`SELECT COALESCE(SUM(paid), 0) AS n FROM invoices WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 1
          AND COALESCE(is_quotation, 0) = 0 AND ${day}`, [t, ...dayArgs]),
-    one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM purchases WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 0 AND ${day}`, [t, ...dayArgs]),
-    one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM purchases WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 1 AND ${day}`, [t, ...dayArgs]),
+    purchases ? one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM purchases WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 0 AND ${day}`, [t, ...dayArgs]) : 0,
+    purchases ? one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM purchases WHERE deleted_at IS NULL AND tenant_id = ? AND COALESCE(is_return, 0) = 1 AND ${day}`, [t, ...dayArgs]) : 0,
     one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM ledger_adjustments WHERE deleted_at IS NULL AND tenant_id = ? AND party_type = 'customer' AND ${day}`, [t, ...dayArgs]),
     one(`SELECT COALESCE(SUM(paid_amount), 0) AS n FROM ledger_adjustments WHERE deleted_at IS NULL AND tenant_id = ? AND party_type IN ('supplier', 'staff') AND ${day}`, [t, ...dayArgs]),
   ]);
@@ -284,7 +288,7 @@ export async function getTodaySummary(today: string = localDate()): Promise<Toda
     sales: Number(salesRows[0]?.sales ?? 0),
     invoiceCount: Number(salesRows[0]?.n ?? 0),
     expenses,
-    cashIn,
-    cashOut,
+    cashIn: purchases ? cashIn : null,
+    cashOut: purchases ? cashOut : null,
   };
 }

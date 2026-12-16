@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { serverJson } from "@/lib/serverMode";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** A login's recovery email and mobile (used by "Forgot password"). For your
  * own login the current password is asked; owners and the Super Admin set
@@ -44,7 +45,7 @@ export function RecoveryContact({ userId, self, compact = false, onSaved }: { us
     }
   }
 
-  if (!c) return msg ? <p className="text-xs text-rose-700">{msg.text}</p> : <p className="text-xs text-neutral-400">Loading…</p>;
+  if (!c) return msg ? <p className="text-xs text-rose-700">{msg.text}</p> : <Skeleton rows={2} />;
   const id = userId ?? "self";
   return (
     <div className="space-y-2 text-xs">

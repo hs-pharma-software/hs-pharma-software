@@ -14,6 +14,7 @@ import { VisitChecklist, VitalsPanel } from "./EpisodeRecord";
 import type { FormDef } from "@/config/forms";
 import type { FormRecord, HospitalEpisode, SurgeryBooking } from "@/lib/types-hospital";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 type Row = { def: FormDef; records: FormRecord[]; canCreate: boolean; canFinalize: boolean };
 
@@ -44,7 +45,7 @@ export function TheatreRecord({ bookingId, onClose }: { bookingId: string; onClo
   const missing = rows.filter((r) => r.def.onePerEpisode && !r.records.some((x) => x.status !== "draft")).length;
   return (
     <Modal title={booking ? `Theatre record · ${booking.surgery_name}` : "Theatre record"} onClose={onClose} width="max-w-5xl">
-      {!booking || !episode || !patient ? <p className="text-sm text-neutral-400">Loading…</p> : (
+      {!booking || !episode || !patient ? <Skeleton rows={3} /> : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
             <span><b className="text-neutral-800">{patient.name}</b> · {patient.mr_no}</span>

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { getLowStockForOrder, type LowStockOrderRow } from "@/lib/repo/orders";
 import { productsRepo } from "@/lib/repo/products";
 import type { Product } from "@/lib/types";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** Reorder list: every product at/below the low-stock threshold, with a
  * per-row "Add to Purchase" button and a bulk "Add Selected" action - both
@@ -87,7 +88,7 @@ export function LowStockPanel({
       </div>
 
       {loading ? (
-        <p className="px-4 py-6 text-center text-sm text-neutral-400">Loading...</p>
+        <Skeleton rows={4} className="px-4" />
       ) : rows.length === 0 ? (
         <p className="px-4 py-6 text-center text-sm text-neutral-400">
           Nothing low on stock right now - every product is above its reorder threshold.

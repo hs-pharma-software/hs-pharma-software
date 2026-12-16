@@ -10,11 +10,14 @@ import { useAuthStore } from "@/store/authStore";
 import { patientsRepo } from "@/lib/repo/clinic";
 import type { ClinicPatient } from "@/lib/types-clinic";
 import PatientFormModal from "./PatientFormModal";
+import { Skeleton } from "@/components/haseena/Skeleton";
+import { useFindFromSearch } from "@/lib/haseena/findOnPage";
 
 export default function PatientsPage() {
   const tenantId = useAuthStore((s) => s.currentTenant?.id ?? null);
   const [patients, setPatients] = useState<ClinicPatient[]>([]);
   const [search, setSearch] = useState("");
+  useFindFromSearch(setSearch);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ClinicPatient | null>(null);
   const tauriReady = useIsTauri();
@@ -64,7 +67,7 @@ export default function PatientsPage() {
         <Input placeholder="Search by name, phone or MRN…" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-md" />
       </div>
       {!tauriReady ? (
-        <p className="p-6 text-sm text-neutral-400">Loading…</p>
+        <Skeleton rows={4} className="px-4" />
       ) : (
         <DataTable columns={columns} rows={filtered} emptyMessage="No patients found." onRowClick={(p) => { setEditing(p); setModalOpen(true); }} />
       )}

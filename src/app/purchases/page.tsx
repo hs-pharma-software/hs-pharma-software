@@ -18,6 +18,7 @@ import { can, useCan, NO_PERMISSION_MESSAGE } from "@/lib/actionPermissions";
 import { isTauri, useIsTauri } from "@/lib/platform";
 import { useAppStore } from "@/store/appStore";
 import { notify } from "@/lib/notify";
+import { holdToDelete, holdToDeleteWithReason } from "@/lib/haseena/confirmDelete";
 
 export default function PurchasesPage() {
   const [rows, setRows] = useState<PurchaseListRow[]>([]);
@@ -42,8 +43,8 @@ export default function PurchasesPage() {
 
   async function handleDelete(row: PurchaseListRow) {
     if (!can("purchase.delete")) return notify(NO_PERMISSION_MESSAGE);
-    const reason = window.prompt(
-      `Delete purchase #${row.purchase_no ?? ""}? Its received stock will be taken back out. Reason:`
+    const reason = await holdToDeleteWithReason(
+      `Delete purchase #${row.purchase_no ?? ""}? Its received stock will be taken back out.`
     );
     if (reason === null) return;
     setDeletingId(row.id);
@@ -180,7 +181,7 @@ export default function PurchasesPage() {
                     type="button"
                     title="Delete draft"
                     onClick={async () => {
-                      if (!window.confirm("Delete this draft?")) return;
+                      if (!(await holdToDelete(`Delete the draft "${d.title || "Untitled draft"}", saved ${new Date(d.updated_at).toLocaleString()}?`))) return;
                       await deleteDraft(d.id);
                       setDrafts(await listPurchaseDrafts());
                     }}

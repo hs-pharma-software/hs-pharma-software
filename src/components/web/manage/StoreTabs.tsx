@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { useFormTabs } from "@/store/formTabsStore";
 import type { StoreSettings } from "@/lib/web/sections";
 import { ImageField, Note, Pill, Toggle, card, errText, inputCls, labelCls, webCall } from "./shared";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const rs = (n: number) => `Rs ${n.toLocaleString("en-PK", { maximumFractionDigits: 2 })}`;
 
@@ -104,7 +105,7 @@ export function ProductsTab({ tenantId, pharmacy = false }: { tenantId?: string;
         <Toggle id="pt-only" checked={onlyListed} onChange={setOnlyListed} label="Only products online" />
       </div>
       {error && <Note kind="error">{error}</Note>}
-      {!rows ? <p className="text-sm text-neutral-500">Loading…</p> : !rows.length ? <p className="py-4 text-center text-sm text-neutral-400">No products found.</p> : (
+      {!rows ? <Skeleton rows={3} /> : !rows.length ? <p className="py-4 text-center text-sm text-neutral-400">No products found.</p> : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-neutral-500"><tr><th className="py-1.5 pr-2 font-medium">Product</th><th className="py-1.5 pr-2 text-right font-medium">Stock</th><th className="py-1.5 pr-2 text-right font-medium">Price online</th><th className="py-1.5 pr-2 font-medium">Online</th><th className="py-1.5 font-medium"><span className="sr-only">Edit</span></th></tr></thead>
@@ -217,7 +218,7 @@ export function OrdersTab({ tenantId }: { tenantId?: string }) {
       {view === "requests" ? <RequestsList tenantId={tenantId} /> : (
         <div className={card}>
           {error && <Note kind="error">{error}</Note>}
-          {!rows ? <p className="text-sm text-neutral-500">Loading…</p> : !rows.length ? <p className="py-6 text-center text-sm text-neutral-400">No orders here.</p> : (
+          {!rows ? <Skeleton rows={3} /> : !rows.length ? <p className="py-6 text-center text-sm text-neutral-400">No orders here.</p> : (
             <ul className="divide-y divide-neutral-100">
               {rows.map((r) => (
                 <li key={r.id} className="py-2">
@@ -251,7 +252,7 @@ function OrderDetail({ id, tenantId, onChanged }: { id: string; tenantId?: strin
     setMsg(null);
     try { await webCall(action, { id, ...body }, tenantId); setMsg({ ok: true, text: ok }); setNote(""); load(); onChanged(); } catch (e) { setMsg({ ok: false, text: errText(e) }); }
   };
-  if (!o) return msg ? <Note kind="error">{msg.text}</Note> : <p className="py-2 text-xs text-neutral-500">Loading…</p>;
+  if (!o) return msg ? <Note kind="error">{msg.text}</Note> : <Skeleton rows={2} />;
   const fileUrl = (fid: string) => `/api/web/file/?id=${encodeURIComponent(fid)}${tenantId ? `&tenantId=${encodeURIComponent(tenantId)}` : ""}`;
   return (
     <div className="mt-2 space-y-3 rounded-xl bg-neutral-50 p-3 text-sm">
@@ -304,7 +305,7 @@ function RequestsList({ tenantId }: { tenantId?: string }) {
   const [rows, setRows] = useState<{ id: string; kind: string; name: string; phone: string | null; email: string | null; message: string | null; data: Record<string, string>; status: string; createdAt: string }[] | null>(null);
   const load = useCallback(() => { webCall<typeof rows>("requests", {}, tenantId).then(setRows).catch(() => setRows([])); }, [tenantId]);
   useEffect(load, [load]);
-  if (!rows) return <p className="text-sm text-neutral-500">Loading…</p>;
+  if (!rows) return <Skeleton rows={3} />;
   return (
     <div className={card}>
       {!rows.length ? <p className="py-6 text-center text-sm text-neutral-400">No messages or requests yet.</p> : (

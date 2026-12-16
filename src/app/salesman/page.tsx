@@ -13,6 +13,7 @@ import { listUsersForTenant } from "@/lib/repo/users";
 import { useAuthStore } from "@/store/authStore";
 import type { UserAccount } from "@/lib/types2";
 import { FormError } from "@/components/ui/FormError";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -106,7 +107,7 @@ export default function SalesmanPage() {
       )}
 
       {!tauriReady ? (
-        <p className="p-6 text-sm text-neutral-400">Loading…</p>
+        <Skeleton rows={4} className="px-4" />
       ) : (
         <>
           <DataTable columns={columns} rows={rows} onRowClick={(r) => setEditing(r)} emptyMessage="No salesmen yet. Add one to put invoices on them." />

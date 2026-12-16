@@ -10,6 +10,7 @@ import { BookingDetailModal, STATUS_CLS } from "@/components/banquet/BookingDeta
 import { isTauri } from "@/lib/platform";
 import { localDate } from "@/lib/localDate";
 import { listBookings, slotLabel, type BookingRow, type BookingStatus } from "@/lib/repo/banquet";
+import { useFindFromSearch } from "@/lib/haseena/findOnPage";
 
 const money = (n: number) => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
 
@@ -17,6 +18,7 @@ const money = (n: number) => Number(n || 0).toLocaleString(undefined, { maximumF
 export default function BookingsPage() {
   const [rows, setRows] = useState<BookingRow[]>([]);
   const [term, setTerm] = useState("");
+  useFindFromSearch(setTerm);
   const [view, setView] = useState<"upcoming" | "past" | BookingStatus | "all">("upcoming");
   const [open, setOpen] = useState<string | null>(null);
 

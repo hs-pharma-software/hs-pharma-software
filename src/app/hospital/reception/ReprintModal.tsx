@@ -5,6 +5,7 @@ import { Printer } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Input } from "@/components/ui/Field";
 import { recentReceiptsFor, type RecentReceiptRow } from "@/lib/repo/receptionFees";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const rs = (n: number) => Number(n).toLocaleString("en-PK", { maximumFractionDigits: 0 });
 
@@ -32,7 +33,7 @@ export function ReprintModal({ onClose, onSelect }: { onClose: () => void; onSel
       <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search patient, mobile, MR or receipt number…" aria-label="Search receipts" autoFocus />
       {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
       <div className="mt-3 max-h-[28rem] overflow-y-auto rounded-xl ring-1 ring-black/[0.06]">
-        {loading ? <p className="p-4 text-sm text-neutral-400">Loading receipts…</p> : !error && rows.length === 0 ? <p className="p-4 text-sm text-neutral-400">No recent receipts found.</p> : rows.map((r) => (
+        {loading ? <Skeleton rows={3} label="Loading receipts" className="px-4" /> : !error && rows.length === 0 ? <p className="p-4 text-sm text-neutral-400">No recent receipts found.</p> : rows.map((r) => (
           <button key={r.episodeId} type="button" onClick={() => onSelect(r.episodeId)}
             className="block w-full border-b border-neutral-100 px-3 py-2 text-left last:border-0 hover:bg-neutral-50">
             <span className="font-medium">{r.patientName}</span>

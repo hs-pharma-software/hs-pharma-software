@@ -11,9 +11,9 @@ import type { SubscriptionPlan } from "@/lib/types2";
 import { PlanAddonsCard } from "@/components/admin/PlanAddonsCard";
 import { getGlobalSetting, setGlobalSetting } from "@/lib/repo/settings";
 import { businessType } from "@/config/businessTypes";
+// Platform rule: lock a business once its plan and grace period have ended (off by default).
+import { ENFORCE_EXPIRY_SETTING } from "@/lib/subscription";
 
-/** Platform rule: lock a business once its plan and grace period have ended (off by default). */
-export const ENFORCE_EXPIRY_SETTING = "platform.enforce_expiry";
 const typesOf = (p: SubscriptionPlan) => { try { const v = p.business_types ? JSON.parse(p.business_types) : []; return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
 
 export default function SubscriptionPlansPage() {

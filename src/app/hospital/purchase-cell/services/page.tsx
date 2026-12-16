@@ -14,6 +14,7 @@ import {
 } from "@/lib/repo/vendors";
 import { FormError } from "@/components/ui/FormError";
 import { notify } from "@/lib/notify";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 const card = "rounded-2xl bg-white p-5 shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04]";
 const money = (n: number) => Number(n).toLocaleString("en-PK", { maximumFractionDigits: 2 });
@@ -37,7 +38,7 @@ export default function ServiceBillsPage() {
   useEffect(() => { void reload(); }, [from, to, status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function remove(b: ServiceBillRow) {
-    if (!window.confirm(`Delete bill ${b.bill_no} of ${b.vendor_name}?`)) return;
+    if (!(await holdToDelete(`Delete bill ${b.bill_no} of ${b.vendor_name}?`))) return;
     try { await deleteServiceBill(b.id); await reload(); } catch (e) { notify(msg(e)); }
   }
   const sum = rows.reduce((a, r) => ({ total: a.total + Number(r.total), balance: a.balance + Number(r.balance) }), { total: 0, balance: 0 });

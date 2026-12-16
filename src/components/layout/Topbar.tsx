@@ -16,6 +16,9 @@ import { DesktopSyncPill } from "./DesktopSyncPill";
 import { STANDALONE } from "@/lib/edition";
 import { useDesktopStatus } from "@/lib/desktopBridge";
 import { FormError } from "@/components/ui/FormError";
+import { ThemeModeButton, ThemeModePicker } from "@/components/haseena/DarkMode";
+import { SearchTrigger } from "@/components/haseena/SearchPalette";
+import { AlertsBell } from "@/components/haseena/AlertsBell";
 
 export function Topbar() {
   const online = useAppStore((s) => s.online);
@@ -27,6 +30,7 @@ export function Topbar() {
   const [showStatus, setShowStatus] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const logout = useAuthStore((s) => s.logout);
+  const hasTenant = useAuthStore((s) => Boolean(s.currentTenant));
   // MAVIN desktop app: its own connection and sync state in this spot.
   const desktop = useDesktopStatus();
 
@@ -53,6 +57,9 @@ export function Topbar() {
           <Image src="/mavin-header.png" alt="MAVIN.pk" width={1405} height={361} priority className="hidden h-8 w-auto object-contain sm:block sm:h-10" />
         </motion.div>
       </div>
+
+      {/* App-wide search, for a signed-in business. */}
+      {hasTenant && <div className="flex min-w-0 flex-1 justify-end md:justify-center md:px-3"><SearchTrigger /></div>}
 
       {/* Tight on a phone so every control fits in 390px. */}
       <div className="flex shrink-0 items-center gap-1 sm:gap-3">
@@ -132,6 +139,8 @@ export function Topbar() {
         </div>}
 
         <UpdateChecker />
+        <AlertsBell />
+        <ThemeModeButton />
         <motion.button
           whileHover={{ scale: 1.08 }}
           whileTap={{ scale: 0.94 }}
@@ -174,6 +183,9 @@ export function Topbar() {
                       <Calculator size={16} /> Calculator
                     </button>
                     <InstallAppButton className="flex min-h-10 items-center gap-2 rounded-lg border border-neutral-200 px-3 text-sm text-neutral-700" />
+                  </div>
+                  <div className="mb-3 border-b border-neutral-100 pb-3">
+                    <ThemeModePicker />
                   </div>
                   <ProfilePanel
                     onClose={() => setShowAccount(false)}

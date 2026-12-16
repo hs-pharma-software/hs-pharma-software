@@ -9,6 +9,7 @@ import { pick, useT } from "@/lib/i18n";
 import { electric, errorText } from "@/lib/electric";
 import type { EsProduct } from "@/lib/electric/store";
 import { Err, EsGuard, Id, Note, PageTitle, Txt, money, useLoad } from "@/components/electric/ui";
+import { useFindFromSearch } from "@/lib/haseena/findOnPage";
 
 export default function ProductsPage() {
   return (
@@ -23,6 +24,7 @@ const PRODUCT_TYPES = ["general", "electrical", "cable", "solar_panel", "inverte
 function Products() {
   const t = useT();
   const [search, setSearch] = useState("");
+  useFindFromSearch(setSearch);
   const [categoryId, setCategoryId] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [stockFilter, setStockFilter] = useState<"" | "low" | "out">("");

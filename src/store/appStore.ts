@@ -35,6 +35,8 @@ interface AppState {
   setPendingCount: (n: number) => void;
   setLastError: (message: string | null) => void;
   toggleSidebar: () => void;
+  /** The menu closed to icons (components/layout/MenuRail.tsx). */
+  setSidebarCollapsed: (collapsed: boolean) => void;
   setSidebarMobileOpen: (open: boolean) => void;
   setPendingAction: (action: PendingAction, rxId?: string | null) => void;
   setCalculatorOpen: (open: boolean) => void;
@@ -60,6 +62,7 @@ export const useAppStore = create<AppState>((set) => ({
   setPendingCount: (pendingCount) => set({ pendingCount }),
   setLastError: (lastError) => set({ lastError }),
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+  setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
   setSidebarMobileOpen: (sidebarMobileOpen) => set({ sidebarMobileOpen }),
   setPendingAction: (pendingAction, rxId = null) => set({ pendingAction, pendingRxId: rxId }),
   setCalculatorOpen: (calculatorOpen) => set({ calculatorOpen }),

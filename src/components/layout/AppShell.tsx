@@ -23,6 +23,9 @@ import { PraBackground } from "@/components/restaurant/PraBackground";
 import { LanguageSync } from "@/components/electric/LanguageSync";
 import { subscriptionPhase, trialState } from "@/lib/subscription";
 import { TrialNotice } from "./TrialNotice";
+import { SearchPalette } from "@/components/haseena/SearchPalette";
+import { BriefingCard } from "@/components/haseena/BriefingCard";
+import { homePathFor } from "@/lib/haseena/family";
 import { BranchModeNotice } from "@/components/branches/BranchSwitcher";
 import { STANDALONE } from "@/lib/edition";
 import { StandaloneLicenseBanner } from "@/components/standalone/StandaloneLicenseBanner";
@@ -76,6 +79,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Mavin Pharmacy Offline: no online assistant, no PRA. */}
       {currentTenant && !subscriptionLocked && !STANDALONE && <AssistantChat />}
       {currentTenant && !subscriptionLocked && <FormTabsHost />}
+      {currentTenant && !subscriptionLocked && <SearchPalette />}
       {currentTenant && !subscriptionLocked && !STANDALONE && <PraBackground />}
       <LanguageSync />
       <Topbar />
@@ -122,7 +126,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </p>
             </div>
           ) : (
-            <PageTransition>{children}</PageTransition>
+            <>
+              {/* Today's briefing, at the top of this business's home page. */}
+              {currentTenant && (pathname.replace(/\/+$/, "") || "/") === homePathFor(typeId) && <BriefingCard />}
+              <PageTransition>{children}</PageTransition>
+            </>
           )}
         </main>
       </div>

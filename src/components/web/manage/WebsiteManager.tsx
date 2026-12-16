@@ -9,6 +9,7 @@ import { ProductsTab, OrdersTab, StoreSettingsCard } from "./StoreTabs";
 import { DomainsTab } from "./DomainsTab";
 import { businessType } from "@/config/businessTypes";
 import { ImageField, Note, card, errText, inputCls, labelCls, useUnsavedGuard, webCall } from "./shared";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** Settings > Website: everything a business does with its website and store.
  * `tenantId` is passed only when the Super Admin opens a business's website. */
@@ -50,7 +51,7 @@ export function WebsiteManager({ tenantId }: { tenantId?: string }) {
     } catch (e) { setError(errText(e)); }
   }
 
-  if (!o) return error ? <Note kind="error">{error}</Note> : <p className="text-sm text-neutral-500">Loading…</p>;
+  if (!o) return error ? <Note kind="error">{error}</Note> : <Skeleton rows={3} />;
   const s = o.site;
   if (!s) return <Note kind="info">The website and online store are not switched on for this business. The administrator switches them on from the business&apos;s settings.</Note>;
   const liveUrl = s.subdomain ? `https://${s.subdomain}.${o.platformDomain}` : null;
@@ -248,7 +249,7 @@ function HistoryTab({ tenantId, onChanged }: { tenantId?: string; onChanged: () 
     <div className={card}>
       <p className="mb-2 text-sm font-semibold text-neutral-800">Published versions</p>
       {msg && <div className="mb-2"><Note kind={msg.ok ? "ok" : "error"}>{msg.text}</Note></div>}
-      {!rows ? <p className="text-sm text-neutral-500">Loading…</p> : !rows.length ? <p className="text-sm text-neutral-500">Nothing published yet.</p> : (
+      {!rows ? <Skeleton rows={3} /> : !rows.length ? <p className="text-sm text-neutral-500">Nothing published yet.</p> : (
         <ul className="divide-y divide-neutral-100 text-sm">
           {rows.map((r, i) => (
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">

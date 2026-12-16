@@ -142,6 +142,16 @@ export const SITE_PRODUCTS: SiteProduct[] = [
     ],
   },
   {
+    slug: "print-shop-pos", typeId: "print_shop", name: "Print Shop POS", group: "Retail", cta: "demo",
+    headline: "Counter billing for printing, photocopy and stationery shops.",
+    intro: "For print and photostat shops: bill printing, photocopy, binding and lamination as services, sell stationery from stock, and keep the cash register and expenses in one place.",
+    setup: [...COMMON_SETUP, FBR_SETUP],
+    faqs: [
+      { q: "Can customers send their prints from their phone?", a: "That is Printly by Mavin, a separate service that is still being prepared. It is not part of this system yet." },
+      OFFLINE_FAQ, FBR_FAQ,
+    ],
+  },
+  {
     slug: "clinic-management", typeId: "clinic", name: "Clinic Management", group: "Healthcare", cta: "pilot",
     headline: "Consultation and procedure billing for clinics.",
     intro: "For independent clinics and small medical centres: walk-ins or appointments, a queue, consultation and procedure billing, receipts and daily cash closing. The clinic service master is still in development, so we start with a pilot.",

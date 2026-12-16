@@ -11,6 +11,7 @@ import { STORES, storeLabel, type StoreId } from "@/config/hospitalStores";
 import { createIndent, myIndentBook, myIndents, receiveIndent, returnIndentItems, type IndentBook, type IndentWithItems } from "@/lib/repo/storeIndents";
 import type { Product } from "@/lib/types";
 import { FormError } from "@/components/ui/FormError";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const card = "rounded-2xl bg-white p-5 shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04]";
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -34,7 +35,7 @@ export default function IndentBookPage() {
   useEffect(() => { void reload(); }, []);
   const act = async (fn: () => Promise<unknown>) => { try { setError(null); await fn(); await reload(); } catch (e) { setError(msg(e)); } };
 
-  if (book === undefined) return <p className="p-6 text-sm text-neutral-400">Loading…</p>;
+  if (book === undefined) return <Skeleton rows={4} className="px-4" />;
   return (
     <div>
       <PageHeader title={book ? `Indent Book ${book.book_no}` : "Indent Book"} />

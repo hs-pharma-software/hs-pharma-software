@@ -9,6 +9,7 @@ import { notify } from "@/lib/notify";
 import { card, EpAdminFrame, msg } from "@/components/admin/eprocurement/EpAdmin";
 import { epCategories, epCategoryActive, epDeleteCategory, epSaveCategory } from "@/lib/eprocurementAdminClient";
 import type { EpCategory } from "@/lib/vendorProfile";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 const KINDS: { kind: "supplier" | "services"; title: string; hint: string }[] = [
   { kind: "supplier", title: "Supplier (goods)", hint: "What suppliers sell" },
@@ -69,7 +70,7 @@ function KindColumn({ kind, title, hint, rows, loading, onChanged }: { kind: "su
                 </label>
                 <button type="button" aria-label={`Rename ${r.name}`} onClick={() => setEditing({ id: r.id, name: r.name })} className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"><Pencil size={14} /></button>
                 <button type="button" aria-label={`Delete ${r.name}`} disabled={busy !== null}
-                  onClick={() => { if (window.confirm(`Delete "${r.name}"? Vendors who chose it keep it on their record.`)) void act(r.id, () => epDeleteCategory(r.id), "Deleted."); }}
+                  onClick={() => void holdToDelete(`Delete "${r.name}"? Vendors who chose it keep it on their record.`).then((ok) => { if (ok) void act(r.id, () => epDeleteCategory(r.id), "Deleted."); })}
                   className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={14} /></button>
               </>}
             </li>

@@ -15,6 +15,7 @@ import {
 } from "@/lib/repo/radiologyPortal";
 import { DicomEliteNotice, Panel, errMsg } from "@/components/hospital/radiology/common";
 import { notify } from "@/lib/notify";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 const CONNECTION = {
   online: { label: "Online", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
@@ -113,7 +114,7 @@ export default function MachinesPage() {
                 {dicom && <Button variant="secondary" onClick={() => void issueKey(m)}><KeyRound size={14} />{m.api_key_hint ? "New key" : "Create key"}</Button>}
                 {m.api_key_hint && <Button variant="ghost" onClick={() => { if (window.confirm(`Revoke the key of ${m.name}? The machine can no longer reach the API.`)) void run(() => revokeMachineKey(m.id)); }}>Revoke key</Button>}
                 {dicom && <Button variant="ghost" onClick={() => void recentDicomEvents(m.id).then((rows) => setEvents({ machine: m, rows }))}>Messages</Button>}
-                <Button variant="danger" onClick={() => { if (window.confirm(`Delete machine ${m.name}?`)) void run(() => deleteMachine(m.id)); }}><Trash2 size={14} />Delete</Button>
+                <Button variant="danger" onClick={() => void holdToDelete(`Delete machine ${m.name}?`).then((ok) => { if (ok) void run(() => deleteMachine(m.id)); })}><Trash2 size={14} />Delete</Button>
               </div>
             </Panel>
           );

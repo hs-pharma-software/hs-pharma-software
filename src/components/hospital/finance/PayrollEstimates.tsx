@@ -19,6 +19,7 @@ import { useAuthStore, type SessionTenant, type SessionUser } from "@/store/auth
 import { Button } from "@/components/ui/Button";
 import { FormError } from "@/components/ui/FormError";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 type EstimateInput = Parameters<typeof calculateMonthlySalary>[0];
 
@@ -93,7 +94,7 @@ export function PayrollEstimates({ kind }: { kind: "staff" | "doctors" }) {
           <Field label="Search"><Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, employee ID or department" /></Field>
         </div>
         {!validMonth && <p role="alert" className="text-sm text-rose-700">Choose a valid month.</p>}
-        {!current ? <p className="text-sm text-neutral-500">Loading payroll estimates...</p>
+        {!current ? <Skeleton rows={3} label="Loading payroll estimates" />
           : current.error ? <p role="alert" className="text-sm text-rose-700">{current.error}</p>
           : !shown.length ? <p className="text-sm text-neutral-500">No matching staff.</p>
           : <div className="overflow-x-auto rounded-xl bg-white p-4 shadow-sm">
@@ -355,7 +356,7 @@ function SalaryEstimateModal({ staff, month, kind, onSaved, onClose }: { staff: 
               <Field label="From"><Input type="date" value={shareFrom} onChange={(e) => setShareFrom(e.target.value)} /></Field>
               <Field label="To"><Input type="date" value={shareTo} onChange={(e) => setShareTo(e.target.value)} /></Field>
             </div>}
-            {!doctorSummary ? <p className="mt-2 text-neutral-500">Loading doctor performance…</p> : <>
+            {!doctorSummary ? <Skeleton rows={3} label="Loading doctor performance" /> : <>
               <p className="mt-2">Tests ordered: <b>{doctorSummary.testsOrdered}</b> · Doctor shares: <b>{money(doctorSummary.total)}</b></p>
               <p className="text-xs text-neutral-600">Consultations {money(doctorSummary.consultation)} · Services {money(doctorSummary.services)} · Tests ordered share {money(doctorSummary.ordered)} · Surgeries {money(doctorSummary.surgery)}</p>
               <p className="text-xs text-neutral-500">{shareFrom} to {shareTo}</p>

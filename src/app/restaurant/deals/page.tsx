@@ -10,6 +10,7 @@ import { restaurant } from "@/lib/restaurant";
 import type { DealComponent, PriceOption } from "@/lib/restaurant/engine";
 import { Badge, Note, RestGuard, money, useAction, useLoad } from "@/components/restaurant/ui";
 import { ScheduleFields, scheduleText } from "@/components/restaurant/schedule";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 export default function DealsPage() {
   return (
@@ -118,7 +119,7 @@ function DealModal({ deal, menu, onClose, onSaved }: { deal: Partial<Deal>; menu
       </div>
       {act.error && <div className="mt-3"><Note tone="rose">{act.error}</Note></div>}
       <div className="mt-4 flex justify-between border-t border-neutral-100 pt-3">
-        {deal.id ? <Button variant="danger" onClick={async () => { if (window.confirm("Delete this deal?")) { const r = await act.run(() => restaurant.deleteDeal(deal.id!)); if (r) onSaved(); } }}>Delete</Button> : <span />}
+        {deal.id ? <Button variant="danger" onClick={async () => { if (await holdToDelete(`Delete the deal "${deal.name}"?`)) { const r = await act.run(() => restaurant.deleteDeal(deal.id!)); if (r) onSaved(); } }}>Delete</Button> : <span />}
         <div className="flex gap-2">
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" disabled={act.busy} onClick={async () => { const r = await act.run(() => restaurant.saveDeal({ ...f, items: comps.filter((c) => c.menu_item_id) } as never)); if (r) onSaved(); }}>Save</Button>

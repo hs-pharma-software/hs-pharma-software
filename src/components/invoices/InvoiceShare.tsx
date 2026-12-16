@@ -9,6 +9,7 @@ import { SERVER_DB } from "@/lib/serverMode";
 import { canShareFiles, fetchInvoicePdf, normalizePhone, saveBlob, whatsappInfo, type WhatsAppInfo } from "@/lib/invoiceShare";
 import { desktopCall, useDesktopStatus } from "@/lib/desktopBridge";
 import { invoicesRepo } from "@/lib/repo/invoices";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** Which sharing actions this login has (Super Admin switch + owner's staff setting). */
 export function useInvoiceShare() {
@@ -141,7 +142,7 @@ export function WhatsAppShareDialog({ invoiceId, onClose, deliveryChallan = fals
   const check = phone ? normalizePhone(phone) : null;
   return (
     <Modal title={`Send ${documentName} ${info?.invoiceNo != null ? `#${info.invoiceNo} ` : ""}on WhatsApp`} onClose={onClose} width="max-w-md">
-      {!info && !error ? <p className="py-6 text-center text-sm text-neutral-500">Loading…</p> : (
+      {!info && !error ? <Skeleton rows={4} /> : (
         <div className="flex flex-col gap-3 text-sm">
           <label className="flex flex-col gap-1">
             <span className="text-xs font-medium text-neutral-600">Customer&apos;s WhatsApp number</span>

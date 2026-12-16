@@ -9,6 +9,7 @@ import { loadClinicTemplate, saveClinicTemplate, type ClinicPrintTemplate } from
 import { DESIGN_FAMILIES, LAB_REPORT_DESIGNS, labDesign, type DesignFamily, type LabReportDesign } from "@/lib/labReportDesigns";
 import { LabReportDocument, SAMPLE_LAB_REPORT } from "./LabReportDocument";
 import { loadLogo } from "@/lib/printTemplates";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** Previews show a QR like the real report (it points to no real report). */
 const SAMPLE_QR = "https://app.mavin.pk/lab-report/?t=sample";
@@ -76,7 +77,7 @@ export function LabReportTemplatesCard({ editable }: { editable: boolean }) {
         ))}
       </div>
 
-      {!previewT ? <p className="py-8 text-center text-sm text-neutral-400">Loading…</p> : (
+      {!previewT ? <Skeleton rows={4} /> : (
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {shown.map((x) => {
             const active = x.id === current.id;

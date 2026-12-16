@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { serverJson } from "@/lib/serverMode";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 interface Row {
   id: string;
@@ -74,7 +75,7 @@ export function FbrSubmissionsPanel() {
       </p>
       {msg && <p className="mb-2 rounded-lg bg-neutral-50 px-3 py-2 text-xs text-neutral-700">{msg}</p>}
       {rows === null ? (
-        <p className="text-xs text-neutral-400">Loading…</p>
+        <Skeleton rows={2} />
       ) : rows.length === 0 ? (
         <p className="text-xs text-neutral-400">{all ? "No submissions yet." : "Nothing needs attention."}</p>
       ) : (

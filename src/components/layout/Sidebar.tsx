@@ -12,6 +12,8 @@ import { businessType } from "@/config/businessTypes";
 import { visibleNavFor } from "@/config/navFilter";
 import { translate, useLang } from "@/lib/i18n";
 import { usePraContractor } from "@/lib/praClient";
+import { sectionIcon } from "@/config/navIcons";
+import { MenuRail, MenuToggle, RailEntry, useIconRail, type RailLink } from "./MenuRail";
 
 /** Strips trailing slashes so routes compare consistently regardless of
  * Next's `trailingSlash: true` static-export setting. */
@@ -52,6 +54,12 @@ function findActiveHref(pathname: string, items: NavItem[]): string | null {
   return matches.reduce((longest, candidate) => (candidate.length > longest.length ? candidate : longest));
 }
 
+/** A section's pages as one list for the closed menu; pages inside a group keep the group's name. */
+function pagesOf(children: NavChild[], label: (x: NavChild) => string, typeId: string, group?: string): RailLink[] {
+  return children.filter((c) => !c.onlyFor || c.onlyFor.includes(typeId))
+    .flatMap((c) => (c.children ? pagesOf(c.children, label, typeId, label(c)) : [{ label: label(c), href: c.href, group }]));
+}
+
 export function Sidebar() {
   const pathname = usePathname();
   const allowedModules = useAuthStore((s) => s.currentTenant?.allowedModules ?? null);
@@ -70,17 +78,19 @@ export function Sidebar() {
   // The expanded second-level group (e.g. Purchase Cell / Banks), by "parent/child".
   const activeSub = activeTop?.children?.find((c) => c.children && containsHref(c, activeHref));
   const [openSub, setOpenSub] = useState<string | null>(activeTop && activeSub ? `${activeTop.label}/${activeSub.label}` : null);
+  const icons = useIconRail();
 
   return (
     <aside
       aria-label="Menu"
       className={[
         // Mobile: fixed drawer sliding in from left, sits above overlay (z-40)
-        "fixed top-12 bottom-0 left-0 z-40 flex w-[min(18rem,85vw)] flex-col overflow-y-auto pb-safe text-sm text-neutral-200",
+        "fixed top-12 bottom-0 left-0 z-40 flex w-[min(18rem,85vw)] flex-col overflow-hidden pb-safe text-sm text-neutral-200",
         "transition-transform duration-300 ease-in-out",
         sidebarMobileOpen ? "translate-x-0" : "-translate-x-full",
         // Desktop: inline in the flex layout, always visible
-        "md:static md:top-auto md:bottom-auto md:z-auto md:h-full md:w-64 md:shrink-0",
+        "md:static md:top-auto md:bottom-auto md:z-auto md:h-full md:shrink-0",
+        icons ? "md:w-24" : "md:w-64",
         "md:translate-x-0 md:transition-none",
       ].join(" ")}
       style={{ background: "linear-gradient(to bottom, var(--sidebar-from), var(--sidebar-to))" }}
@@ -97,11 +107,33 @@ export function Sidebar() {
           <X size={15} />
         </button>
       </div>
-      <nav className="flex-1 py-1">
+      <MenuToggle icons={icons} />
+      {icons ? (
+        <nav className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1 [scrollbar-width:thin] [scrollbar-color:rgb(255_255_255/0.25)_transparent]">
+          <MenuRail path={pathname}>
+            {visibleNav.map((item) => {
+              const links = item.children ? pagesOf(item.children, label, typeId) : undefined;
+              return (
+                <RailEntry
+                  key={item.label}
+                  label={label(item)}
+                  icon={sectionIcon(item.moduleKey)}
+                  href={item.href}
+                  active={containsHref(item, activeHref)}
+                  links={links}
+                  activeHref={activeHref}
+                  activeSub={links?.find((l) => l.href === activeHref) ?? null}
+                />
+              );
+            })}
+          </MenuRail>
+        </nav>
+      ) : (
+      <nav className="min-h-0 flex-1 overflow-y-auto py-1 [scrollbar-width:thin] [scrollbar-color:rgb(255_255_255/0.25)_transparent]">
         {visibleNav.map((item) => {
           const isOpen = openLabel === item.label;
           const isActive = containsHref(item, activeHref);
-          const Icon = item.icon;
+          const { Icon, color } = sectionIcon(item.moduleKey);
 
           return (
             <div key={item.label} className="border-b border-white/5">
@@ -119,7 +151,7 @@ export function Sidebar() {
                       transition={{ type: "spring", stiffness: 500, damping: 40 }}
                     />
                   )}
-                  <Icon size={17} className="shrink-0" style={isActive ? { color: "var(--accent)" } : {}} />
+                  <Icon size={21} color={color} aria-hidden="true" className="shrink-0" />
                   <span className="flex-1" style={isActive ? { color: "var(--accent)" } : {}}>{label(item)}</span>
                   <motion.span
                     animate={{ rotate: isOpen ? 90 : 0 }}
@@ -144,7 +176,7 @@ export function Sidebar() {
                       transition={{ type: "spring", stiffness: 500, damping: 40 }}
                     />
                   )}
-                  <Icon size={17} className="shrink-0" />
+                  <Icon size={21} color={color} aria-hidden="true" className="shrink-0" />
                   <span>{label(item)}</span>
                 </Link>
               )}
@@ -223,6 +255,7 @@ export function Sidebar() {
           );
         })}
       </nav>
+      )}
     </aside>
   );
 }

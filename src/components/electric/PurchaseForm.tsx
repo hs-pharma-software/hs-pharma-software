@@ -10,6 +10,7 @@ import { calcDoc, cleanSerials, toRupees, type PaymentIn } from "@/lib/electric/
 import type { EsProduct } from "@/lib/electric/store";
 import { PartyModal } from "./SaleForm";
 import { DocModal, Err, Id, PageTitle, ProductSearch, Txt, money, todayYmd, useLoad } from "./ui";
+import { Rolling } from "@/components/haseena/Rolling";
 
 interface Line {
   key: string;
@@ -109,7 +110,7 @@ export function PurchaseForm() {
       <div className="rounded-xl bg-white p-4 ring-1 ring-black/5">
         <ProductSearch onPick={add} autoFocus />
         <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="bill-lines w-full text-sm">
             <thead className="text-xs text-neutral-500">
               <tr>
                 <th className="px-2 py-1.5 text-start">{t("w.product")}</th>
@@ -189,7 +190,7 @@ export function PurchaseForm() {
             <Input className="!w-32 text-end" type="number" min="0" step="any" value={billDiscount} onChange={(e) => setBillDiscount(e.target.value)} />
           </div>
           <div className="flex justify-between"><span>{t("s.tax")}</span><span dir="ltr">{money(toRupees(calc.taxPaisa))}</span></div>
-          <div className="flex justify-between border-t border-neutral-200 pt-2 text-lg font-bold"><span>{t("s.grandTotal")}</span><span dir="ltr">{money(total)}</span></div>
+          <div className="flex justify-between border-t border-neutral-200 pt-2 text-lg font-bold"><span>{t("s.grandTotal")}</span><span dir="ltr"><Rolling value={total} format={money} /></span></div>
           {Number(paid) < total && <div className="flex justify-between text-rose-600"><span>{t("pay.balance")}</span><span dir="ltr">{money(total - (Number(paid) || 0))}</span></div>}
           <Err error={error} />
           <div className="flex justify-end pt-2">

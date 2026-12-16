@@ -10,6 +10,7 @@ import { electric, errorText } from "@/lib/electric";
 import type { PaymentIn } from "@/lib/electric/engine";
 import { PartyModal } from "@/components/electric/SaleForm";
 import { DocModal, Err, EsGuard, Id, PageTitle, Txt, money, useLoad } from "@/components/electric/ui";
+import { useFindFromSearch } from "@/lib/haseena/findOnPage";
 
 type PartyType = "customer" | "supplier";
 
@@ -25,6 +26,7 @@ function Parties() {
   const t = useT();
   const [type, setType] = useState<PartyType>("customer");
   const [search, setSearch] = useState("");
+  useFindFromSearch(setSearch);
   const [adding, setAdding] = useState(false);
   const [ledger, setLedger] = useState<string | null>(null);
   const [paying, setPaying] = useState<{ id: string; name: string; balance: number } | null>(null);

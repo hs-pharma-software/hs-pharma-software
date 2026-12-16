@@ -9,6 +9,7 @@ import { DataTable } from "@/components/ui/DataTable";
 import { restaurant } from "@/lib/restaurant";
 import type { TableRow } from "@/lib/restaurant/store";
 import { Badge, Note, RestGuard, useAction, useLoad } from "@/components/restaurant/ui";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 export default function TablesPage() {
   return (
@@ -52,7 +53,7 @@ function Tables() {
                     {t.status === "reserved" ? "Unreserve" : "Reserve"}
                   </button>
                 )}
-                <button type="button" className="text-rose-600 hover:underline" onClick={async () => { if (window.confirm(`Delete table ${t.name}?`)) { await act.run(() => restaurant.deleteTable(t.id)); void reload(); } }}>
+                <button type="button" className="text-rose-600 hover:underline" onClick={async () => { if (await holdToDelete(`Delete table ${t.name}?`)) { await act.run(() => restaurant.deleteTable(t.id)); void reload(); } }}>
                   Delete
                 </button>
               </div>

@@ -4,7 +4,7 @@
  * confirmation that it was kept somewhere safe before continuing. */
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { localBridge, unwrap } from "@/lib/edition";
+import { OFFLINE_NAME, localBridge, unwrap } from "@/lib/edition";
 
 export function RecoveryKeyNotice({ recoveryKey, title, onDone, doneLabel }: { recoveryKey: string; title: string; onDone: () => void; doneLabel: string }) {
   const [kept, setKept] = useState(false);
@@ -14,8 +14,8 @@ export function RecoveryKeyNotice({ recoveryKey, title, onDone, doneLabel }: { r
   async function save() {
     try {
       const r = await unwrap(localBridge()!.saveText({
-        suggestedName: "Mavin-Pharmacy-recovery-key.txt",
-        text: `Mavin Pharmacy Offline: recovery key\r\n\r\n${recoveryKey}\r\n\r\nThis key resets the local Super Admin password on this installation only.\r\nKeep it away from the computer (printed, or on a USB drive in a safe place).\r\nAfter it is used, a new key replaces it.\r\n`,
+        suggestedName: `${OFFLINE_NAME.replace(/ /g, "-")}-recovery-key.txt`,
+        text: `${OFFLINE_NAME}: recovery key\r\n\r\n${recoveryKey}\r\n\r\nThis key resets the local Super Admin password on this installation only.\r\nKeep it away from the computer (printed, or on a USB drive in a safe place).\r\nAfter it is used, a new key replaces it.\r\n`,
       }));
       if (r) setSaved(r.path);
     } catch (e) {

@@ -13,6 +13,7 @@ import {
   type ClaimStatus, type InsuranceGroupRow, type InsuranceInvoice,
 } from "@/lib/repo/insurance";
 import { FormError } from "@/components/ui/FormError";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const card = "rounded-2xl bg-white p-5 shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04]";
 const th = "pb-1.5 pr-3 font-medium";
@@ -84,7 +85,7 @@ export default function InsuranceReportPage() {
           <span className="text-neutral-500">Not claimed: <b>Rs {money(total.byStatus.not_claimed)}</b></span>
         </div>
 
-        {loading && rows.length === 0 ? <p className="text-sm text-neutral-400">Loading…</p> : rows.length === 0 ? <p className="text-sm text-neutral-400">No insurance invoices in this period.</p> : tab === "invoice" ? (
+        {loading && rows.length === 0 ? <Skeleton rows={3} /> : rows.length === 0 ? <p className="text-sm text-neutral-400">No insurance invoices in this period.</p> : tab === "invoice" ? (
           <InvoiceTable rows={rows} showCustomer />
         ) : (
           <div className="overflow-x-auto">

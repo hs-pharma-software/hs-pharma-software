@@ -12,6 +12,7 @@ import type { ClinicDoctor, ClinicPatient } from "@/lib/types-clinic";
 import type { PaperSize } from "@/lib/printTemplates";
 import { ClinicSlipHeader } from "./ClinicSlipHeader";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const TYPE_LABELS: Record<string, string> = { routine: "Routine", follow_up: "Follow-up", emergency: "Emergency" };
 
@@ -50,7 +51,7 @@ export function AppointmentSlipModal({ appointment: a, onClose }: { appointment:
 
   return (
     <Modal title="Appointment Slip" onClose={onClose} width="max-w-lg">
-      {!profile ? <p className="p-6 text-sm text-neutral-400">Loading…</p> : (
+      {!profile ? <Skeleton rows={4} className="px-4" /> : (
         <>
           <div ref={areaRef} className={`print-area mx-auto bg-white text-neutral-900 ${paper === "thermal" ? "w-[72mm] text-[11px]" : "w-full text-sm"}`}>
             <ClinicSlipHeader profile={profile} compact={paper === "thermal"} />

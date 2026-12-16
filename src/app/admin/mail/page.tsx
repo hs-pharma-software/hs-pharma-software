@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { serverJson, SERVER_DB } from "@/lib/serverMode";
 import { FormError } from "@/components/ui/FormError";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** Super Admin > Mail: the platform's mailboxes on mavin.pk (info@, security@
  * and any you add), one tab each. Mail arrives through Resend; HTML mail is
@@ -127,7 +128,7 @@ export default function MailPage() {
               {sel.size > 0 && <Button disabled={busy} onClick={() => void remove([...sel])}><Trash2 size={14} /> Delete {sel.size}</Button>}
             </div>
           )}
-          {!rows ? <p className="py-6 text-center text-sm text-neutral-400">Loading…</p> : !rows.length ? (
+          {!rows ? <Skeleton rows={4} /> : !rows.length ? (
             <p className="py-8 text-center text-sm text-neutral-400"><Inbox className="mx-auto mb-2" size={20} />{folder === "inbox" ? "No mail yet." : folder === "sent" ? "Nothing sent yet." : "Nothing archived."}</p>
           ) : (
             <ul className="divide-y divide-neutral-100">

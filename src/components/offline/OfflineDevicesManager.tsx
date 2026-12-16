@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { serverJson } from "@/lib/serverMode";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 interface Device {
   id: string; name: string; code: string; branchName: string; status: string; users: string[]; modules: string[]; maxOfflineHours: number;
@@ -105,7 +106,7 @@ export function OfflineDevicesManager({ tenantId, superAdmin = false }: { tenant
                     {superAdmin && v.status === "blocked" && <Button onClick={() => void act(() => call("unblock", { id: v.id }), "Unblocked: it works again at its next connection.")}>Unblock</Button>}
                     {superAdmin && v.status !== "active" && (
                       <Button onClick={() => {
-                        if (confirm(`Remove ${v.name} (${v.code}) for good? It frees its place on the branch and can never connect again. Its held sales stay for review.`)) void act(() => call("delete", { id: v.id }), "Device removed.");
+                        void holdToDelete(`Remove ${v.name} (${v.code}) for good? It frees its place on the branch and can never connect again. Its held sales stay for review.`, "Remove").then((ok) => { if (ok) void act(() => call("delete", { id: v.id }), "Device removed."); });
                       }}>Remove</Button>
                     )}
                     {v.status === "active" && (

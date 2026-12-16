@@ -5,6 +5,26 @@ import type { NextConfig } from "next";
 // through its main process. Vercel runs Next.js normally with server features.
 const isTauriBuild = process.env.TAURI_BUILD === "1";
 
+// `npm run demo` (scripts/demo/run.mjs): invented data in a file on this computer.
+const isDemo = process.env.MAVIN_LOCAL_DEMO === "1" && !isTauriBuild;
+if (isDemo && !process.env.TURSO_DATABASE_URL?.startsWith("file:")) {
+  throw new Error("The demo only runs against a database file on this computer. Start it with `npm run demo`.");
+}
+const demoConfig: Partial<NextConfig> = isDemo
+  ? {
+      distDir: ".next-demo",
+      typescript: { tsconfigPath: "tsconfig.demo.json" },
+      // The server's database client for web addresses cannot open a file: use the full one.
+      webpack: (config, { isServer }) => {
+        // Asked first, so it wins over Next's own handling of this package.
+        const useFileClient = ({ request }: { request?: string }, done: (error?: null, result?: string) => void) =>
+          request === "@libsql/client/web" ? done(null, "commonjs @libsql/client") : done();
+        if (isServer) config.externals = [useFileClient, ...[config.externals ?? []].flat()];
+        return config;
+      },
+    }
+  : {};
+
 const nextConfig: NextConfig = {
   ...(isTauriBuild
     ? {
@@ -46,4 +66,6 @@ const nextConfig: NextConfig = {
       }),
 };
 
-export default nextConfig;
+const config: NextConfig = { ...nextConfig, ...demoConfig };
+
+export default config;

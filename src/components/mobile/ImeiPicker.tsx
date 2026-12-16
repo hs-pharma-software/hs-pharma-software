@@ -6,6 +6,7 @@ import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { availableImeis, type ImeiUnit } from "@/lib/repo/imei";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** Picks the handsets sold on an invoice line: scan an IMEI (it is ticked when
  * found in stock) or tick them in the list. `current` are this line's IMEIs;
@@ -61,7 +62,7 @@ export function ImeiPicker({ productId, productName, count, current, elsewhere, 
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); scan(); } }} placeholder="Scan or type the IMEI, then Enter" className="font-mono" />
         {message && <p className="mt-1 text-xs text-rose-600">{message}</p>}
         <div className="mt-2 min-h-24 flex-1 overflow-y-auto rounded-lg border border-neutral-200">
-          {units === null ? <p className="p-3 text-sm text-neutral-400">Loading…</p>
+          {units === null ? <Skeleton rows={3} />
             : shown.length === 0 ? <p className="p-3 text-sm text-neutral-500">No {productName} IMEI in stock{term ? " matching that" : ""}. Add IMEIs on a purchase or in IMEI Register.</p>
             : shown.map((imei) => (
               <label key={imei} className="flex cursor-pointer items-center gap-2 border-b border-neutral-100 px-3 py-1.5 font-mono text-sm last:border-0 hover:bg-neutral-50">

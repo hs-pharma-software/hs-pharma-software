@@ -12,6 +12,7 @@ import { listAppointments, appointmentsRepo, type AppointmentWithNames } from "@
 import AppointmentFormModal from "./AppointmentFormModal";
 import { AppointmentSlipModal } from "@/components/clinic/AppointmentSlipModal";
 import { localDate } from "@/lib/localDate";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const STATUS_COLORS: Record<string, string> = {
   scheduled: "bg-blue-100 text-blue-700",
@@ -110,7 +111,7 @@ export default function AppointmentsPage() {
         <Input placeholder="Search patient or doctor…" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-xs" />
       </div>
       {!tauriReady ? (
-        <p className="p-6 text-sm text-neutral-400">Loading…</p>
+        <Skeleton rows={4} className="px-4" />
       ) : (
         <DataTable columns={columns} rows={filtered} emptyMessage="No appointments found." onRowClick={(a) => { setEditing(a); setModalOpen(true); }} />
       )}

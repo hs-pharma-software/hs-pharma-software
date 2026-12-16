@@ -10,6 +10,7 @@ import { Field, Input, Textarea } from "@/components/ui/Field";
 import { seedStarterUoms, uomsRepo } from "@/lib/repo/uoms";
 import { isTauri, useIsTauri } from "@/lib/platform";
 import type { Uom } from "@/lib/types";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 export default function UomPage() {
   const [uoms, setUoms] = useState<Uom[]>([]);
@@ -47,7 +48,7 @@ export default function UomPage() {
   }
 
   async function deleteUom(u: Uom) {
-    if (!confirm(`Delete unit "${u.name}"? Products using this unit may lose their unit name.`)) return;
+    if (!(await holdToDelete(`Delete unit "${u.name}"? Products using this unit may lose their unit name.`))) return;
     await uomsRepo.remove(u.id);
     void reload();
   }

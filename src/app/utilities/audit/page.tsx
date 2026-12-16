@@ -27,6 +27,8 @@ import type { AuditRow } from "@/lib/types2";
 import type { Product } from "@/lib/types";
 import { localDate } from "@/lib/localDate";
 import { FormError } from "@/components/ui/FormError";
+import { holdToDeleteWithReason } from "@/lib/haseena/confirmDelete";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 interface Line {
   product: Product;
@@ -127,7 +129,7 @@ export default function AuditDetailPage() {
   }
 
   async function handleDelete(audit: AuditRow) {
-    const reason = window.prompt(`Delete audit "${audit.audit_name ?? ""}"? Reason:`);
+    const reason = await holdToDeleteWithReason(`Delete audit "${audit.audit_name ?? ""}"?`);
     if (reason === null) return;
     setDeletingId(audit.id);
     try {
@@ -249,7 +251,7 @@ export default function AuditDetailPage() {
       {modalOpen && (
         <Modal title={editing ? "Edit Audit" : "Add Audit"} onClose={() => setModalOpen(false)} width="max-w-3xl">
           {loadingEdit ? (
-            <p className="py-10 text-center text-sm text-neutral-400">Loading audit...</p>
+            <Skeleton rows={4} label="Loading audit" />
           ) : (
           <form
             className="flex flex-col gap-3"

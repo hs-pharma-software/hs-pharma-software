@@ -21,6 +21,7 @@ import { buildLabReportView, labReportUrl, publicOrigin } from "@/lib/labReportV
 import { ensureLabVisitToken, labVisitIdFor } from "@/lib/repo/lab";
 import { loadLogo } from "@/lib/printTemplates";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 
 const money = (n: number) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -112,7 +113,7 @@ export function ClinicReportModal({ orderIds, onClose, autoPrint = false }: { or
   }) : null;
   return (
     <Modal title={orders.length ? `${radiology.length && !lab.length ? "Radiology report" : "Lab report"}: ${r?.patient?.name ?? ""}` : "Report"} onClose={onClose} width="max-w-3xl">
-      {!r || !profile || !t || !view ? <p className="p-6 text-sm text-neutral-400">Loading…</p> : (
+      {!r || !profile || !t || !view ? <Skeleton rows={4} className="px-4" /> : (
         <>
           <LabReportDocument view={view} design={labDesign(t.design)} t={t} profile={profile} areaRef={areaRef} logo={logo} qrUrl={qrUrl ?? null} />
           <div className="mt-4 flex justify-end border-t border-neutral-200 pt-3 print:hidden">
@@ -167,7 +168,7 @@ export function ConsultationPrintModal({ consultationId, onClose }: { consultati
   const field = (label: string, value: string | null | undefined) => value ? <div><span className="font-semibold">{label}: </span><span className="whitespace-pre-line">{value}</span></div> : null;
   return (
     <Modal title="Consultation" onClose={onClose} width="max-w-3xl">
-      {!d || !profile || !c || !t ? <p className="p-6 text-sm text-neutral-400">Loading…</p> : (
+      {!d || !profile || !c || !t ? <Skeleton rows={4} className="px-4" /> : (
         <>
           <PrintArea t={t} profile={profile} areaRef={areaRef} signature={d.doctor ? `Dr. ${d.doctor.name}` : "Doctor's signature"}>
             <div className={`mt-3 grid ${narrow ? "grid-cols-1" : "grid-cols-2"} gap-x-6 gap-y-1 border-b border-neutral-300 pb-2`}>
@@ -250,7 +251,7 @@ export function ClinicVisitInvoiceModal({ invoiceId, onClose, autoPrint = false 
   const groups = inv ? SERVICE_CATEGORIES.map((c) => ({ key: c.key, lines: inv.lines.filter((l) => l.kind === c.key) })).filter((g) => g.lines.length) : [];
   return (
     <Modal title={inv ? `Invoice #${inv.invoice.invoice_no ?? ""}` : "Invoice"} onClose={onClose} width="max-w-3xl">
-      {!inv || !profile || !t ? <p className="p-6 text-sm text-neutral-400">Loading…</p> : (
+      {!inv || !profile || !t ? <Skeleton rows={4} className="px-4" /> : (
         <>
           <PrintArea t={t} profile={profile} areaRef={areaRef} signature="Received by">
             <div className={`mt-3 flex ${narrow ? "flex-col gap-1" : "items-start justify-between"}`}>

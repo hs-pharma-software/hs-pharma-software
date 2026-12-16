@@ -5,6 +5,7 @@ import { History } from "lucide-react";
 import { StockSearchBox, type StockPick } from "@/components/stock/StockSearchBox";
 import { ProductLedgerModal } from "@/components/stock/ProductLedger";
 import { formatStockQty, matchingItems, type LedgerView, type SearchItem } from "@/lib/stockLedger";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** A stock register for the businesses that keep one quantity per item
  * (distributor, electronics, restaurant ingredients): search with
@@ -42,7 +43,7 @@ export function StockItemsRegister({ loadItems, loadLedger, onlyWhenSearched = f
       <StockSearchBox items={items ?? []} picked={pick} onPick={choose}
         placeholder={hasCompany || hasDistributor ? "Product, company or supplier" : "Item name"} />
       {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">Could not load the stock: {error}</p>}
-      {items === null ? (!error && <p className="text-sm text-neutral-500">Loading…</p>)
+      {items === null ? (!error && <Skeleton rows={3} />)
         : shown.length === 0 ? <p className="text-sm text-neutral-500">{pick ? "No stock or purchases match the search." : onlyWhenSearched ? "Search an item to see every stock in and out of it." : "No stock yet."}</p>
         : (
           <div className="max-h-[28rem] overflow-auto rounded-xl bg-white ring-1 ring-black/5">

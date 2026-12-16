@@ -1,0 +1,334 @@
+/* Haseena 2027: dark mode and the new motion. Imported by app/layout.tsx.
+   Dark mode is on screen only and only inside the app (components/haseena/DarkMode.tsx):
+   the public website, the sign-in screen and printouts stay light.
+   Generated colour lists: neutral and slate are turned around; for the other hues the
+   pale shades become dark tints and the deep shades light ones. 400-600 stay as they are. */
+
+@media screen {
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --surface: #171b23;
+    --background: #0f1218;
+    --foreground: #e5e9f1;
+    --color-neutral-50: #1c2029;
+    --color-neutral-100: #242935;
+    --color-neutral-200: #303645;
+    --color-neutral-300: #434b5d;
+    --color-neutral-400: #8790a3;
+    --color-neutral-500: #a0a9bb;
+    --color-neutral-600: #bcc4d3;
+    --color-neutral-700: #d3d9e5;
+    --color-neutral-800: #e5e9f1;
+    --color-neutral-900: #f2f4f8;
+    --color-neutral-950: #fafbfd;
+    --color-slate-50: #1c2029;
+    --color-slate-100: #242935;
+    --color-slate-200: #303645;
+    --color-slate-300: #434b5d;
+    --color-slate-400: #8790a3;
+    --color-slate-500: #a0a9bb;
+    --color-slate-600: #bcc4d3;
+    --color-slate-700: #d3d9e5;
+    --color-slate-800: #e5e9f1;
+    --color-slate-900: #f2f4f8;
+    --color-slate-950: #fafbfd;
+    --color-gray-50: #1c2029;
+    --color-gray-100: #242935;
+    --color-gray-200: #303645;
+    --color-gray-300: #434b5d;
+    --color-gray-400: #8790a3;
+    --color-gray-500: #a0a9bb;
+    --color-gray-600: #bcc4d3;
+    --color-gray-700: #d3d9e5;
+    --color-gray-800: #e5e9f1;
+    --color-gray-900: #f2f4f8;
+    --color-gray-950: #fafbfd;
+    --color-rose-50: color-mix(in srgb, #f43f5e 13%, #171b23);
+    --color-rose-100: color-mix(in srgb, #f43f5e 20%, #171b23);
+    --color-rose-200: color-mix(in srgb, #f43f5e 32%, #171b23);
+    --color-rose-300: color-mix(in srgb, #f43f5e 48%, #171b23);
+    --color-rose-700: color-mix(in srgb, #f43f5e 62%, white);
+    --color-rose-800: color-mix(in srgb, #f43f5e 48%, white);
+    --color-rose-900: color-mix(in srgb, #f43f5e 34%, white);
+    --color-rose-950: color-mix(in srgb, #f43f5e 22%, white);
+    --color-red-50: color-mix(in srgb, #ef4444 13%, #171b23);
+    --color-red-100: color-mix(in srgb, #ef4444 20%, #171b23);
+    --color-red-200: color-mix(in srgb, #ef4444 32%, #171b23);
+    --color-red-300: color-mix(in srgb, #ef4444 48%, #171b23);
+    --color-red-700: color-mix(in srgb, #ef4444 62%, white);
+    --color-red-800: color-mix(in srgb, #ef4444 48%, white);
+    --color-red-900: color-mix(in srgb, #ef4444 34%, white);
+    --color-red-950: color-mix(in srgb, #ef4444 22%, white);
+    --color-amber-50: color-mix(in srgb, #f59e0b 13%, #171b23);
+    --color-amber-100: color-mix(in srgb, #f59e0b 20%, #171b23);
+    --color-amber-200: color-mix(in srgb, #f59e0b 32%, #171b23);
+    --color-amber-300: color-mix(in srgb, #f59e0b 48%, #171b23);
+    --color-amber-700: color-mix(in srgb, #f59e0b 62%, white);
+    --color-amber-800: color-mix(in srgb, #f59e0b 48%, white);
+    --color-amber-900: color-mix(in srgb, #f59e0b 34%, white);
+    --color-amber-950: color-mix(in srgb, #f59e0b 22%, white);
+    --color-orange-50: color-mix(in srgb, #f97316 13%, #171b23);
+    --color-orange-100: color-mix(in srgb, #f97316 20%, #171b23);
+    --color-orange-200: color-mix(in srgb, #f97316 32%, #171b23);
+    --color-orange-300: color-mix(in srgb, #f97316 48%, #171b23);
+    --color-orange-700: color-mix(in srgb, #f97316 62%, white);
+    --color-orange-800: color-mix(in srgb, #f97316 48%, white);
+    --color-orange-900: color-mix(in srgb, #f97316 34%, white);
+    --color-orange-950: color-mix(in srgb, #f97316 22%, white);
+    --color-yellow-50: color-mix(in srgb, #eab308 13%, #171b23);
+    --color-yellow-100: color-mix(in srgb, #eab308 20%, #171b23);
+    --color-yellow-200: color-mix(in srgb, #eab308 32%, #171b23);
+    --color-yellow-300: color-mix(in srgb, #eab308 48%, #171b23);
+    --color-yellow-700: color-mix(in srgb, #eab308 62%, white);
+    --color-yellow-800: color-mix(in srgb, #eab308 48%, white);
+    --color-yellow-900: color-mix(in srgb, #eab308 34%, white);
+    --color-yellow-950: color-mix(in srgb, #eab308 22%, white);
+    --color-green-50: color-mix(in srgb, #22c55e 13%, #171b23);
+    --color-green-100: color-mix(in srgb, #22c55e 20%, #171b23);
+    --color-green-200: color-mix(in srgb, #22c55e 32%, #171b23);
+    --color-green-300: color-mix(in srgb, #22c55e 48%, #171b23);
+    --color-green-700: color-mix(in srgb, #22c55e 62%, white);
+    --color-green-800: color-mix(in srgb, #22c55e 48%, white);
+    --color-green-900: color-mix(in srgb, #22c55e 34%, white);
+    --color-green-950: color-mix(in srgb, #22c55e 22%, white);
+    --color-emerald-50: color-mix(in srgb, #10b981 13%, #171b23);
+    --color-emerald-100: color-mix(in srgb, #10b981 20%, #171b23);
+    --color-emerald-200: color-mix(in srgb, #10b981 32%, #171b23);
+    --color-emerald-300: color-mix(in srgb, #10b981 48%, #171b23);
+    --color-emerald-700: color-mix(in srgb, #10b981 62%, white);
+    --color-emerald-800: color-mix(in srgb, #10b981 48%, white);
+    --color-emerald-900: color-mix(in srgb, #10b981 34%, white);
+    --color-emerald-950: color-mix(in srgb, #10b981 22%, white);
+    --color-teal-50: color-mix(in srgb, #14b8a6 13%, #171b23);
+    --color-teal-100: color-mix(in srgb, #14b8a6 20%, #171b23);
+    --color-teal-200: color-mix(in srgb, #14b8a6 32%, #171b23);
+    --color-teal-300: color-mix(in srgb, #14b8a6 48%, #171b23);
+    --color-teal-700: color-mix(in srgb, #14b8a6 62%, white);
+    --color-teal-800: color-mix(in srgb, #14b8a6 48%, white);
+    --color-teal-900: color-mix(in srgb, #14b8a6 34%, white);
+    --color-teal-950: color-mix(in srgb, #14b8a6 22%, white);
+    --color-sky-50: color-mix(in srgb, #0ea5e9 13%, #171b23);
+    --color-sky-100: color-mix(in srgb, #0ea5e9 20%, #171b23);
+    --color-sky-200: color-mix(in srgb, #0ea5e9 32%, #171b23);
+    --color-sky-300: color-mix(in srgb, #0ea5e9 48%, #171b23);
+    --color-sky-700: color-mix(in srgb, #0ea5e9 62%, white);
+    --color-sky-800: color-mix(in srgb, #0ea5e9 48%, white);
+    --color-sky-900: color-mix(in srgb, #0ea5e9 34%, white);
+    --color-sky-950: color-mix(in srgb, #0ea5e9 22%, white);
+    --color-blue-50: color-mix(in srgb, #3b82f6 13%, #171b23);
+    --color-blue-100: color-mix(in srgb, #3b82f6 20%, #171b23);
+    --color-blue-200: color-mix(in srgb, #3b82f6 32%, #171b23);
+    --color-blue-300: color-mix(in srgb, #3b82f6 48%, #171b23);
+    --color-blue-700: color-mix(in srgb, #3b82f6 62%, white);
+    --color-blue-800: color-mix(in srgb, #3b82f6 48%, white);
+    --color-blue-900: color-mix(in srgb, #3b82f6 34%, white);
+    --color-blue-950: color-mix(in srgb, #3b82f6 22%, white);
+    --color-indigo-50: color-mix(in srgb, #6366f1 13%, #171b23);
+    --color-indigo-100: color-mix(in srgb, #6366f1 20%, #171b23);
+    --color-indigo-200: color-mix(in srgb, #6366f1 32%, #171b23);
+    --color-indigo-300: color-mix(in srgb, #6366f1 48%, #171b23);
+    --color-indigo-700: color-mix(in srgb, #6366f1 62%, white);
+    --color-indigo-800: color-mix(in srgb, #6366f1 48%, white);
+    --color-indigo-900: color-mix(in srgb, #6366f1 34%, white);
+    --color-indigo-950: color-mix(in srgb, #6366f1 22%, white);
+    --color-violet-50: color-mix(in srgb, #8b5cf6 13%, #171b23);
+    --color-violet-100: color-mix(in srgb, #8b5cf6 20%, #171b23);
+    --color-violet-200: color-mix(in srgb, #8b5cf6 32%, #171b23);
+    --color-violet-300: color-mix(in srgb, #8b5cf6 48%, #171b23);
+    --color-violet-700: color-mix(in srgb, #8b5cf6 62%, white);
+    --color-violet-800: color-mix(in srgb, #8b5cf6 48%, white);
+    --color-violet-900: color-mix(in srgb, #8b5cf6 34%, white);
+    --color-violet-950: color-mix(in srgb, #8b5cf6 22%, white);
+    --color-purple-50: color-mix(in srgb, #a855f7 13%, #171b23);
+    --color-purple-100: color-mix(in srgb, #a855f7 20%, #171b23);
+    --color-purple-200: color-mix(in srgb, #a855f7 32%, #171b23);
+    --color-purple-300: color-mix(in srgb, #a855f7 48%, #171b23);
+    --color-purple-700: color-mix(in srgb, #a855f7 62%, white);
+    --color-purple-800: color-mix(in srgb, #a855f7 48%, white);
+    --color-purple-900: color-mix(in srgb, #a855f7 34%, white);
+    --color-purple-950: color-mix(in srgb, #a855f7 22%, white);
+  }
+
+  html[data-theme="dark"] body { background: var(--background); }
+  html[data-theme="dark"] .bg-\[\#f5f5f7\],
+  html[data-theme="dark"] .bg-\[\#f7f9fc\] { background-color: var(--background); }
+  html[data-theme="dark"] .bg-white { background-color: var(--surface); }
+  html[data-theme="dark"] .bg-white\/95 { background-color: color-mix(in srgb, var(--surface) 95%, transparent); }
+  html[data-theme="dark"] .bg-white\/90 { background-color: color-mix(in srgb, var(--surface) 90%, transparent); }
+  html[data-theme="dark"] .bg-white\/80 { background-color: color-mix(in srgb, var(--surface) 80%, transparent); }
+  html[data-theme="dark"] .bg-white\/70 { background-color: color-mix(in srgb, var(--surface) 70%, transparent); }
+  html[data-theme="dark"] .bg-white\/60 { background-color: color-mix(in srgb, var(--surface) 60%, transparent); }
+  html[data-theme="dark"] .hover\:bg-white:hover { background-color: #222836; }
+  html[data-theme="dark"] .from-white { --tw-gradient-from: var(--surface); }
+  html[data-theme="dark"] .to-white { --tw-gradient-to: var(--surface); }
+  html[data-theme="dark"] .from-\[\#eef4fc\] { --tw-gradient-from: #1a2233; }
+  html[data-theme="dark"] .bg-\[\#eef4fc\] { background-color: #1a2233; }
+  /* Dark buttons stay dark (their writing is white). */
+  html[data-theme="dark"] .bg-neutral-900, html[data-theme="dark"] .bg-neutral-800 { background-color: #3a4357; }
+  html[data-theme="dark"] .bg-neutral-700, html[data-theme="dark"] .hover\:bg-neutral-700:hover, html[data-theme="dark"] .hover\:bg-neutral-800:hover { background-color: #4a546b; }
+  html[data-theme="dark"] .text-black { color: var(--foreground); }
+  html[data-theme="dark"] .border-black { border-color: #8790a3; }
+  /* Hairlines drawn in black show as light hairlines. */
+  html[data-theme="dark"] [class*="ring-black/"] { --tw-ring-color: rgb(255 255 255 / 0.09); }
+  html[data-theme="dark"] [class*="border-black/"] { border-color: rgb(255 255 255 / 0.09); }
+  html[data-theme="dark"] .divide-black\/5 > * { border-color: rgb(255 255 255 / 0.08); }
+  /* Brand colours written straight into the pages, lightened so they can be read. */
+  html[data-theme="dark"] .text-\[\#0b2a6b\] { color: #9dbdf5; }
+  html[data-theme="dark"] .text-\[\#1565c0\] { color: #7ab8ff; }
+  html[data-theme="dark"] .text-\[\#006633\] { color: #5fd39a; }
+  html[data-theme="dark"] .text-\[\#128c4a\] { color: #5fd39a; }
+  html[data-theme="dark"] .skeleton { background-image: linear-gradient(90deg, #232936 0%, #2d3444 50%, #232936 100%); }
+  html[data-theme="dark"] * { scrollbar-color: #3b4254 transparent; }
+  html[data-theme="dark"] ::-webkit-scrollbar-thumb { background: #3b4254; }
+  html[data-theme="dark"] .form-actions { border-top-color: #303645; }
+  /* The logo keeps a light plate so its dark letters show. */
+  html[data-theme="dark"] header img[alt="MAVIN.pk"] { background: #fff; border-radius: 10px; padding: 2px 6px; }
+  html[data-theme="dark"] .focus\:bg-white:focus { background-color: var(--surface); }
+  @media (min-width: 640px) { html[data-theme="dark"] .sm\:bg-white { background-color: var(--surface); } }
+  /* The menu is dark in both modes: its greys stay as they were. */
+  html[data-theme="dark"] aside[aria-label="Menu"], html[data-theme="dark"] aside[class*="--sidebar-from"], html[data-theme="dark"] [data-rail-flyout] {
+    --color-neutral-50: #fafafa;
+    --color-neutral-100: #f5f5f5;
+    --color-neutral-200: #e5e5e5;
+    --color-neutral-300: #d4d4d4;
+    --color-neutral-400: #a3a3a3;
+    --color-neutral-500: #737373;
+    --color-neutral-600: #525252;
+    --color-neutral-700: #404040;
+    --color-neutral-800: #262626;
+    --color-neutral-900: #171717;
+    --color-neutral-950: #0a0a0a;
+  }
+  html[data-theme="dark"] pre.bg-neutral-900 { color: #e5e9f1; }
+  /* Anything that looks like paper on screen stays light. */
+  html[data-theme="dark"] .print-area, html[data-theme="dark"] .keep-light {
+    color-scheme: light;
+    color: #171717;
+    --surface: #ffffff;
+    --color-neutral-50: #fafafa;
+    --color-neutral-100: #f5f5f5;
+    --color-neutral-200: #e5e5e5;
+    --color-neutral-300: #d4d4d4;
+    --color-neutral-400: #a3a3a3;
+    --color-neutral-500: #737373;
+    --color-neutral-600: #525252;
+    --color-neutral-700: #404040;
+    --color-neutral-800: #262626;
+    --color-neutral-900: #171717;
+    --color-neutral-950: #0a0a0a;
+    --color-slate-50: #fafafa;
+    --color-slate-100: #f5f5f5;
+    --color-slate-200: #e5e5e5;
+    --color-slate-300: #d4d4d4;
+    --color-slate-400: #a3a3a3;
+    --color-slate-500: #737373;
+    --color-slate-600: #525252;
+    --color-slate-700: #404040;
+    --color-slate-800: #262626;
+    --color-slate-900: #171717;
+    --color-slate-950: #0a0a0a;
+    --color-gray-50: #fafafa;
+    --color-gray-100: #f5f5f5;
+    --color-gray-200: #e5e5e5;
+    --color-gray-300: #d4d4d4;
+    --color-gray-400: #a3a3a3;
+    --color-gray-500: #737373;
+    --color-gray-600: #525252;
+    --color-gray-700: #404040;
+    --color-gray-800: #262626;
+    --color-gray-900: #171717;
+    --color-gray-950: #0a0a0a;
+  }
+}
+
+@media screen and (max-width: 639.98px) {
+  html[data-theme="dark"] table.rt tr { background: var(--surface); border-color: rgb(255 255 255 / 0.1); }
+  html[data-theme="dark"] table.rt td + td { border-top-color: rgb(255 255 255 / 0.08); }
+  html[data-theme="dark"] .form-actions { background: var(--surface); }
+}
+
+/* ── Press: every button dips a little under the finger ─────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled):active { scale: 0.97; }
+}
+
+/* ── Save buttons (lib/haseena/saveWatch.ts) ─────────────────────────── */
+button[data-saving]:not(:has(.animate-spin))::before {
+  content: "";
+  display: inline-block;
+  flex-shrink: 0;
+  width: 0.9em;
+  height: 0.9em;
+  margin-inline-end: 0.45em;
+  vertical-align: -0.12em;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 999px;
+  animation: hs-spin 700ms linear infinite;
+}
+@keyframes hs-spin { to { rotate: 360deg; } }
+button[data-result="ok"] { animation: hs-saved 520ms var(--ease-out); }
+button[data-result="bad"] { animation: hs-refused 360ms var(--ease-out); }
+@keyframes hs-saved {
+  0% { box-shadow: 0 0 0 0 rgb(16 185 129 / 0.7); }
+  100% { box-shadow: 0 0 0 12px rgb(16 185 129 / 0); }
+}
+@keyframes hs-refused {
+  0%, 100% { translate: 0; }
+  20%, 60% { translate: -5px; }
+  40%, 80% { translate: 5px; }
+}
+.hs-tick {
+  position: fixed;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border-radius: 999px;
+  background: #059669;
+  color: #fff;
+  box-shadow: 0 6px 18px -4px rgb(5 150 105 / 0.6);
+  pointer-events: none;
+  animation: hs-tick 1100ms var(--ease-out) both;
+}
+.hs-tick path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: hs-draw 380ms var(--ease-out) 140ms forwards; }
+@keyframes hs-tick {
+  0% { opacity: 0; scale: 0.4; }
+  22% { opacity: 1; scale: 1.12; }
+  34% { scale: 1; }
+  80% { opacity: 1; translate: 0 -6px; }
+  100% { opacity: 0; translate: 0 -16px; }
+}
+@keyframes hs-draw { to { stroke-dashoffset: 0; } }
+@media print { .hs-tick { display: none; } }
+
+/* ── A new line on a bill lights up as it arrives ───────────────────── */
+.bill-lines tbody tr,
+.bill-list > :not(p) { animation: hs-line 900ms var(--ease-out) backwards; }
+@keyframes hs-line {
+  0% { opacity: 0; translate: 0 -8px; background-color: color-mix(in srgb, var(--accent) 28%, transparent); }
+  30% { opacity: 1; translate: 0; background-color: color-mix(in srgb, var(--accent) 22%, transparent); }
+}
+
+/* ── The bell swings when there is something new ─────────────────────── */
+.hs-ring { transform-origin: 50% 10%; animation: hs-ring 2.8s ease-in-out 3; }
+@keyframes hs-ring {
+  0%, 60%, 100% { rotate: 0deg; }
+  65%, 75% { rotate: 14deg; }
+  70%, 80% { rotate: -12deg; }
+  85% { rotate: 4deg; }
+}
+
+/* ── Hold to delete ─────────────────────────────────────────────────── */
+.hold-fill { transform: scaleX(0); transform-origin: left; transition: transform 180ms var(--ease-out); }
+.hold-on .hold-fill { transform: scaleX(1); transition: transform var(--hold-ms, 1000ms) linear; }
+html[dir="rtl"] .hold-fill { transform-origin: right; }
+.undo-timer { transform-origin: left; animation: hs-drain var(--undo-ms, 5000ms) linear forwards; }
+@keyframes hs-drain { to { transform: scaleX(0); } }
+/* The hold and the Undo time are real waits, also with less motion asked for. */
+@media (prefers-reduced-motion: reduce) {
+  .hold-on .hold-fill { transition-duration: var(--hold-ms, 1000ms) !important; }
+  .undo-timer { animation-duration: var(--undo-ms, 5000ms) !important; }
+}

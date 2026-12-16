@@ -5,7 +5,7 @@
  * then shows the installation's recovery key once. */
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { localBridge, unwrap } from "@/lib/edition";
+import { OFFLINE_NAME, OFFLINE_PLACE, localBridge, unwrap } from "@/lib/edition";
 import { RecoveryKeyNotice } from "./RecoveryKeyNotice";
 import { FormError } from "@/components/ui/FormError";
 
@@ -35,13 +35,13 @@ export function StandaloneSetup({ onDone }: { onDone: () => void }) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#071640] via-[#0b2a6b] to-[#1565c0] px-4 py-8">
       <div className="w-full max-w-lg rounded-3xl bg-white px-8 py-8 shadow-2xl">
-        <h1 className="text-xl font-bold text-neutral-900">Mavin Pharmacy Offline: first setup</h1>
+        <h1 className="text-xl font-bold text-neutral-900">{OFFLINE_NAME}: first setup</h1>
         {recoveryKey ? (
           <RecoveryKeyNotice recoveryKey={recoveryKey} title="Your recovery key" onDone={onDone} doneLabel="Continue to sign in" />
         ) : (
           <form onSubmit={(e) => void submit(e)} className="mt-4 grid gap-3">
-            <p className="text-sm text-neutral-600">This computer keeps its own data and works without the internet. The login you create here is this pharmacy&apos;s <b>local Super Admin</b>.</p>
-            <input className={input} placeholder="Pharmacy name" value={f.pharmacyName} onChange={set("pharmacyName")} required minLength={2} />
+            <p className="text-sm text-neutral-600">This computer keeps its own data and works without the internet. The login you create here is this {OFFLINE_PLACE}&apos;s <b>local Super Admin</b>.</p>
+            <input className={input} placeholder={`${OFFLINE_PLACE[0].toUpperCase()}${OFFLINE_PLACE.slice(1)} name`} value={f.pharmacyName} onChange={set("pharmacyName")} required minLength={2} />
             <div className="grid gap-3 sm:grid-cols-2">
               <input className={input} placeholder="Owner name" value={f.ownerName} onChange={set("ownerName")} required minLength={2} />
               <input className={input} placeholder="Phone (optional)" value={f.phone} onChange={set("phone")} />
@@ -54,7 +54,7 @@ export function StandaloneSetup({ onDone }: { onDone: () => void }) {
               <input className={input} type="password" placeholder="Repeat password" value={f.confirm} onChange={set("confirm")} required autoComplete="new-password" />
             </div>
             <FormError message={error} />
-            <Button loading={busy} type="submit" variant="primary" disabled={busy} className="justify-center">{busy ? "Setting up…" : "Create pharmacy and Super Admin"}</Button>
+            <Button loading={busy} type="submit" variant="primary" disabled={busy} className="justify-center">{busy ? "Setting up…" : `Create ${OFFLINE_PLACE} and Super Admin`}</Button>
           </form>
         )}
       </div>

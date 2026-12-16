@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/Field";
 import { MeasurementForm } from "./MeasurementForm";
 import { measurementSummary, searchMeasurements, type ClothMeasurement } from "@/lib/cloth";
 import { FormError } from "@/components/ui/FormError";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** Custom size on a bill: find the customer's saved measurements by name or
  * mobile, or save new ones. */
@@ -47,7 +48,7 @@ export function MeasurementPicker({ defaults, onPick, onClose }: {
             </div>
             <FormError message={error} className="mt-2" />
             <div className="mt-2 divide-y divide-neutral-100 rounded-lg border border-neutral-200">
-              {rows === null ? <p className="p-3 text-sm text-neutral-400">Loading…</p>
+              {rows === null ? <Skeleton rows={3} />
                 : rows.length === 0 ? <p className="p-3 text-sm text-neutral-500">No saved measurements found. Click New to save this customer&apos;s size.</p>
                 : rows.map((m) => (
                   <button key={m.id} type="button" onClick={() => onPick(m)} className="block w-full px-3 py-2 text-left hover:bg-neutral-50">

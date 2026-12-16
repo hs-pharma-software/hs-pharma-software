@@ -9,6 +9,7 @@ import { SuperAdminShell } from "./SuperAdminShell";
 import { SubSuperShell } from "./SubSuperShell";
 import { VendorShell } from "./VendorShell";
 import { AppManifestLinks } from "./AppManifestLinks";
+import { DarkModeSync } from "@/components/haseena/DarkMode";
 
 /** Picks which chrome wraps the current page based on who's logged in — the
  * Super Admin never sees pharmacy business screens (or any tenant's private
@@ -45,11 +46,13 @@ export function RoleShell({ children }: { children: React.ReactNode }) {
 
   // Landing page — no shell, no sidebar
   if (publicPage) return <>{children}</>;
+  // Dark mode belongs to the signed-in screens only.
+  const dark = <DarkModeSync active={Boolean(role)} />;
 
-  if (distributor) return <><AppManifestLinks /><SubSuperShell>{isSubSuperRoute ? children : null}</SubSuperShell></>;
-  if (vendor) return <><AppManifestLinks /><VendorShell>{isVendorRoute ? children : null}</VendorShell></>;
+  if (distributor) return <>{dark}<AppManifestLinks /><SubSuperShell>{isSubSuperRoute ? children : null}</SubSuperShell></>;
+  if (vendor) return <>{dark}<AppManifestLinks /><VendorShell>{isVendorRoute ? children : null}</VendorShell></>;
   if (isSuperAdmin) {
-    return <><AppManifestLinks /><SuperAdminShell>{children}</SuperAdminShell></>;
+    return <>{dark}<AppManifestLinks /><SuperAdminShell>{children}</SuperAdminShell></>;
   }
-  return <><AppManifestLinks /><AppShell>{isSubSuperRoute || isVendorRoute ? null : children}</AppShell></>;
+  return <>{dark}<AppManifestLinks /><AppShell>{isSubSuperRoute || isVendorRoute ? null : children}</AppShell></>;
 }

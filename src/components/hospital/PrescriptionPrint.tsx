@@ -16,6 +16,7 @@ import type { HospitalEpisode, HospitalRxItem } from "@/lib/types-hospital";
 import type { Staff } from "@/lib/types";
 import { FormError } from "@/components/ui/FormError";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 type Order = Awaited<ReturnType<typeof listVisitOrders>>[number];
 interface Data {
@@ -66,7 +67,7 @@ export function PrescriptionPrintModal({ episodeId, onClose }: { episodeId: stri
   return (
     <Modal title="Prescription" onClose={onClose} width="max-w-4xl">
       <FormError message={error} />
-      {!d ? !error && <p className="text-sm text-neutral-400">Loading…</p> : (
+      {!d ? !error && <Skeleton rows={3} /> : (
         <div ref={ref} className="print-area mx-auto flex min-h-[270mm] w-full max-w-[190mm] flex-col bg-white text-[12px] text-neutral-900">
           {/* Header: the hospital | the doctor */}
           <div className="grid grid-cols-2 gap-4 border-b-2 border-neutral-800 pb-2">

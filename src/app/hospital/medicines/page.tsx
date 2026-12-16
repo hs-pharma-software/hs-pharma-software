@@ -23,6 +23,8 @@ import { fmtWhen } from "@/components/hospital/record/FormEditor";
 import { err } from "@/components/hospital/quality/SafetyModals";
 import type { Staff } from "@/lib/types";
 import type { CdEntry, FormularyItem, FridgeLog } from "@/lib/types-hospital";
+import { holdToDeleteWithReason } from "@/lib/haseena/confirmDelete";
+import { notify } from "@/lib/notify";
 
 const card = "rounded-2xl bg-white p-5 shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04]";
 const th = "pb-1.5 pr-2 font-medium";
@@ -117,7 +119,7 @@ function Formulary() {
                   <td className={td}>{r.strength_form ?? "—"}</td>
                   <td className={td}>{r.category ?? "—"}</td>
                   <td className={td}>{r.approval_ref ?? "—"}</td>
-                  <td className={td}><div className="flex gap-1"><Button variant="ghost" onClick={() => setEditing(r)}>Edit</Button><Button variant="ghost" onClick={() => { const x = window.prompt("Reason for removing it from the formulary"); if (x) void removeFormularyItem(r.id, x).then(reload).catch(err); }}>Remove</Button></div></td>
+                  <td className={td}><div className="flex gap-1"><Button variant="ghost" onClick={() => setEditing(r)}>Edit</Button><Button variant="ghost" onClick={() => void holdToDeleteWithReason(`Remove ${r.generic_name} ${r.strength_form ?? ""} from the formulary? A reason is needed.`, "Remove").then((x) => { if (x) void removeFormularyItem(r.id, x).then(reload).catch(err); else if (x === "") notify("Enter the reason for removing it."); })}>Remove</Button></div></td>
                 </tr>
               ))}
             </tbody>

@@ -15,6 +15,10 @@
 
 # next.js
 /.next/
+/.next-demo/
+# `npm run demo`: invented data and its logins
+/.demo/
+/tsconfig.demo.json
 /out/
 
 # production

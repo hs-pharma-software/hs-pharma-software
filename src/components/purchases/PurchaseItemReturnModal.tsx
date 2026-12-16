@@ -19,6 +19,7 @@ import type { Purchase } from "@/lib/types2";
 import { localDate } from "@/lib/localDate";
 import { purchaseReturnRate } from "@/lib/purchaseMath";
 import { FormError } from "@/components/ui/FormError";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 interface ReturnLine {
   item: PurchaseItemWithProduct;
@@ -178,7 +179,7 @@ export function PurchaseItemReturnModal({ onClose, onSaved }: { onClose: () => v
           </div>
         )}
 
-        {loadingLines && <p className="py-6 text-center text-sm text-neutral-400">Loading purchase items...</p>}
+        {loadingLines && <Skeleton rows={4} label="Loading purchase items" />}
 
         {selected && !loadingLines && (
           <>

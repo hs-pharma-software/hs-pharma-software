@@ -12,6 +12,7 @@ import {
   slotLabel, type BanquetDish, type BanquetHall, type BanquetPackage, type BookingStatus, type Slot,
 } from "@/lib/repo/banquet";
 import { FormError } from "@/components/ui/FormError";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const money = (n: number) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 interface Extra { name: string; qty: string; rate: string }
@@ -118,7 +119,7 @@ export function BookingForm({ bookingId, initialDate }: { bookingId?: string; in
     }
   }
 
-  if (!loaded) return <p className="p-6 text-sm text-neutral-400">Loading…</p>;
+  if (!loaded) return <Skeleton rows={4} className="px-4" />;
   const card = "rounded-2xl bg-white p-5 shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04]";
   return (
     <div>

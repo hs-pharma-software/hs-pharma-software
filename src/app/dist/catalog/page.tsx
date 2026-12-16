@@ -13,6 +13,8 @@ import { useCan } from "@/lib/actionPermissions";
 import { buildCsv, downloadCsv as saveCsv } from "@/lib/csv";
 import { parseCsv } from "@/lib/productImport";
 import { detectNarcotic } from "@/lib/narcotics";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
+import { useFindFromSearch } from "@/lib/haseena/findOnPage";
 
 const CSV_HEADERS = ["code", "name", "company", "category", "unit", "pack_size", "generic_name", "strength", "dosage_form", "drap_reg_no", "barcode", "trade_price", "retail_price", "cost", "sales_tax_rate", "reorder_level", "opening_qty"];
 
@@ -25,6 +27,7 @@ function Catalog({ mode, canManage, canExport }: { mode: DistMode; canManage: bo
   const canCsv = useCan("products.csv");
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string; errors?: { row: number; code: string; message: string }[] } | null>(null);
   const [search, setSearch] = useState("");
+  useFindFromSearch(setSearch);
   const [companyId, setCompanyId] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [editing, setEditing] = useState<Partial<DistProduct> | null>(null);
@@ -235,7 +238,7 @@ function SchemesModal({ product, onClose }: { product: DistProduct; onClose: () 
                 <span className="block text-[11px] text-neutral-500">{s.valid_from || s.valid_to ? `${s.valid_from ?? "…"} to ${s.valid_to ?? "…"}` : "No end date"}{s.note ? ` · ${s.note}` : ""}{s.is_active ? "" : " · off"}</span>
               </span>
               <Button variant="ghost" title="Edit" onClick={() => edit(s)}><Pencil size={14} /></Button>
-              <Button variant="ghost" title="Delete" onClick={() => confirm(`Delete "${schemeLabel(s)}"?`) && void run(() => dist.deleteScheme(s.id))}><Trash2 size={14} /></Button>
+              <Button variant="ghost" title="Delete" onClick={() => void holdToDelete(`Delete "${schemeLabel(s)}"?`).then((ok) => { if (ok) void run(() => dist.deleteScheme(s.id)); })}><Trash2 size={14} /></Button>
             </li>
           ))}
           {!list.data?.length && <li className="px-3 py-4 text-center text-xs text-neutral-400">{list.loading ? "Loading…" : "No scheme on this product yet."}</li>}

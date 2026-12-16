@@ -10,6 +10,7 @@ import { pagesForStaff } from "@/config/hospitalStaff";
 import { useAuthStore } from "@/store/authStore";
 import type { Staff } from "@/lib/types";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** Which hospital sections a staff member's login may open. A ticked menu
  * group opens all its sub-tabs; otherwise single sub-tabs can be ticked. Starts
@@ -59,7 +60,7 @@ export function StaffPermissionsModal({ staff, onClose, onSaved }: { staff: Staf
 
   return (
     <Modal title={`Permissions · ${staff.name}`} onClose={onClose} width="max-w-xl">
-      {!perms ? <p className="text-sm text-neutral-400">Loading…</p> : (
+      {!perms ? <Skeleton rows={3} /> : (
         <>
           <p className="mb-3 text-xs text-neutral-500">
             Login <span className="font-mono">{username}</span>{staff.designation ? ` · ${staff.designation}` : ""}. Changes apply the next time this login opens a page.

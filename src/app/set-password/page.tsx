@@ -4,12 +4,13 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { MuawinTagline } from "@/components/brand/MuawinTagline";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** One-time link from the platform owner: a new Sub Super or a newly
  * activated customer chooses their password. The link works once. */
 export default function SetPasswordPage() {
   return (
-    <Suspense fallback={<Frame><p className="text-sm text-neutral-500">Loading…</p></Frame>}>
+    <Suspense fallback={<Frame><Skeleton rows={3} /></Frame>}>
       <SetPassword />
     </Suspense>
   );

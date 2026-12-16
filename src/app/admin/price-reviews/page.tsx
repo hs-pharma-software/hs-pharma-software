@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/Modal";
 import { FormError } from "@/components/ui/FormError";
 import { notify } from "@/lib/notify";
 import { decideReview, listReviews, listUnpriced, publishUsual, type ReviewRow, type UnpricedRow } from "@/lib/repo/catalogPrices";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const card = "rounded-2xl bg-white p-4 shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04] sm:p-5";
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -48,7 +49,7 @@ export default function PriceReviewsPage() {
         ))}
       </div>
       <FormError message={error} />
-      {view === "usual" ? <UsualPrices /> : rows === null ? <p className="py-8 text-center text-sm text-neutral-400">Loading…</p>
+      {view === "usual" ? <UsualPrices /> : rows === null ? <Skeleton rows={4} />
         : rows.length === 0 ? <p className={`${card} text-center text-sm text-neutral-500`}>{view === "pending" ? "Nothing is waiting for your decision." : "Nothing decided yet."}</p>
           : rows.map((r) => (
             <div key={r.id} className={`${card} flex flex-wrap items-start gap-x-6 gap-y-3 text-sm`}>
@@ -127,7 +128,7 @@ function UsualPrices() {
     }
   }
 
-  if (!data) return <p className="py-8 text-center text-sm text-neutral-400">Loading…</p>;
+  if (!data) return <Skeleton rows={4} />;
   const all = data.rows.length > 0 && chosen.size === data.rows.length;
   return (
     <div className={`${card} flex flex-col gap-3 text-sm`}>

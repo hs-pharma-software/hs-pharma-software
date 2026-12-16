@@ -10,6 +10,7 @@ import { serverJson } from "@/lib/serverMode";
 import { sandboxCallFromBrowser, type FbrInvoicePayload } from "@/lib/fbr";
 import { FBR_BUSINESS_NATURES, FBR_SECTORS, isIncomplete, scenarioGroup, SCENARIO_STATUS_LABEL, type FbrScenario, type ScenarioStatus, type ScenarioTestItem } from "@/lib/fbrScenarios";
 import { FormError } from "@/components/ui/FormError";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 interface ProductOption { id: string; name: string; hs_code: string; fbr_uom: string; fbr_sale_rate: number | null; sro_no: string | null; sro_item_serial_no: string | null; price: number }
 interface Prep {
@@ -174,7 +175,7 @@ export function FbrScenarioWizard({ tenantId, onClose }: { tenantId: string; onC
           ))}
         </ol>
         {msg && <p className="whitespace-pre-line rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">{msg}</p>}
-        {!prep && !msg && <p className="text-sm text-neutral-500">Loading…</p>}
+        {!prep && !msg && <Skeleton rows={3} />}
 
         {prep && step === 0 && (
           <div className="space-y-3 text-sm">

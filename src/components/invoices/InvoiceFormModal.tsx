@@ -62,6 +62,9 @@ import { serverJson } from "@/lib/serverMode";
 import { desktopCall, useDesktopStatus, NeedsInternetError } from "@/lib/desktopBridge";
 import { enterToNextField, focusSelect, lineCells, lineNext, useFieldHotkeys } from "@/lib/formKeys";
 import { FormError } from "@/components/ui/FormError";
+import { Skeleton } from "@/components/haseena/Skeleton";
+import { Rolling } from "@/components/haseena/Rolling";
+import { LoyaltyNote } from "@/components/haseena/LoyaltyNote";
 
 /** Today as YYYY-MM-DD in local (Pakistan) time, not UTC. */
 function localToday(): string {
@@ -1023,7 +1026,7 @@ export function InvoiceFormModal({
   return (
     <Modal title={isDraft ? "Edit Memorized Invoice" : isEdit ? "Edit Invoice" : "Create Invoice"} onClose={onClose} width="max-w-6xl" closeOnEscape={false}>
       {loadingExisting ? (
-        <p className="py-10 text-center text-sm text-neutral-400">Loading invoice...</p>
+        <Skeleton rows={4} label="Loading invoice" />
       ) : (
       <form ref={formRef} onSubmit={handleSubmit} onKeyDown={(e) => enterToNextField(e, () => pickerRef.current?.focus())} className="flex flex-col gap-3">
         {offline && (
@@ -1125,6 +1128,7 @@ export function InvoiceFormModal({
                   </Select>
                 )}
               </Field>
+              <LoyaltyNote customerId={customerId} />
             </div>
             <Button type="button" onClick={() => setQuickAddCustomer(true)}>
               +
@@ -1270,7 +1274,7 @@ export function InvoiceFormModal({
         </Field>
 
         <div className="overflow-x-auto rounded-xl ring-1 ring-black/[0.06]">
-          <table className="rt w-full min-w-max text-sm">
+          <table className="rt bill-lines w-full min-w-max text-sm">
             <thead>
               <tr className="bg-neutral-900 text-left text-white">
                 <th className="px-2 py-2">Product</th>
@@ -1512,7 +1516,10 @@ export function InvoiceFormModal({
         <div className="sticky -bottom-3 z-10 -mx-3 flex flex-wrap items-center justify-end gap-2 border-t border-neutral-200 bg-white px-3 py-2.5 shadow-[0_-6px_12px_-8px_rgba(0,0,0,0.15)] sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:shadow-none">
           <span className="flex w-full items-baseline justify-between text-sm font-semibold tabular-nums text-neutral-900 sm:hidden">
             <span className="text-neutral-500">Payable</span>
-            <span className="text-base">Rs {payable.toFixed(2)}</span>
+            <span className="text-base">Rs <Rolling value={payable} /></span>
+          </span>
+          <span className="mr-auto hidden items-baseline gap-2 text-sm text-neutral-500 sm:flex">
+            Payable <span className="text-xl font-bold tabular-nums text-neutral-900">Rs <Rolling value={payable} /></span>
           </span>
           <Button type="button" onClick={onClose} className="max-sm:px-3">
             Reset

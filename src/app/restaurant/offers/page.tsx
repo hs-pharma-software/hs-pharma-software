@@ -9,6 +9,7 @@ import { DataTable } from "@/components/ui/DataTable";
 import { restaurant } from "@/lib/restaurant";
 import { Badge, Note, RestGuard, useAction, useLoad } from "@/components/restaurant/ui";
 import { ScheduleFields, scheduleText } from "@/components/restaurant/schedule";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 export default function OffersPage() {
   return (
@@ -128,7 +129,7 @@ function OfferModal({ offer, onClose, onSaved }: { offer: Partial<Offer>; onClos
       </div>
       {act.error && <div className="mt-3"><Note tone="rose">{act.error}</Note></div>}
       <div className="mt-4 flex justify-between border-t border-neutral-100 pt-3">
-        {offer.id ? <Button variant="danger" onClick={async () => { if (window.confirm("Delete this offer? Past bills keep the discount they got.")) { const r = await act.run(() => restaurant.deleteOffer(offer.id!)); if (r) onSaved(); } }}>Delete</Button> : <span />}
+        {offer.id ? <Button variant="danger" onClick={async () => { if (await holdToDelete(`Delete the offer "${offer.name}"? Past bills keep the discount they got.`)) { const r = await act.run(() => restaurant.deleteOffer(offer.id!)); if (r) onSaved(); } }}>Delete</Button> : <span />}
         <div className="flex gap-2">
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" disabled={act.busy} onClick={async () => { const r = await act.run(() => restaurant.saveOffer(f as never)); if (r) onSaved(); }}>Save</Button>

@@ -16,6 +16,7 @@ import {
 } from "@/lib/repo/preInvoices";
 import type { Product } from "@/lib/types";
 import { FormError } from "@/components/ui/FormError";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 const card = "rounded-2xl bg-white p-5 shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04]";
 const rs = (n: number) => `Rs ${n.toLocaleString("en-PK", { maximumFractionDigits: 0 })}`;
@@ -84,7 +85,7 @@ export default function PreInvoicesPage() {
   }
 
   async function remove(p: PreInvoice) {
-    if (!window.confirm(`Delete the pre invoice "${p.name}"? Invoices already made from it stay.`)) return;
+    if (!(await holdToDelete(`Delete the pre invoice "${p.name}"? Invoices already made from it stay.`))) return;
     try { await deletePreInvoice(p.id); await reload(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
 

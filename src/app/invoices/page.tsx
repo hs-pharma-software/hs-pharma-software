@@ -39,6 +39,8 @@ import { fetchInvoicePdf, saveBlob } from "@/lib/invoiceShare";
 import { recentReceiptsFor, type RecentReceiptRow } from "@/lib/repo/receptionFees";
 import { ReceiptModal } from "@/app/hospital/reception/ReceiptModal";
 import { notify } from "@/lib/notify";
+import { holdToDeleteWithReason } from "@/lib/haseena/confirmDelete";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const isSurgery = (r: InvoiceListRow) => r.invoice_type === "hospital_surgery";
 const isClinicVisit = (r: InvoiceListRow) => r.invoice_type === "clinic_visit";
@@ -134,7 +136,7 @@ export default function InvoicesPage() {
 
   async function handleDelete(row: InvoiceListRow) {
     if (!can("invoice.delete")) return notify(NO_PERMISSION_MESSAGE);
-    const reason = window.prompt(`Delete invoice #${row.invoice_no ?? ""}? This restores its stock. Reason:`);
+    const reason = await holdToDeleteWithReason(`Delete invoice #${row.invoice_no ?? ""}? This restores its stock.`);
     if (reason === null) return;
     setDeletingId(row.id);
     try {
@@ -460,7 +462,7 @@ function HospitalReceipts() {
       <p className="mb-3 text-sm text-neutral-500">Each receipt shows the current visit bill and all its payments, not a historical snapshot.</p>
       <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search patient, mobile, MR or visit number" aria-label="Search visit receipts" />
       {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
-      {loading ? <p className="mt-3 text-sm text-neutral-500">Loading receipts…</p> : !error && rows.length === 0 ? <p className="mt-3 text-sm text-neutral-500">No receipts found.</p> : !error && (
+      {loading ? <Skeleton rows={3} label="Loading receipts" /> : !error && rows.length === 0 ? <p className="mt-3 text-sm text-neutral-500">No receipts found.</p> : !error && (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead><tr><th>Visit</th><th>Patient</th><th>Last payment</th><th>Paid (Rs)</th><th /></tr></thead>

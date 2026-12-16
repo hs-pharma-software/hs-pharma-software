@@ -1,8 +1,9 @@
 ﻿"use client";
 
-import { useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { X } from "lucide-react";
 import { motion } from "motion/react";
+import { openingOffset } from "@/lib/haseena/pointer";
 
 /** Open dialogs, newest last: Escape closes only the top one. */
 const stack: string[] = [];
@@ -42,6 +43,8 @@ export function Modal({
   closeOnEscape?: boolean;
 }) {
   const id = useId();
+  // The dialog grows out of the button that opened it.
+  const [from] = useState(() => (typeof window === "undefined" ? { x: 0, y: 24 } : openingOffset(window.innerWidth, window.innerHeight)));
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   useEffect(() => {
@@ -111,8 +114,8 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         tabIndex={-1}
-        initial={{ opacity: 0, scale: 0.97, y: 24 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
+        initial={{ opacity: 0, scale: 0.95, x: from.x, y: from.y }}
+        animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
         transition={{ type: "spring", stiffness: 380, damping: 32 }}
         onClick={(e) => e.stopPropagation()}
         className={`flex max-h-[94dvh] w-full ${width} flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl ring-1 ring-black/5 outline-none sm:max-h-[90vh] sm:rounded-2xl`}

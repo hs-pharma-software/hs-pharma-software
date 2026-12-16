@@ -10,6 +10,7 @@ import { localDate } from "@/lib/localDate";
 import { addDays } from "@/lib/repo/facility";
 import { deadStock, type DeadStockRow } from "@/lib/repo/stockReports";
 import { card, money, packs } from "@/components/reports/StockReportShell";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const th = "pb-1.5 pr-3 font-medium";
 const td = "py-1.5 pr-3";
@@ -49,7 +50,7 @@ export default function DeadStockPage() {
           <span>Products: <b>{rows.length}</b></span>
           <span>Money held in dead stock (at cost): <b className="text-rose-700">Rs {money(value)}</b></span>
         </div>
-        {loading ? <p className="text-sm text-neutral-400">Loading…</p> : rows.length === 0 ? <p className="text-sm text-neutral-400">No dead stock: every product with stock sold in this period.</p> : (
+        {loading ? <Skeleton rows={3} /> : rows.length === 0 ? <p className="text-sm text-neutral-400">No dead stock: every product with stock sold in this period.</p> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-xs text-neutral-500">

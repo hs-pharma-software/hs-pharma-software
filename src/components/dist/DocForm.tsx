@@ -11,6 +11,9 @@ import type { DistDoc, DistDocItem, DistProduct, DistScheme } from "@/lib/dist/s
 import { Err, money, useLoad, type DistCtx } from "./ui";
 import { Combo } from "./Combo";
 import { PurchaseRateBubble } from "@/components/invoices/PurchaseRateBubble";
+import { Rolling } from "@/components/haseena/Rolling";
+import { ScanButton } from "@/components/haseena/CameraScanner";
+import { notify } from "@/lib/notify";
 
 type LastRates = Awaited<ReturnType<typeof dist.lastPurchaseRates>>;
 type HeldBatch = { batchNo: string | null; expiry: string | null; qty: number };
@@ -67,9 +70,19 @@ export function ProductPicker({ onPick, companyId, autoFocus }: { onPick: (p: Di
     id: p.id, label: p.name, sub: `${p.code}${p.company_name ? ` · ${p.company_name}` : ""}${p.barcode ? ` · ${p.barcode}` : ""}`,
     right: `${money(p.trade_price)} · stock ${p.stock}`,
   })), [all.data]);
+  const scanned = (code: string) => {
+    const p = all.data?.find((x) => x.barcode === code || x.code === code);
+    if (p) onPick(p);
+    else notify(`No product has the barcode ${code}.`, "error");
+  };
   return (
-    <Combo items={items} clearOnPick autoFocus={autoFocus} loading={all.loading} placeholder="Search product name / code / barcode (↑ ↓ Enter)"
-      onPick={(id) => { const p = all.data?.find((x) => x.id === id); if (p) onPick(p); }} emptyText="No product matches." />
+    <div className="flex items-start gap-1.5">
+      <div className="min-w-0 flex-1">
+        <Combo items={items} clearOnPick autoFocus={autoFocus} loading={all.loading} placeholder="Search product name / code / barcode (↑ ↓ Enter)"
+          onPick={(id) => { const p = all.data?.find((x) => x.id === id); if (p) onPick(p); }} emptyText="No product matches." />
+      </div>
+      <ScanButton onCode={scanned} />
+    </div>
   );
 }
 
@@ -85,7 +98,7 @@ function LineGrid({ lines, patch, remove, can, whtRate, showLast, onQtyFocus, sa
   if (!lines.length) return <p className="rounded-xl bg-neutral-50 py-6 text-center text-xs text-neutral-400">Search a product above to add a line.</p>;
   return (
     <div className="overflow-x-auto rounded-xl ring-1 ring-black/5">
-      <table className="w-full min-w-[1000px] text-sm">
+      <table className="bill-lines w-full min-w-[1000px] text-sm">
         <thead className="bg-neutral-50 text-[11px] text-neutral-500">
           <tr>
             <th className="px-2 py-1.5 text-start font-medium">Product</th>
@@ -222,7 +235,7 @@ export function SaleForm({ c, onClose, onSaved }: { c: DistCtx; onClose: () => v
             <p>Withholding {preview.treatment.section}: <b>{preview.treatment.status}</b> → {preview.treatment.rate}% on {money(preview.base)} = <b>{money(preview.amount)}</b></p>
             <p className="text-xs text-neutral-500">{preview.treatment.note}</p>
             {preview.treatment.blocked && <Err error={preview.treatment.blocked} />}
-            <p className="text-base">Payable: <b>{money(preview.payable)}</b></p>
+            <p className="text-base">Payable: <b><Rolling value={preview.payable} format={money} /></b></p>
           </div>
         )}
         {c.can("invoices.edit_wht_rate") && (

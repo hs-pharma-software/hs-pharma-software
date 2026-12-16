@@ -10,6 +10,7 @@ import { isTauri, useIsTauri } from "@/lib/platform";
 import { usePraContractor } from "@/lib/praClient";
 import { listUomsWithShared } from "@/lib/repo/uoms";
 import { deletePraService, listPraServices, praServiceProblem, savePraService, type PraServiceRow } from "@/lib/repo/praServices";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 interface Draft { id: string | null; code: string; name: string; unit: string; price: string; pctCode: string; taxPct: string }
 const EMPTY: Draft = { id: null, code: "", name: "", unit: "", price: "", pctCode: "", taxPct: "" };
@@ -59,7 +60,7 @@ export default function PraServicesPage() {
   }
 
   async function remove(r: PraServiceRow) {
-    if (!window.confirm(`Delete service "${r.name}"? Invoices already made with it are not changed.`)) return;
+    if (!(await holdToDelete(`Delete service "${r.name}"? Invoices already made with it are not changed.`))) return;
     await deletePraService(r.id);
     await reload();
   }

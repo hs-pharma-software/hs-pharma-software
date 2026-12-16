@@ -25,6 +25,7 @@ import { PHARMACY_FAMILY_TYPES } from "@/lib/catalogAccess";
 import { serverJson } from "@/lib/serverMode";
 import type { ShareResult } from "@/server/catalogShare";
 import { ArrowLeft, Share2, Store } from "lucide-react";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 /** Retail pharmacies, medical stores and hospital pharmacies: one shared Pharmacy catalogue, and one tab for their own products. */
 const PHARMACIES_TAB = "pharmacies";
@@ -246,7 +247,7 @@ export default function AdminCatalogReviewPage() {
               <Button
                 disabled={!pickedTenant.size}
                 onClick={async () => {
-                  if (!confirm(`Delete ${pickedTenant.size} selected product(s)? This cannot be undone.`)) return;
+                  if (!(await holdToDelete(`Delete ${pickedTenant.size} selected product(s)? This cannot be undone.`))) return;
                   try {
                     const n = await deleteTenantProducts([...pickedTenant]);
                     setMsg({ ok: true, text: `${n} product(s) deleted.` });
@@ -467,7 +468,7 @@ export default function AdminCatalogReviewPage() {
                       <Button
                         variant="ghost"
                         onClick={async () => {
-                          if (!confirm(`Delete "${p.name}" from ${p.tenant_name}?`)) return;
+                          if (!(await holdToDelete(`Delete "${p.name}" from ${p.tenant_name}?`))) return;
                           try {
                             await deleteTenantProducts([p.id]);
                             void loadTab(activeTab);

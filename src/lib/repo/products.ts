@@ -7,6 +7,7 @@ import { recordOutbox } from "../sync/outbox";
 import { sharedUnitFor } from "./uoms";
 import { PRA_SERVICE, notServiceSql } from "../pra/services";
 import { cachedForHours } from "../cachedForHours";
+import { maySeePurchases } from "../purchaseAccess";
 import { ANYWHERE_FROM, searchCatalogue, searchWords, startsWith, wordsAnywhere } from "./catalogSearch";
 import type { Product, ProductBatch, PriceListEntry } from "../types";
 
@@ -465,12 +466,6 @@ async function cataloguePage(shared: { clause: string; params: string[] }, searc
   if (search.trim().length < ANYWHERE_FROM) return [];
   const all = productListMatch(search);
   return read(`${base} ${all.clause}`, [...shared.params, ...all.params], "+p.name");
-}
-
-/** Who may read purchase records (the server refuses others). */
-function maySeePurchases(): boolean {
-  const user = useAuthStore.getState().currentUser;
-  return !(user?.role === "staff" && Array.isArray(user.permissions)) || user.permissions.some((p) => p === "purchase" || p === "suppliers" || p === "reports");
 }
 
 /** Stock, current sale price and distributor of the rows on one page. */

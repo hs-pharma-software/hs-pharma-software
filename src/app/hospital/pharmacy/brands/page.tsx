@@ -13,6 +13,7 @@ import {
 } from "@/lib/repo/brandSelections";
 import { FormError } from "@/components/ui/FormError";
 import { notify } from "@/lib/notify";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 const card = "rounded-2xl bg-white p-5 shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04]";
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -34,7 +35,7 @@ export default function SelectedBrandsPage() {
   useEffect(() => { const t = setTimeout(() => void reload(), 200); return () => clearTimeout(t); }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function remove(r: BrandSelection) {
-    if (!window.confirm(`Remove ${r.generic_label}? Doctors will no longer find it.`)) return;
+    if (!(await holdToDelete(`Remove ${r.generic_label}? Doctors will no longer find it.`, "Remove"))) return;
     try { await removeSelectedBrand(r.id); await reload(); } catch (e) { notify(msg(e)); }
   }
 

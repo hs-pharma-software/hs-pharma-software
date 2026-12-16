@@ -9,6 +9,7 @@ import { DataTable, type Column } from "@/components/ui/DataTable";
 import { isTauri, useIsTauri } from "@/lib/platform";
 import { financialClosingsRepo } from "@/lib/repo/financialClosings";
 import type { FinancialClosing } from "@/lib/types2";
+import { holdToDeleteWithReason } from "@/lib/haseena/confirmDelete";
 
 export default function FinancialClosingHistoryPage() {
   const [rows, setRows] = useState<FinancialClosing[]>([]);
@@ -30,7 +31,7 @@ export default function FinancialClosingHistoryPage() {
   }
 
   async function handleDelete(r: FinancialClosing) {
-    const reason = window.prompt(`Delete this financial closing record (${new Date(r.closed_at).toLocaleString()})? Reason:`);
+    const reason = await holdToDeleteWithReason(`Delete this financial closing record (${new Date(r.closed_at).toLocaleString()})?`);
     if (reason === null) return;
     setDeletingId(r.id);
     try {

@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "@fontsource/noto-nastaliq-urdu/400.css";
 import "@fontsource/noto-nastaliq-urdu/700.css";
 import "./globals.css";
+import "./haseena.css";
 import { RoleShell } from "@/components/layout/RoleShell";
 import { TabGlider } from "@/components/layout/TabGlider";
 import { SyncProvider } from "@/components/sync/SyncProvider";

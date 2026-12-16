@@ -9,6 +9,7 @@ import { useT } from "@/lib/i18n";
 import { electric, errorText } from "@/lib/electric";
 import type { EsCategory } from "@/lib/electric/store";
 import { Err, EsGuard, PageTitle, Txt, useLoad } from "@/components/electric/ui";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 const GROUPS = ["electrical", "electronics", "solar", "other"];
 
@@ -82,7 +83,7 @@ function Categories() {
                   <Button variant="ghost" title={t("c.moveUp")} onClick={() => move(i, -1)}><ArrowUp size={14} /></Button>
                   <Button variant="ghost" title={t("c.moveDown")} onClick={() => move(i, 1)}><ArrowDown size={14} /></Button>
                   <Button variant="ghost" onClick={() => setEditing(c)}><Pencil size={14} /></Button>
-                  <Button variant="ghost" onClick={() => confirm(`${t("c.delete")}: ${c.name}?`) && void act(() => electric.deleteCategory(c.id))}><Trash2 size={14} /></Button>
+                  <Button variant="ghost" onClick={() => void holdToDelete(`${t("c.delete")}: ${c.name}?`).then((ok) => { if (ok) void act(() => electric.deleteCategory(c.id)); })}><Trash2 size={14} /></Button>
                 </td>
               </tr>
             ))}

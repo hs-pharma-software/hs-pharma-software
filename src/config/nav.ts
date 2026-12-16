@@ -1,4 +1,6 @@
-﻿import type { LucideIcon } from "lucide-react";
+﻿import { STANDALONE } from "../lib/edition.ts";
+import { SHARED_REMINDER_TYPES, SHOP_TYPES } from "@/lib/haseena/features";
+import type { LucideIcon } from "lucide-react";
 import {
   KeyRound,
   PillBottle,
@@ -143,6 +145,7 @@ const BASE_NAV: NavItem[] = [
       { label: "Purchase Details", href: "/purchases" },
       { label: "Purchase Return Details", href: "/purchases/returns" },
       { label: "Purchase Item Return", href: "/purchases/item-return" },
+      { label: "Smart Reorder", href: "/purchases/reorder" },
     ],
   },
   {
@@ -172,6 +175,8 @@ const BASE_NAV: NavItem[] = [
     children: [
       { label: "Customer Detail", href: "/customers" },
       { label: "Accounts Receivable", href: "/customers/receivable" },
+      { label: "Payment Reminders", href: "/customers/reminders", onlyFor: SHARED_REMINDER_TYPES },
+      { label: "Loyalty Points", href: "/customers/loyalty", onlyFor: SHOP_TYPES },
       { label: "Outstanding", href: "/customers/outstanding" },
       { label: "Narcotics", href: "/customers/narcotics", onlyFor: ["retail_pharmacy", "medical_store", "hospital_pharmacy", "distributor"] },
       { label: "Insured", href: "/customers/insured", onlyFor: ["retail_pharmacy", "medical_store", "hospital_pharmacy"] },
@@ -299,6 +304,8 @@ const BASE_NAV: NavItem[] = [
     children: [
       { label: "Customers", href: "/dist/customers" },
       { label: "Customer Map", href: "/dist/customer-map" },
+      { label: "Payment Reminders", href: "/dist/reminders" },
+      { label: "Loyalty Points", href: "/dist/loyalty" },
     ],
   },
   {
@@ -325,7 +332,17 @@ const BASE_NAV: NavItem[] = [
       { label: "Receivables & Payables", href: "/dist/ledger" },
     ],
   },
-  { label: "Purchases", href: "/dist/purchases", icon: Truck, moduleKey: "dist_purchases", onlyFor: ["distributor"] },
+  {
+    label: "Purchases",
+    href: "/dist/purchases",
+    icon: Truck,
+    moduleKey: "dist_purchases",
+    onlyFor: ["distributor"],
+    children: [
+      { label: "Purchases", href: "/dist/purchases" },
+      { label: "Smart Reorder", href: "/dist/reorder" },
+    ],
+  },
   { label: "Reports", href: "/dist/reports", icon: FileBarChart, moduleKey: "dist_reports", onlyFor: ["distributor"] },
   { label: "Field Panel", href: "/dist/field", icon: Navigation, moduleKey: "dist_field", onlyFor: ["distributor"] },
   {
@@ -377,6 +394,7 @@ const BASE_NAV: NavItem[] = [
     children: [
       { label: "New Purchase", labelKey: "nav.newPurchase", href: "/electric/purchases/new" },
       { label: "Purchase Invoices", labelKey: "nav.purchaseList", href: "/electric/purchases" },
+      { label: "Smart Reorder", labelKey: "nav.reorder", href: "/electric/reorder" },
     ],
   },
   {
@@ -391,7 +409,19 @@ const BASE_NAV: NavItem[] = [
       { label: "Serial Numbers & Warranty", labelKey: "nav.warranty", href: "/electric/warranty" },
     ],
   },
-  { label: "Customers & Suppliers", labelKey: "nav.parties", href: "/electric/parties", icon: ContactRound, moduleKey: "es_parties", onlyFor: ["electronics_solar"] },
+  {
+    label: "Customers & Suppliers",
+    labelKey: "nav.parties",
+    href: "/electric/parties",
+    icon: ContactRound,
+    moduleKey: "es_parties",
+    onlyFor: ["electronics_solar"],
+    children: [
+      { label: "Customers & Suppliers", labelKey: "nav.parties", href: "/electric/parties" },
+      { label: "Payment Reminders", labelKey: "nav.reminders", href: "/electric/reminders" },
+      { label: "Loyalty Points", labelKey: "nav.loyalty", href: "/electric/loyalty" },
+    ],
+  },
   { label: "Reports", labelKey: "nav.reports", href: "/electric/reports", icon: FileBarChart, moduleKey: "es_reports", onlyFor: ["electronics_solar"] },
   { label: "Store Settings", labelKey: "nav.settings", href: "/electric/settings", icon: Cog, moduleKey: "es_settings", onlyFor: ["electronics_solar"] },
   // ── Restaurant (shown only to Restaurant tenants) ──
@@ -404,6 +434,8 @@ const BASE_NAV: NavItem[] = [
     children: [
       { label: "Tables & Orders", href: "/restaurant" },
       { label: "Invoices & Refunds", href: "/restaurant/orders" },
+      { label: "Payment Reminders", href: "/restaurant/reminders" },
+      { label: "Loyalty Points", href: "/restaurant/loyalty" },
       { label: "Table Setup", href: "/restaurant/tables" },
     ],
   },
@@ -420,7 +452,17 @@ const BASE_NAV: NavItem[] = [
       { label: "Offers & Promotions", href: "/restaurant/offers" },
     ],
   },
-  { label: "Ingredients", href: "/restaurant/inventory", icon: Carrot, moduleKey: "restaurant_inventory", onlyFor: ["restaurant"] },
+  {
+    label: "Ingredients",
+    href: "/restaurant/inventory",
+    icon: Carrot,
+    moduleKey: "restaurant_inventory",
+    onlyFor: ["restaurant"],
+    children: [
+      { label: "Ingredients", href: "/restaurant/inventory" },
+      { label: "Smart Reorder", href: "/restaurant/reorder" },
+    ],
+  },
   {
     label: "Restaurant Reports",
     href: "/restaurant/reports",
@@ -440,7 +482,8 @@ const BASE_NAV: NavItem[] = [
     onlyFor: ["restaurant"],
     children: [
       { label: "Billing & Tax", href: "/restaurant/settings" },
-      { label: "PRA e-Invoicing", href: "/restaurant/pra" },
+      // The offline edition has no internet, so no PRA reporting.
+      ...(STANDALONE ? [] : [{ label: "PRA e-Invoicing", href: "/restaurant/pra" }]),
     ],
   },
   // ── Clinic (shown only to clinic tenants) ──────────────────────────────
@@ -453,6 +496,7 @@ const BASE_NAV: NavItem[] = [
     children: [
       { label: "Clinic Dashboard", href: "/clinic" },
       { label: "Today's Queue", href: "/clinic/appointments" },
+      { label: "Payment Reminders", href: "/clinic/reminders" },
     ],
   },
   {
@@ -511,7 +555,17 @@ const BASE_NAV: NavItem[] = [
   { label: "Samples & Results", href: "/lab/samples", icon: TestTube, moduleKey: "lab_samples", onlyFor: ["lab"] },
   { label: "Pathologist", href: "/lab/verify", icon: Microscope, moduleKey: "lab_verify", onlyFor: ["lab"] },
   { label: "Reports", href: "/lab/reports", icon: FileCheck2, moduleKey: "lab_reports", onlyFor: ["lab"] },
-  { label: "Bills", href: "/lab/bills", icon: Receipt, moduleKey: "lab_bills", onlyFor: ["lab"] },
+  {
+    label: "Bills",
+    href: "/lab/bills",
+    icon: Receipt,
+    moduleKey: "lab_bills",
+    onlyFor: ["lab"],
+    children: [
+      { label: "Bills", href: "/lab/bills" },
+      { label: "Payment Reminders", href: "/lab/reminders" },
+    ],
+  },
   { label: "Tests & Rates", href: "/lab/tests", icon: FlaskConical, moduleKey: "lab_tests", onlyFor: ["lab"] },
   { label: "Lab Profile", href: "/lab/profile", icon: Building2, moduleKey: "lab_profile", onlyFor: ["lab"] },
   // ── Marquee / banquet hall (shown only to banquet tenants) ─────────────
@@ -525,6 +579,7 @@ const BASE_NAV: NavItem[] = [
     children: [
       { label: "Booking List", href: "/banquet/bookings" },
       { label: "New Booking", href: "/banquet/bookings/new" },
+      { label: "Payment Reminders", href: "/banquet/reminders" },
     ],
   },
   { label: "Calendar", href: "/banquet/calendar", icon: CalendarRange, moduleKey: "banquet_calendar", onlyFor: ["banquet_hall"] },
@@ -701,6 +756,7 @@ const HOSPITAL_NAV: NavItem[] = [
       { label: "Overview", href: "/hospital/finance", moduleKey: "hospital_finance_overview" },
       { label: "Reports", href: "/hospital/finance/reports", moduleKey: "hospital_finance_reports" },
       { label: "Collections", href: "/hospital/finance/collections" },
+      { label: "Payment Reminders", href: "/hospital/finance/reminders" },
       { label: "Day Closings", href: "/hospital/finance/closings" },
       { label: "Salaries (Estimate)", href: "/hospital/finance/salaries", onlyFor: ["hospital"] },
       { label: "Doctors Payments (Estimate)", href: "/hospital/finance/doctors-payments", onlyFor: ["hospital"] },
@@ -765,6 +821,7 @@ const HOSPITAL_NAV: NavItem[] = [
       { label: "Lab Store", href: "/hospital/store/lab", moduleKey: "hospital_store_lab" },
       { label: "Radiology Store", href: "/hospital/store/radiology", moduleKey: "hospital_store_radiology" },
       { label: "Medicine Store", href: "/hospital/store/medicine", moduleKey: "hospital_store_medicine" },
+      { label: "Smart Reorder", href: "/hospital/reorder" },
     ],
   },
   {

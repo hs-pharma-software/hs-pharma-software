@@ -21,6 +21,7 @@ import type { Invoice } from "@/lib/types2";
 import { localDate } from "@/lib/localDate";
 import { can, NO_PERMISSION_MESSAGE } from "@/lib/actionPermissions";
 import { FormError } from "@/components/ui/FormError";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 interface ReturnLine {
   item: InvoiceItemWithProduct;
@@ -197,7 +198,7 @@ export function SaleItemReturnModal({ onClose, onSaved }: { onClose: () => void;
           </div>
         )}
 
-        {loadingLines && <p className="py-6 text-center text-sm text-neutral-400">Loading bill items...</p>}
+        {loadingLines && <Skeleton rows={4} label="Loading bill items" />}
 
         {selected && !loadingLines && (
           <>

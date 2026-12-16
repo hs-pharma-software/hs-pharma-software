@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { STATUS_TEXT } from "@/lib/subSupersClient";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 export function StatusPill({ status }: { status: string }) {
   const s = STATUS_TEXT[status] ?? { label: status, cls: "bg-neutral-100 text-neutral-600" };
@@ -42,7 +43,7 @@ export function SetupLink({ url, who }: { url: string; who: string }) {
 
 /** Loading / error / empty states around a list. */
 export function ListState({ loading, error, empty, emptyText, onRetry }: { loading: boolean; error: string | null; empty: boolean; emptyText: string; onRetry?: () => void }) {
-  if (loading) return <p className="py-8 text-center text-sm text-neutral-400">Loading…</p>;
+  if (loading) return <Skeleton rows={4} />;
   if (error) return <div className="py-4"><Notice kind="error">{error}{onRetry && <> <button type="button" className="font-medium underline" onClick={onRetry}>Try again</button></>}</Notice></div>;
   if (empty) return <p className="py-8 text-center text-sm text-neutral-400">{emptyText}</p>;
   return null;

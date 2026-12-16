@@ -11,6 +11,7 @@ import { doctorsRepo } from "@/lib/repo/clinic";
 import type { ClinicDoctor } from "@/lib/types-clinic";
 import DoctorFormModal from "./DoctorFormModal";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 export default function DoctorsPage() {
   const tenantId = useAuthStore((s) => s.currentTenant?.id ?? null);
@@ -77,7 +78,7 @@ export default function DoctorsPage() {
         <Input placeholder="Search by name or specialization…" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-md" />
       </div>
       {!tauriReady ? (
-        <p className="p-6 text-sm text-neutral-400">Loading…</p>
+        <Skeleton rows={4} className="px-4" />
       ) : (
         <DataTable columns={columns} rows={filtered} emptyMessage="No doctors found." onRowClick={(d) => { setEditing(d); setModalOpen(true); }} />
       )}

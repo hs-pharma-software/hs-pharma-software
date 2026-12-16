@@ -9,6 +9,7 @@ import { localDateTime } from "@/lib/localDate";
 import { getSurgeryInvoice, type SurgeryInvoice } from "@/lib/repo/hospitalCare";
 import { PrintFooterFrame } from "@/components/brand/PageFooterLine";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const rs = (n: number) => Number(n).toLocaleString("en-PK", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
@@ -40,7 +41,7 @@ export function SurgeryInvoiceModal({ invoiceId, onClose, autoPrint = false }: {
   const i = inv?.invoice;
   return (
     <Modal title={i ? `Surgery invoice #${i.invoice_no ?? ""}` : "Surgery invoice"} onClose={onClose} width="max-w-3xl">
-      {!inv || !i ? <p className="text-sm text-neutral-400">Loading…</p> : (
+      {!inv || !i ? <Skeleton rows={3} /> : (
         <>
           <div ref={areaRef} className="print-area mx-auto w-full max-w-[190mm] bg-white text-[13px] text-neutral-900">
             <PrintFooterFrame thermal={false}>

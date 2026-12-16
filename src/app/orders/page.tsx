@@ -19,6 +19,8 @@ import { localDate } from "@/lib/localDate";
 import type { Product } from "@/lib/types";
 import type { OrderRow } from "@/lib/types2";
 import { notify } from "@/lib/notify";
+import { holdToDeleteWithReason } from "@/lib/haseena/confirmDelete";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 /** Orders to suppliers. Opening the page raises orders for products that ran
  * out of stock (to the supplier who delivered them last); each order can be
@@ -86,8 +88,8 @@ export default function OrdersPage() {
 
   async function remove(r: OrderGridRow) {
     if (!can("purchase.delete")) return notify(NO_PERMISSION_MESSAGE);
-    const reason = window.prompt(
-      `Delete order #${r.order_no ?? ""} (${r.supplier_name})?${r.purchase_id ? " The purchase made from it stays." : ""} Reason:`
+    const reason = await holdToDeleteWithReason(
+      `Delete order #${r.order_no ?? ""} (${r.supplier_name})?${r.purchase_id ? " The purchase made from it stays." : ""}`
     );
     if (reason === null) return;
     try {
@@ -160,7 +162,7 @@ export default function OrdersPage() {
       )}
 
       {!tauriReady ? (
-        <p className="p-6 text-sm text-neutral-400">Loading…</p>
+        <Skeleton rows={4} className="px-4" />
       ) : (
         <>
           <LowStockPanel refreshSignal={lowStockRefreshKey} onAddToPurchase={(products) => setPurchasePrefill(products)} />

@@ -10,10 +10,12 @@ import { DataTable, type Column } from "@/components/ui/DataTable";
 import { isTauri } from "@/lib/platform";
 import { hospitalPatientsRepo, type HospitalPatient } from "@/lib/repo/hospital";
 import PatientFormModal from "./PatientFormModal";
+import { useFindFromSearch } from "@/lib/haseena/findOnPage";
 
 export default function HospitalPatientsPage() {
   const [rows, setRows] = useState<HospitalPatient[]>([]);
   const [search, setSearch] = useState("");
+  useFindFromSearch(setSearch);
   const [editing, setEditing] = useState<HospitalPatient | null | "new">(null);
 
   async function reload() {

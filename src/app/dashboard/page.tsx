@@ -28,6 +28,7 @@ import {
 } from "@/lib/repo/dashboard";
 import { getTotalPartyBalance } from "@/lib/repo/ledger";
 import { loadLogo } from "@/lib/printTemplates";
+import { maySeePurchases } from "@/lib/purchaseAccess";
 import { businessType } from "@/config/businessTypes";
 import { visibleNavFor } from "@/config/navFilter";
 import { RestaurantDashboard } from "@/components/restaurant/RestaurantDashboard";
@@ -48,7 +49,8 @@ interface DashboardStats {
   suppliers: number;
   products: number;
   customerReceivable: number;
-  supplierPayable: number;
+  /** Null for a login without access to purchases (it is worked out from them). */
+  supplierPayable: number | null;
 }
 
 const EMPTY_STATS: DashboardStats = { customers: 0, suppliers: 0, products: 0, customerReceivable: 0, supplierPayable: 0 };
@@ -101,7 +103,8 @@ function SalesCharts({ tenantId }: { tenantId: string | null }) {
 function KpiCard({
   label, value, sub, money, accent, delay = 0,
 }: {
-  label: string; value: number; sub?: string; money?: boolean; accent?: string; delay?: number;
+  /** Null: this login may not see what the figure needs. */
+  label: string; value: number | null; sub?: string; money?: boolean; accent?: string; delay?: number;
 }) {
   return (
     <motion.div
@@ -113,9 +116,9 @@ function KpiCard({
     >
       <p className="text-[10px] font-semibold uppercase tracking-widest text-neutral-400">{label}</p>
       <p className="text-2xl font-bold tracking-tight text-neutral-900" style={accent ? { color: accent } : {}}>
-        <CountUp value={value} format={(n) => (money ? `Rs ${Math.round(n).toLocaleString()}` : String(Math.round(n)))} />
+        {value === null ? <span className="text-neutral-400">—</span> : <CountUp value={value} format={(n) => (money ? `Rs ${Math.round(n).toLocaleString()}` : String(Math.round(n)))} />}
       </p>
-      {sub && <p className="text-xs text-neutral-400">{sub}</p>}
+      {value === null ? <p className="text-xs text-neutral-500">Needs access to Purchase</p> : sub && <p className="text-xs text-neutral-400">{sub}</p>}
     </motion.div>
   );
 }
@@ -269,7 +272,7 @@ function GeneralStoreDashboard() {
           count("suppliers", true).catch(() => 0),
           countProducts().catch(() => 0),
           getTotalPartyBalance("customer").catch(() => 0),
-          getTotalPartyBalance("supplier").catch(() => 0),
+          maySeePurchases() ? getTotalPartyBalance("supplier").catch(() => 0) : null,
           getTodaySummary().catch((e) => { console.error("Dashboard: today figures failed", e); return EMPTY_TODAY; }),
           getLowStockProducts(8).catch(() => [] as LowStockRow[]),
           getRecentInvoices(6).catch(() => [] as RecentInvoiceRow[]),
@@ -495,7 +498,7 @@ function GeneralDashboard() {
           count("suppliers", true).catch(() => 0),
           countProducts().catch(() => 0),
           getTotalPartyBalance("customer").catch(() => 0),
-          getTotalPartyBalance("supplier").catch(() => 0),
+          maySeePurchases() ? getTotalPartyBalance("supplier").catch(() => 0) : null,
           getTodaySummary().catch((e) => { console.error("Dashboard: today figures failed", e); return EMPTY_TODAY; }),
           getLowStockProducts(8).catch(() => [] as LowStockRow[]),
           getExpiringSoonBatches(180, 12).catch(() => [] as ExpiringBatchRow[]),

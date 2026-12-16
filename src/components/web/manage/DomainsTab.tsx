@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Note, Pill, card, errText, inputCls, labelCls, webCall } from "./shared";
 import type { SiteView } from "./WebsiteManager";
+import { holdToDelete } from "@/lib/haseena/confirmDelete";
 
 interface Domain { id: string; host: string; target: "website" | "store" | "portal"; isPrimary: boolean; status: string; error: string | null; lastCheckedAt: string | null; records: { type: string; name: string; value: string; why: string }[] }
 
@@ -78,7 +79,7 @@ export function DomainsTab({ site, platformDomain, hostingConnected, tenantId, o
                   <span className="ml-auto flex gap-2">
                     <Button disabled={busy === d.id} onClick={() => void act(d.id, () => webCall("checkDomain", { id: d.id }, tenantId), "Checked.")}>{busy === d.id ? "Checking…" : "Check"}</Button>
                     {!d.isPrimary && d.status === "active" && <Button onClick={() => void act(`p${d.id}`, () => webCall("primaryDomain", { id: d.id }, tenantId), "Primary domain set: search engines use it.")}>Make primary</Button>}
-                    <Button variant="danger" onClick={() => { if (confirm(`Disconnect ${d.host}? It stops showing your site at once.`)) void act(`r${d.id}`, () => webCall("removeDomain", { id: d.id }, tenantId), "Domain disconnected."); }}>Disconnect</Button>
+                    <Button variant="danger" onClick={() => void holdToDelete(`Disconnect ${d.host}? It stops showing your site at once.`, "Disconnect").then((ok) => { if (ok) void act(`r${d.id}`, () => webCall("removeDomain", { id: d.id }, tenantId), "Domain disconnected."); })}>Disconnect</Button>
                   </span>
                 </div>
                 {d.error && <p className={`mt-1 text-xs ${d.status === "error" ? "text-rose-700" : "text-neutral-600"}`}>{d.error}</p>}

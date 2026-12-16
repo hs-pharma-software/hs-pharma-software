@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { isTauri } from "@/lib/platform";
 import { createLinkToken, getLinkStatus, type LinkStatus } from "@/lib/repo/pharmacyLink";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const when = (iso: string) => new Date(iso).toLocaleString();
 
@@ -53,7 +54,7 @@ export function LinkedPharmacyCard() {
         <h2 className="flex items-center gap-2 text-base font-semibold text-neutral-900"><Link2 size={16} />Linked Pharmacy</h2>
         {link?.verified_at && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800"><Lock size={12} />Verified</span>}
       </div>
-      {!status ? <p className="text-sm text-neutral-400">Loading…</p> : link?.verified_at ? (
+      {!status ? <Skeleton rows={3} /> : link?.verified_at ? (
         <div className="text-sm text-neutral-700">
           <p>Linked to <b>{link.pharmacy_name ?? "the hospital pharmacy"}</b> since {when(link.verified_at)}.</p>
           <p className="mt-1 text-xs text-neutral-500">Prescriptions go to this pharmacy and doctors pick medicines from its stock. The link is fixed; only the administrator can change it.</p>

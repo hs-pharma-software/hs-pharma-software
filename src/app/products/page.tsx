@@ -21,6 +21,7 @@ import { exportCsv, downloadCsv, buildCsv } from "@/lib/csv";
 import { useCan } from "@/lib/actionPermissions";
 import type { Product } from "@/lib/types";
 import { FormError } from "@/components/ui/FormError";
+import { useFindFromSearch } from "@/lib/haseena/findOnPage";
 import { notify } from "@/lib/notify";
 
 export default function ProductsPage() {
@@ -31,6 +32,7 @@ export default function ProductsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [search, setSearch] = useState("");
+  useFindFromSearch(setSearch);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);

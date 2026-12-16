@@ -29,6 +29,7 @@ import { PrescriptionPrintModal } from "@/components/hospital/PrescriptionPrint"
 import { listSelectedBrands, type BrandSelection } from "@/lib/repo/brandSelections";
 import { cToF, fToC, vitalsSummary, type VitalValues } from "@/config/vitalNorms";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 type Product = { id: string; name: string; barcode: string | null; company_name: string | null; description: string | null };
 type VisitOrder = Awaited<ReturnType<typeof listVisitOrders>>[number];
@@ -304,7 +305,7 @@ function Visit({ episodeId, onChanged }: { episodeId: string; onChanged: () => v
   const setLine = (i: number, patch: Partial<RxDraft>) => setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
 
   if (denied) return <p className="p-6 text-sm text-rose-600">This patient is another doctor&apos;s. You see only your own patients.</p>;
-  if (!ep) return <p className="p-6 text-sm text-neutral-400">Loading…</p>;
+  if (!ep) return <Skeleton rows={4} className="px-4" />;
   const card = "rise-in rounded-2xl bg-white p-4 shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04] sm:p-5";
   const notesDirty = JSON.stringify(notes) !== savedNotes || vitDirty;
   const followupPast = Boolean(notes.followup_date) && notes.followup_date < localDate();
@@ -580,7 +581,7 @@ function HistoryModal({ patientId, excludeId, name, onClose }: { patientId: stri
   return (
     <Modal title={`History · ${name}`} onClose={onClose} width="max-w-3xl">
       {error && <p className="text-sm text-rose-600">Could not load the history: {error}</p>}
-      {!visits && !error && <p className="text-sm text-neutral-400">Loading…</p>}
+      {!visits && !error && <Skeleton rows={3} />}
       {visits && visits.length === 0 && <p className="text-sm text-neutral-400">No earlier visits.</p>}
       <div className="flex flex-col gap-4">
         {visits?.map((v) => (

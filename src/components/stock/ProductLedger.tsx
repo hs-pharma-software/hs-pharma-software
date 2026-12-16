@@ -7,6 +7,7 @@ import { Field, Input } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
 import { printDirect } from "@/lib/print";
 import { buildLedger, dayMonthYear, formatStockQty, inLooseUnits, type LedgerView, type MoveKind, type QtyUnits } from "@/lib/stockLedger";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const TONE: Record<MoveKind, string> = {
   purchase: "bg-emerald-50 text-emerald-800", sale: "bg-sky-50 text-sky-800", sale_return: "bg-amber-50 text-amber-800",
@@ -71,7 +72,7 @@ export function ProductLedger({ load, onBack, printable = true }: {
       </div>
       {error && <p role="alert" className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">Could not show the history: {error}</p>}
       {badRange && <p role="alert" className="mb-2 text-sm text-rose-700">The To date is before the From date.</p>}
-      {!view || !ledger ? (!error && <p className="text-sm text-neutral-500">Loading history…</p>) : (
+      {!view || !ledger ? (!error && <Skeleton rows={3} label="Loading history" />) : (
         <div ref={area} className={printable ? "print-area" : undefined}>
           <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-neutral-200 p-4">
             <div className="min-w-0">

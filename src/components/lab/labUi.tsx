@@ -2,6 +2,8 @@
 
 import type { ClinicWorkRow } from "@/lib/repo/clinicServices";
 import type { LabVisitDetail, LabVisitRow } from "@/lib/repo/lab";
+import { duration, minutesBetween } from "@/lib/labTime";
+import { localDateTime } from "@/lib/localDate";
 
 /** A visit's tests as worklist rows (for the result workspace). */
 export function workRows(d: LabVisitDetail): ClinicWorkRow[] {
@@ -25,5 +27,11 @@ export function VisitProgress({ v }: { v: Pick<LabVisitRow, "ordered" | "collect
 }
 
 export const PRIORITY_CLS: Record<string, string> = { routine: "text-neutral-500", urgent: "text-amber-700", stat: "text-rose-700" };
+
+/** How long something has waited since a local stamp; urgent and STAT visits in their colour. */
+export function Waiting({ since, priority }: { since: string | null; priority: string }) {
+  if (!since) return <span className="text-neutral-400">—</span>;
+  return <span title={`Since ${since}`} className={`whitespace-nowrap tabular-nums ${priority === "routine" ? "text-neutral-700" : `font-semibold ${PRIORITY_CLS[priority] ?? ""}`}`}>{duration(minutesBetween(since, localDateTime()))}</span>;
+}
 
 export const money = (n: number) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });

@@ -10,6 +10,7 @@ import { localDateTime } from "@/lib/localDate";
 import { hospitalHeader } from "@/lib/repo/hospitalCare";
 import { myOpenCollections, closeMyDay, closingPayments, collectionsByDepartment, DEPT_LABEL, DEPT_ORDER, METHOD_LABEL, type CashClosing, type CollectionDept, type PaymentRow, type Totals } from "@/lib/repo/cashClosing";
 import { notify } from "@/lib/notify";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 export const rs = (n: number) => Number(n).toLocaleString("en-PK", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const when = (s: string | null) => (s ? s.replace("T", " ").slice(0, 16) : "—");
@@ -70,7 +71,7 @@ export function CloseDayModal({ onClose, onClosed }: { onClose: () => void; onCl
   if (closed) return <ClosingSlipModal closing={closed} onClose={onClose} />;
   return (
     <Modal title="Close my day" onClose={onClose}>
-      {!data ? <p className="text-sm text-neutral-400">Loading…</p> : data.rows.length === 0 ? (
+      {!data ? <Skeleton rows={3} /> : data.rows.length === 0 ? (
         <p className="text-sm text-neutral-500">Nothing has been collected since your last closing.</p>
       ) : (
         <div className="flex flex-col gap-4">

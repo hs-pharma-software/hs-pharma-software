@@ -5,6 +5,7 @@ import { Field, Input } from "@/components/ui/Field";
 import { isTauri } from "@/lib/platform";
 import { groupStock, stockInHandProducts, type StockGroup, type StockProductRow } from "@/lib/repo/stockReports";
 import { StockReportShell, money, packs } from "@/components/reports/StockReportShell";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const th = "pb-1.5 pr-3 font-medium";
 const td = "py-1.5 pr-3";
@@ -39,7 +40,7 @@ export default function StockInHandPage() {
         <span>Stock at cost: <b>Rs {money(totals.cost)}</b></span>
         <span>Stock at sale price: <b>Rs {money(totals.retail)}</b></span>
       </div>
-      {loading && rows.length === 0 ? <p className="text-sm text-neutral-400">Loading…</p> : rows.length === 0 ? <p className="text-sm text-neutral-400">No stock.</p> : (
+      {loading && rows.length === 0 ? <Skeleton rows={3} /> : rows.length === 0 ? <p className="text-sm text-neutral-400">No stock.</p> : (
         <div className="overflow-x-auto">
           {group === "product" ? (
             <table className="w-full text-sm">

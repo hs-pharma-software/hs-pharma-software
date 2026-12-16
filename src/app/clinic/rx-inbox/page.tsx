@@ -17,6 +17,7 @@ import {
   markRxNotificationRead,
   type PharmacyRxNotification,
 } from "@/lib/repo/clinic";
+import { Skeleton } from "@/components/haseena/Skeleton";
 
 const STATUS_COLORS: Record<string, string> = {
   pending: "bg-amber-100 text-amber-700",
@@ -95,7 +96,7 @@ export default function RxInboxPage() {
       />
 
       {!tauriReady ? (
-        <p className="p-6 text-sm text-neutral-400">Loading…</p>
+        <Skeleton rows={4} className="px-4" />
       ) : notifications.length === 0 ? (
         <div className="rounded-2xl bg-white shadow-[0_1px_4px_rgba(0,0,0,0.07)] ring-1 ring-black/[0.04] p-10 text-center">
           <Bell className="mx-auto mb-3 text-neutral-300" size={32} />
