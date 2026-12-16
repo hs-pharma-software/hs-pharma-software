@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -13,6 +14,7 @@ import 'package:printly/main.dart';
 import 'package:printly/owner.dart';
 import 'package:printly/pages.dart';
 import 'package:printly/photo.dart';
+import 'package:printly/share.dart';
 import 'package:printly/shelf.dart';
 import 'package:printly/shops.dart';
 import 'package:printly/store.dart';
@@ -105,6 +107,23 @@ void main() {
         expect(pagesIn(await cardCopyPdf(onePixel, onePixel, doubleSided: both, copies: copies)), both ? 2 : 1);
       }
     }
+  });
+
+  test('several different CNICs share one sheet, up to the sheet limit', () async {
+    final two = [CardSet(onePixel, onePixel, 2), CardSet(onePixel, onePixel, 1)];
+    expect(pagesIn(await cardSheetPdf(two)), 1);
+    expect(pagesIn(await cardSheetPdf(two, doubleSided: true)), 2);
+    // Past the limit the extra copies are left off, never spilling onto another sheet.
+    expect(pagesIn(await cardSheetPdf([CardSet(onePixel, onePixel, 4), CardSet(onePixel, onePixel, 4)])), 1);
+    expect(cardCopyMax(false), 4);
+    expect(cardCopyMax(true), 8);
+  });
+
+  test('pages are joined into one long picture', () {
+    final page = Uint8List.fromList(img.encodeJpg(img.Image(width: 100, height: 150)));
+    final long = img.decodeJpg(stitchLong([page, page, page]))!;
+    expect(long.width, 100);
+    expect(long.height, 450);
   });
 
   test('a picture is cleaned up, turned and made into a PDF', () async {

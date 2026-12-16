@@ -1,6 +1,7 @@
 /// The two PDFs the app lays out itself: card copies and passport photo sheets.
 library;
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
@@ -11,12 +12,22 @@ const cardWidthMm = 85.6;
 const cardHeightMm = 53.98;
 const mm = PdfPageFormat.mm;
 
+/// One CNIC: its front, its back (optional when printing on one side), and how many copies of it.
+class CardSet {
+  CardSet(this.front, [this.back, this.copies = 1]);
+  Uint8List front;
+  Uint8List? back;
+  int copies;
+}
+
+/// Most card copies on one sheet: one side of the paper, or both.
+int cardCopyMax(bool doubleSided) => doubleSided ? 8 : 4;
+
 /// CNIC copies at real size on one A4 sheet. Front and back side by side, one
-/// row per copy; or [doubleSided], with [copies] fronts on page 1 and their
-/// backs in the same places on page 2.
+/// row per copy; or [doubleSided], with the fronts on page 1 and their backs in
+/// the same places on page 2. A sheet can hold several different CNICs.
 /// A [purpose] is written across each card so the copy can't be used elsewhere.
-Future<Uint8List> cardCopyPdf(Uint8List front, Uint8List? back, {String purpose = '', bool doubleSided = false, int copies = 1, DateTime? date}) {
-  final images = [pw.MemoryImage(front), if (back != null) pw.MemoryImage(back)];
+Future<Uint8List> cardSheetPdf(List<CardSet> sets, {String purpose = '', bool doubleSided = false, DateTime? date}) {
   final d = date ?? DateTime.now();
   // The PDF's built-in font has Latin letters only.
   final clean = purpose.replaceAll(RegExp(r'[^\x20-\x7E]'), '').trim();
@@ -61,16 +72,35 @@ Future<Uint8List> cardCopyPdf(Uint8List front, Uint8List? back, {String purpose 
         ]),
       ));
 
-  final count = copies.clamp(1, doubleSided ? 8 : 4);
+  // Each CNIC's pictures are made once and used for all its copies.
+  final made = [for (final s in sets) (front: pw.MemoryImage(s.front), back: s.back == null ? null : pw.MemoryImage(s.back!), copies: s.copies.clamp(1, cardCopyMax(doubleSided)))];
+  final limit = cardCopyMax(doubleSided);
   if (doubleSided) {
-    for (final image in images) {
-      page([for (var left = count; left > 0; left -= 2) List.filled(left < 2 ? left : 2, image)]);
+    final fronts = <pw.ImageProvider>[], backs = <pw.ImageProvider>[];
+    for (final m in made) {
+      for (var i = 0; i < m.copies && fronts.length < limit; i++) {
+        fronts.add(m.front);
+        backs.add(m.back ?? m.front);
+      }
+    }
+    for (final side in [fronts, backs]) {
+      page([for (var at = 0; at < side.length; at += 2) side.sublist(at, math.min(at + 2, side.length))]);
     }
   } else {
-    page(List.filled(count, images));
+    final rows = <List<pw.ImageProvider>>[];
+    for (final m in made) {
+      for (var i = 0; i < m.copies && rows.length < limit; i++) {
+        rows.add([m.front, if (m.back != null) m.back!]);
+      }
+    }
+    page(rows);
   }
   return doc.save();
 }
+
+/// One CNIC, front and back, copied [copies] times.
+Future<Uint8List> cardCopyPdf(Uint8List front, Uint8List? back, {String purpose = '', bool doubleSided = false, int copies = 1, DateTime? date}) =>
+    cardSheetPdf([CardSet(front, back, copies)], purpose: purpose, doubleSided: doubleSided, date: date);
 
 /// The copies offered on one sheet: one side of the paper, or both.
 List<int> cardCopyCounts(bool doubleSided) => doubleSided ? const [2, 4, 6, 8] : const [1, 2, 3, 4];

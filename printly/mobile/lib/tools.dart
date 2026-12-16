@@ -14,6 +14,7 @@ import 'files.dart';
 import 'main.dart';
 import 'pages.dart';
 import 'photo.dart';
+import 'share.dart';
 import 'shelf.dart';
 import 'store.dart';
 import 'words.dart';
@@ -136,7 +137,7 @@ class _ReadyScreenState extends State<ReadyScreen> {
             label: Text(t('Print')),
           ),
           const SizedBox(height: 12),
-          OutlinedButton.icon(onPressed: () => shareFile(file), icon: const Icon(Icons.share_outlined), label: Text(t('Share'))),
+          OutlinedButton.icon(onPressed: () => shareAs(context, file, pages: _pages), icon: const Icon(Icons.share_outlined), label: Text(t('Share'))),
         ]),
       );
 }
@@ -153,35 +154,52 @@ class CardCopyScreen extends StatefulWidget {
   State<CardCopyScreen> createState() => _CardCopyScreenState();
 }
 
+/// One CNIC being copied: its two pictures and how many copies of it.
+class _Card {
+  Uint8List? front;
+  Uint8List? back;
+  int copies = 1;
+}
+
 class _CardCopyScreenState extends State<CardCopyScreen> {
-  Uint8List? _front;
-  Uint8List? _back;
+  final List<_Card> _cards = [_Card()];
   final _purpose = TextEditingController();
   bool _twoSided = false;
-  int _copies = 1;
   bool _busy = false;
 
-  Future<void> _capture(bool front) async {
+  int get _total => _cards.fold(0, (sum, c) => sum + c.copies);
+  int get _max => cardCopyMax(_twoSided);
+  bool get _complete => _cards.every((c) => c.front != null && (!_twoSided || c.back != null));
+
+  Future<void> _capture(_Card card, bool front) async {
     final result = await _scanner(context, DocumentFormat.jpeg, 1);
     final path = result?.images?.firstOrNull;
     if (path == null) return;
     final bytes = await _local(path).readAsBytes();
-    if (mounted) setState(() => front ? _front = bytes : _back = bytes);
+    if (mounted) setState(() => front ? card.front = bytes : card.back = bytes);
   }
 
   Future<void> _make() async {
     setState(() => _busy = true);
-    final bytes = await cardCopyPdf(_front!, _back, purpose: _purpose.text, doubleSided: _twoSided, copies: _copies);
+    final bytes = await cardSheetPdf([for (final c in _cards) CardSet(c.front!, c.back, c.copies)], purpose: _purpose.text, doubleSided: _twoSided);
     if (!mounted) return;
     setState(() => _busy = false);
-    await finishFile(context, widget.api, widget.store, widget.shelf, '${stamp(cardCopyFileName(_twoSided, _copies))}.pdf', bytes, shop: widget.shop);
+    await finishFile(context, widget.api, widget.store, widget.shelf, '${stamp(cardCopyFileName(_twoSided, _total))}.pdf', bytes, shop: widget.shop);
   }
 
-  /// Each way offers its own numbers; the same place in the list is kept.
+  /// One side of the paper holds fewer cards than both, so copies are taken off the last CNIC first.
   void _sides(bool both) => setState(() {
-        final place = cardCopyCounts(_twoSided).indexOf(_copies);
         _twoSided = both;
-        _copies = cardCopyCounts(both)[place];
+        var over = _total - _max;
+        for (final c in _cards.reversed) {
+          while (over > 0 && c.copies > 1) {
+            c.copies--;
+            over--;
+          }
+        }
+        while (_total > _max && _cards.length > 1) {
+          _cards.removeLast();
+        }
       });
 
   Widget _slot(String label, Uint8List? image, VoidCallback tap) => Card(
@@ -201,13 +219,40 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
         ),
       );
 
+  Widget _cardBlock(int n, _Card card) => Card(
+        margin: const EdgeInsets.only(bottom: 12),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Expanded(child: Text(_cards.length > 1 ? '${t('CNIC')} ${n + 1}' : t('CNIC'), style: const TextStyle(fontWeight: FontWeight.w800))),
+              if (_cards.length > 1) IconButton(tooltip: t('Remove'), onPressed: () => setState(() => _cards.remove(card)), icon: const Icon(Icons.delete_outline)),
+            ]),
+            _slot('Front of card', card.front, () => _capture(card, true)),
+            _slot('Back of card', card.back, () => _capture(card, false)),
+            Row(children: [
+              Expanded(child: Text(t('Copies of this CNIC'))),
+              IconButton(tooltip: '-', onPressed: card.copies > 1 ? () => setState(() => card.copies--) : null, icon: const Icon(Icons.remove_circle_outline)),
+              SizedBox(width: 28, child: Text('${card.copies}', textAlign: TextAlign.center)),
+              IconButton(tooltip: '+', onPressed: _total < _max ? () => setState(() => card.copies++) : null, icon: const Icon(Icons.add_circle_outline)),
+            ]),
+          ]),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(t('CNIC copy'))),
         body: ListView(padding: const EdgeInsets.all(16), children: [
-          _slot('Front of card', _front, () => _capture(true)),
-          _slot('Back of card', _back, () => _capture(false)),
-          const SizedBox(height: 8),
+          for (final (n, card) in _cards.indexed) _cardBlock(n, card),
+          OutlinedButton.icon(
+            onPressed: _total < _max ? () => setState(() => _cards.add(_Card())) : null,
+            icon: const Icon(Icons.add),
+            label: Text(t('Add another CNIC to this page')),
+          ),
+          const SizedBox(height: 4),
+          Text('${t('Cards on this page')}: $_total / $_max', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 12),
           TextField(
             controller: _purpose,
             maxLength: 40,
@@ -230,12 +275,9 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
           ]),
           const SizedBox(height: 4),
           Text(t(_twoSided ? 'Front on one side of the paper, back on the other.' : 'Front and back next to each other on one side of the paper.'), style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 8),
-          Text(t('Copies on one page')),
-          Wrap(spacing: 8, children: [for (final n in cardCopyCounts(_twoSided)) ChoiceChip(label: Text('$n'), selected: _copies == n, onSelected: (_) => setState(() => _copies = n))]),
           const SizedBox(height: 12),
-          if (_twoSided && _back == null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t('Scan the back of the card too.'))),
-          FilledButton.icon(onPressed: _front == null || (_twoSided && _back == null) || _busy ? null : _make, icon: const Icon(Icons.check), label: Text(t('Make PDF'))),
+          if (_twoSided && !_complete) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t('Scan the back of every card too.'))),
+          FilledButton.icon(onPressed: !_complete || _busy ? null : _make, icon: const Icon(Icons.check), label: Text(t('Make PDF'))),
           const SizedBox(height: 8),
           Text(t('Prints at the real card size when the shop prints at 100%.'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
         ]),

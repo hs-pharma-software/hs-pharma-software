@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import 'api.dart';
 import 'customer.dart';
 import 'main.dart';
+import 'share.dart';
 import 'shelf.dart';
 import 'shops.dart';
 import 'store.dart';
@@ -164,7 +165,7 @@ class _FilesTabState extends State<FilesTab> {
                 ]),
               ),
               IconButton(tooltip: t('Print'), onPressed: () => printSheet(context, widget.api, widget.store, file), icon: const Icon(Icons.print_outlined)),
-              IconButton(tooltip: t('Share'), onPressed: () => shareFile(file), icon: const Icon(Icons.share_outlined)),
+              IconButton(tooltip: t('Share'), onPressed: () => shareAs(context, file), icon: const Icon(Icons.share_outlined)),
               IconButton(tooltip: t('Delete'), onPressed: () => _delete(file), icon: const Icon(Icons.delete_outline)),
             ]),
           ),

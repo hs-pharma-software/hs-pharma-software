@@ -21,6 +21,8 @@ import 'words.dart';
 
 /// The Print button: find the shop (QR or typed code), then open it, taking any chosen files along.
 Future<void> startPrint(BuildContext context, Api api, Store store, {List<File> files = const []}) async {
+  // Opens the connection to PrintLey while the camera looks for the code, so the shop loads at once after it.
+  unawaited(api.call('/health').then((_) {}, onError: (_) {}));
   final text = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => ScanScreen(store: store, waiting: files.isEmpty ? null : fileName(files.first))));
   if (text == null || !context.mounted) return;
   final slug = shopSlug(text);
@@ -45,7 +47,8 @@ class ScanScreen extends StatefulWidget {
 }
 
 class _ScanScreenState extends State<ScanScreen> {
-  final _camera = MobileScannerController();
+  // Only QR codes, checked on every camera frame: that is the quickest to read.
+  final _camera = MobileScannerController(formats: const [BarcodeFormat.qrCode], detectionSpeed: DetectionSpeed.unrestricted, returnImage: false, autoZoom: true);
   bool _done = false;
 
   @override
@@ -228,7 +231,10 @@ class _ShopScreenState extends State<ShopScreen> {
     super.initState();
     _loadMe();
     _run(() async {
+      // The shop's details and the upload session are asked for together, not one after the other.
+      final session = widget.api.call('/public/shops/${widget.slug}/sessions', method: 'POST').then<String?>((s) => (s as Map)['token'] as String, onError: (_) => null);
       final shop = await widget.api.call('/public/shops/${widget.slug}') as Map<String, dynamic>;
+      _session ??= await session;
       _shop = shop;
       final payments = shop['payments'] as Map;
       if (payments['cash'] == true && payments['transfer'] != true) _method = 'cash';
