@@ -1,9 +1,10 @@
 "use client";
 
-import { Banknote, CheckCircle2, Download, Eye, FileImage, FileText, Landmark, LoaderCircle, MapPin, Minus, Plus, Trash2, TriangleAlert, UploadCloud } from "lucide-react";
+import { Banknote, IdCard, CheckCircle2, Download, Eye, FileImage, FileText, Landmark, LoaderCircle, MapPin, Minus, Plus, Trash2, TriangleAlert, UploadCloud } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 import { api, Powered, Problem, rupees, useAction, useLoad } from "../../../ui/client.tsx";
 import { ANDROID } from "../../../ui/downloads.ts";
+import { CnicCopy } from "../../../ui/cnic.tsx";
 import { Preview } from "../../../ui/preview.tsx";
 import { WORDS } from "../../../ui/words.ts";
 import type { Lang } from "../../../ui/words.ts";
@@ -85,15 +86,20 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
     return session.current;
   };
 
+  /** One file into this visit's upload session. A tag tells the server it is a CNIC sheet. */
+  const sendFile = async (file: File, tag = "", bothSides = false) => {
+    const tk = await getToken();
+    const doc = await api<Doc>("/public/documents", { raw: file, headers: { "x-upload-token": tk, "x-file-name": encodeURIComponent(file.name), ...(tag ? { "x-product": tag } : {}) } });
+    setDocs((d) => [...d, doc]);
+    setOptions((o) => ({ ...o, [doc.id]: { ...DEFAULTS, paper: shop.data?.services.paper[0] ?? "A4", ...(bothSides && (doc.pages ?? 0) > 1 ? { duplex: "long" as const } : {}) } }));
+  };
+
   const addFiles = (files: FileList | null) =>
     upload.run(async () => {
-      for (const file of Array.from(files ?? [])) {
-        const tk = await getToken();
-        const doc = await api<Doc>("/public/documents", { raw: file, headers: { "x-upload-token": tk, "x-file-name": encodeURIComponent(file.name) } });
-        setDocs((d) => [...d, doc]);
-        setOptions((o) => ({ ...o, [doc.id]: { ...DEFAULTS, paper: shop.data?.services.paper[0] ?? "A4" } }));
-      }
+      for (const file of Array.from(files ?? [])) await sendFile(file);
     });
+
+  const [cnic, setCnic] = useState(false);
 
   // Word files are converted by the server; wait for them.
   const converting = docs.some((d) => d.status === "converting");
@@ -210,6 +216,8 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
             <input type="file" multiple accept=".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png" disabled={upload.busy} onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
           </label>
           <div style={{ marginTop: ".9rem" }}><Problem text={upload.error} /></div>
+          {!cnic && <button type="button" className="ghost" style={{ marginTop: ".6rem" }} onClick={() => setCnic(true)}><IdCard size={18} aria-hidden />{lang === "ur" ? "شناختی کارڈ کاپی" : "CNIC copy"}</button>}
+          {cnic && <CnicCopy lang={lang} onClose={() => setCnic(false)} onDone={async (file, tag, both) => { await sendFile(file, tag, both); setCnic(false); }} />}
 
           {docs.map((d) => {
             const o = options[d.id] ?? DEFAULTS;
