@@ -31,12 +31,14 @@ export function useOpenDialogCount(): number {
  * lost, such as an unfinished sale). */
 export function Modal({
   title,
+  titleAction,
   onClose,
   children,
   width = "max-w-2xl",
   closeOnEscape = true,
 }: {
   title: string;
+  titleAction?: React.ReactNode;
   onClose: () => void;
   children: React.ReactNode;
   width?: string;
@@ -121,7 +123,10 @@ export function Modal({
         className={`flex max-h-[94dvh] w-full ${width} flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl ring-1 ring-black/5 outline-none sm:max-h-[90vh] sm:rounded-2xl`}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-100 px-3 py-2 sm:px-5 sm:py-3.5">
-          <h2 id={`${id}-title`} className="min-w-0 truncate text-base font-semibold tracking-tight text-neutral-900">{title}</h2>
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 id={`${id}-title`} className="min-w-0 truncate text-base font-semibold tracking-tight text-neutral-900">{title}</h2>
+            {titleAction}
+          </div>
           <motion.button
             type="button"
             aria-label="Close"

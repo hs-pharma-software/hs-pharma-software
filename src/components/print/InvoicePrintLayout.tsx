@@ -12,6 +12,8 @@ import {
 } from "@/lib/printTemplates";
 import type { RegNumber } from "@/lib/companyProfile";
 import type { InvoiceAuthority } from "@/lib/praClient";
+import type { InvoiceStamp } from "@/lib/invoiceStamp";
+import { CompanyStamp } from "./CompanyStamp";
 
 export interface PrintItem {
   id: string;
@@ -33,6 +35,7 @@ export interface PrintData {
   logo: string | null;
   deliveryChallan?: boolean;
   printWithoutDate?: boolean;
+  stamp?: InvoiceStamp | null;
   /** "INVOICE", "RECEIPT", "RETURN"... */
   title: string;
   number: string;
@@ -732,6 +735,11 @@ export function InvoicePrintLayout({
       <style>{`@media print { @page { size: ${paper.css}; margin: ${paper.marginMm}mm; } }`}</style>
       {decor(skin.top)}
       {visible.slice(0, splitAt).map(blockView)}
+      {data.stamp && !data.deliveryChallan && (
+        <div style={{ display: "flex", justifyContent: thermal ? "center" : "flex-end", marginTop: 12, breakInside: "avoid" }}>
+          <CompanyStamp stamp={data.stamp} />
+        </div>
+      )}
       {data.deliveryChallan && (
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginTop: 30, breakInside: "avoid", fontSize: "0.85em" }}>
           {["Sender Signature", "Receiver Signature"].map((label) => (

@@ -33,6 +33,8 @@ import { isTauri } from "@/lib/platform";
 import { desktopBridge } from "@/lib/desktopBridge";
 import { notify } from "@/lib/notify";
 import { localDate } from "@/lib/localDate";
+import { newInvoiceStamp, type InvoiceStamp } from "@/lib/invoiceStamp";
+import { StampSettingsModal } from "./StampSettingsModal";
 
 function sampleData(business: PrintData["business"], logo: string | null): PrintData {
   return {
@@ -75,6 +77,7 @@ export function PrintTemplatesModal({ onClose, tenantId }: { onClose: () => void
   const [selected, setSelected] = useState<BlockId | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [stampDefaults, setStampDefaults] = useState<InvoiceStamp | null>(null);
   const dragId = useRef<BlockId | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const sessionTenant = useAuthStore((s) => s.currentTenant);
@@ -200,6 +203,7 @@ export function PrintTemplatesModal({ onClose, tenantId }: { onClose: () => void
   );
 
   return (
+    <>
     <Modal title="Print Templates" onClose={handleClose} width="max-w-6xl">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-1 rounded-lg border border-neutral-200 bg-neutral-50 p-0.5 text-xs">
@@ -220,6 +224,9 @@ export function PrintTemplatesModal({ onClose, tenantId }: { onClose: () => void
         </div>
         <div className="flex items-center gap-2">
           {message && <span className="text-xs text-emerald-700">{message}</span>}
+          <Button disabled={!tpl} onClick={() => setStampDefaults(newInvoiceStamp(business.name || (!tenantId ? sessionTenant?.name : "") || "", business.address ?? "", business.phone ?? ""))}>
+            Company Stamp
+          </Button>
           {desktopBridge()?.printTest && (
             <Button
               onClick={testReceiptPrinter}
@@ -584,5 +591,7 @@ export function PrintTemplatesModal({ onClose, tenantId }: { onClose: () => void
         </div>
       )}
     </Modal>
+    {stampDefaults && <StampSettingsModal defaults={stampDefaults} tenantId={tenantId} onClose={() => setStampDefaults(null)} />}
+    </>
   );
 }

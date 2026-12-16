@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Stamp } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { listItemsForInvoice, invoicesRepo, type InvoiceItemWithProduct } from "@/lib/repo/invoices";
@@ -35,6 +36,7 @@ import { isPraInvoice } from "@/lib/pra/services";
 import { notify } from "@/lib/notify";
 import { localDate } from "@/lib/localDate";
 import { Skeleton } from "@/components/haseena/Skeleton";
+import { loadInvoiceStamp, newInvoiceStamp, type InvoiceStamp } from "@/lib/invoiceStamp";
 
 interface InvoiceViewRow {
   invoice: Invoice;
@@ -102,6 +104,8 @@ export function InvoiceViewModal({
   }, [row.invoice.id, deliveryChallan]);
   const [printing, setPrinting] = useState(false);
   const [printError, setPrintError] = useState<string | null>(null);
+  const [stamp, setStamp] = useState<InvoiceStamp | null>(null);
+  const [loadingStamp, setLoadingStamp] = useState(false);
   const areaRef = useRef<HTMLDivElement>(null);
   const autoPrinted = useRef(false);
   const sessionTenant = useAuthStore((s) => s.currentTenant);
@@ -206,6 +210,25 @@ export function InvoiceViewModal({
   const printWithoutDate = isContractor && Boolean(inv.print_without_date);
   const isPra = isPraInvoice(inv.invoice_type);
   const isContractorGeneral = isContractor && (inv.invoice_type === "general" || isPra);
+
+  async function toggleStamp() {
+    if (stamp) {
+      setStamp(null);
+      return;
+    }
+    setLoadingStamp(true);
+    setPrintError(null);
+    try {
+      const { name, address, phone } = printData.business;
+      const saved = await loadInvoiceStamp(sessionTenant?.id);
+      setStamp(saved ?? newInvoiceStamp(name || tenantInfo?.name || sessionTenant?.name || "Company", address ?? "", phone ?? ""));
+    } catch (e) {
+      setPrintError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoadingStamp(false);
+    }
+  }
+
   const printData: PrintData = {
     business: {
       name: companyProfile ? printedBusinessName(companyProfile, accountName) : accountName,
@@ -219,6 +242,7 @@ export function InvoiceViewModal({
     logo,
     deliveryChallan,
     printWithoutDate,
+    stamp,
     title: deliveryChallan ? "DELIVERY CHALLAN" : inv.is_return ? "RETURN" : template?.paper === "thermal" ? "RECEIPT" : "INVOICE",
     number: inv.invoice_no == null && inv.offline_ref ? inv.offline_ref : `#${inv.invoice_no ?? "-"}`,
     returnOf: inv.is_return && originalInvoiceNo ? `#${originalInvoiceNo}` : null,
@@ -322,6 +346,12 @@ export function InvoiceViewModal({
   return (
     <Modal
       title={`${inv.is_return ? "Return" : "Invoice"} ${invoiceLabel(inv)}`}
+      titleAction={
+        <Button className="shrink-0" aria-pressed={Boolean(stamp)} disabled={loading || !template || printing}
+          loading={loadingStamp} onClick={() => void toggleStamp()}>
+          <Stamp size={15} aria-hidden="true" /> {stamp ? "Remove Stamp" : "Stamp"}
+        </Button>
+      }
       onClose={onClose}
       width="max-w-3xl"
     >
@@ -342,7 +372,7 @@ export function InvoiceViewModal({
               {fbrSubmitting ? "Submitting…" : "Submit to FBR"}
             </Button>
           )}
-          <Button loading={printing} disabled={!template || printing} onClick={() => void handlePrint()}>
+          <Button loading={printing} disabled={!template || printing || loadingStamp} onClick={() => void handlePrint()}>
             {printing ? "Printing…" : "Print"}
           </Button>
           <Button variant="primary" onClick={onClose}>Close</Button>
