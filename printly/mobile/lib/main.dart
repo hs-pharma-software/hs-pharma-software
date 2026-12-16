@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
@@ -60,16 +63,66 @@ ThemeData appTheme({required bool dark, required bool urdu}) {
   );
 }
 
-class PrintlyApp extends StatelessWidget {
+class PrintlyApp extends StatefulWidget {
   const PrintlyApp({super.key, required this.api, required this.store, required this.shelf});
   final Api api;
   final Store store;
   final Shelf shelf;
 
   @override
+  State<PrintlyApp> createState() => _PrintlyAppState();
+}
+
+class _PrintlyAppState extends State<PrintlyApp> {
+  final _navigator = GlobalKey<NavigatorState>();
+  StreamSubscription<Uri>? _links;
+
+  Api get api => widget.api;
+  Store get store => widget.store;
+  Shelf get shelf => widget.shelf;
+
+  @override
+  void initState() {
+    super.initState();
+    // A shop's QR code scanned with the phone's own camera opens the app, straight to that shop.
+    try {
+      final links = AppLinks();
+      links.getInitialLink().then(_open, onError: (_) {});
+      _links = links.uriLinkStream.listen(_open, onError: (_) {});
+    } catch (_) {
+      // No link handling here (a test, or an unusual phone): the app still works.
+    }
+  }
+
+  @override
+  void dispose() {
+    _links?.cancel();
+    super.dispose();
+  }
+
+  void _open(Uri? link) {
+    if (link == null || link.host != 'printley.mavin.pk') return;
+    final slug = shopSlug(link.toString());
+    if (slug == null) return;
+    // On a cold start the navigator isn't there yet: try again once the first screen is drawn.
+    void push() {
+      final nav = _navigator.currentState;
+      if (nav == null) return;
+      nav.push(MaterialPageRoute(builder: (_) => ShopScreen(api: api, store: store, slug: slug)));
+    }
+
+    if (_navigator.currentState != null) {
+      push();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => push());
+    }
+  }
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([language, darkMode]),
         builder: (context, _) => MaterialApp(
+          navigatorKey: _navigator,
           title: 'PrintLey',
           debugShowCheckedModeBanner: false,
           theme: appTheme(dark: darkMode.value, urdu: language.value == Lang.ur),
