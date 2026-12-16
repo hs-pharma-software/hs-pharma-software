@@ -10,6 +10,7 @@ import { fitPicture, PDF_STEPS } from "./target.ts";
 import type { Edit, Filter, ImageType } from "./picture.ts";
 import { $, base, busy, button, bytesOf, field, h, range, run, save, say, select, size, text, tick } from "./ui.ts";
 import { studio } from "./studio.ts";
+import { photos } from "./photos.ts";
 
 
 pdfjs.GlobalWorkerOptions.workerSrc = "pdf.worker.min.mjs";
@@ -729,6 +730,7 @@ const TOOLS: { group: string; id: string; title: string; about: string; build: (
   { group: "Scan & pictures", id: "compress-jpg", title: "Compress JPG", about: "Make pictures smaller to send or upload.", build: compressPictures },
   { group: "Scan & pictures", id: "convert-jpg", title: "Convert pictures", about: "Change JPG pictures into PDF, PNG, WEBP or BMP.", build: convertPictures },
   { group: "Print & edit", id: "studio", title: "Print a file", about: "Open a PDF, picture or Word file, change it, and print it.", build: studio },
+  { group: "Print & edit", id: "photos", title: "Photo prints", about: "Passport and ID photos, collages and photo sheets from a small print up to A4. Choose pictures, a template and the paper, then print.", build: photos },
   { group: "PDF", id: "merge", title: "Merge PDF", about: "Join several PDFs into one, in the order you choose.", build: mergeTool },
   { group: "PDF", id: "split", title: "Split PDF", about: "Cut a PDF into several files.", build: splitTool },
   { group: "PDF", id: "organize", title: "Organize pages", about: "Move, turn or remove pages.", build: organizeTool },

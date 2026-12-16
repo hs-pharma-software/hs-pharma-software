@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'account.dart';
 import 'editor.dart';
 import 'api.dart';
+import 'compress.dart';
 import 'lan_screen.dart';
 import 'main.dart';
 import 'pages.dart';
@@ -225,6 +226,7 @@ class _ShopScreenState extends State<ShopScreen> {
   Map<String, dynamic>? _me;
   String _error = '';
   bool _busy = false;
+  String _note = '';
   bool _deleteAfter = false;
   Timer? _converting;
   int _quoteNo = 0;
@@ -292,6 +294,19 @@ class _ShopScreenState extends State<ShopScreen> {
   Map get _services => (_shop?['services'] as Map?) ?? const {};
 
   Future<void> _upload(String name, Uint8List bytes) async {
+    // A big PDF is made smaller first (same pages, same paper size), so it fits and travels fast.
+    if (name.toLowerCase().endsWith('.pdf') && bytes.length >= compressAbove) {
+      if (mounted) setState(() => _note = t('Making the file smaller…'));
+      try {
+        final smaller = await compressPdf(bytes, target: Api.maxUploadBytes * 9 ~/ 10, onPage: (n) {
+          if (mounted) setState(() => _note = '${t('Making the file smaller…')} $n');
+        });
+        if (smaller != null) bytes = smaller;
+      } catch (_) {
+        // Keep the original; the size check says so if it is still too big.
+      }
+      if (mounted) setState(() => _note = '');
+    }
     _session ??= (await widget.api.call('/public/shops/${widget.slug}/sessions', method: 'POST') as Map)['token'] as String;
     final tag = productTag(name);
     final doc = await widget.api.call('/public/documents', bytes: bytes, headers: {..._auth, 'x-file-name': Uri.encodeComponent(name), if (tag.isNotEmpty) 'x-product': tag}) as Map;
@@ -505,6 +520,7 @@ class _ShopScreenState extends State<ShopScreen> {
             ActionChip(avatar: const Icon(Icons.folder_outlined, size: 18), label: Text(t('My files')), onPressed: _busy ? null : _fromShelf),
           ]),
           if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
+          if (_busy && _note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_note)),
           const SizedBox(height: 12),
           Problem(_error),
           for (final file in _files) _fileCard(file, services),

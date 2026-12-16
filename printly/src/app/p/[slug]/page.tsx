@@ -6,6 +6,7 @@ import { api, Powered, Problem, rupees, useAction, useLoad } from "../../../ui/c
 import { ANDROID } from "../../../ui/downloads.ts";
 import { CnicCopy } from "../../../ui/cnic.tsx";
 import { Preview } from "../../../ui/preview.tsx";
+import { COMPRESS_ABOVE, MAX_UPLOAD, compressPdf } from "../../../ui/compress-pdf.ts";
 import { WORDS } from "../../../ui/words.ts";
 import type { Lang } from "../../../ui/words.ts";
 
@@ -63,6 +64,7 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
   // Converted files the customer has looked at and accepted.
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const upload = useAction();
+  const [note, setNote] = useState("");
   const order = useAction();
   const session = useRef<Promise<string> | null>(null);
 
@@ -88,8 +90,19 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
 
   /** One file into this visit's upload session. A tag tells the server it is a CNIC sheet. */
   const sendFile = async (file: File, tag = "", bothSides = false) => {
-    // The server takes up to 20 MB; a bigger file would only be cut off and look like a lost connection.
-    if (file.size > 20 * 1024 * 1024) throw new Error(`${file.name} is ${Math.round(file.size / 1048576)} MB, and PrintLey takes up to 20 MB. Make the PDF smaller (compress it or send fewer pages) and try again.`);
+    // A big PDF is made smaller first (same pages, same paper size), so it fits and travels fast.
+    if (file.name.toLowerCase().endsWith(".pdf") && file.size >= COMPRESS_ABOVE) {
+      try {
+        const smaller = await compressPdf(file, (n, of) => setNote(`${t.shrinking} ${n}/${of}`));
+        if (smaller) file = smaller;
+      } catch {
+        // Keep the original; the size check below says so if it is still too big.
+      } finally {
+        setNote("");
+      }
+    }
+    // The server takes up to 50 MB; a bigger file would only be cut off and look like a lost connection.
+    if (file.size > MAX_UPLOAD) throw new Error(`${file.name} is ${Math.round(file.size / 1048576)} MB, and PrintLey takes up to ${MAX_UPLOAD / 1048576} MB. Send fewer pages or ask the shop to print it from their computer.`);
     const tk = await getToken();
     const doc = await api<Doc>("/public/documents", { raw: file, headers: { "x-upload-token": tk, "x-file-name": encodeURIComponent(file.name), ...(tag ? { "x-product": tag } : {}) } });
     setDocs((d) => [...d, doc]);
@@ -213,7 +226,7 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
 
           <label className={docs.length ? "drop compact" : "drop"}>
             {upload.busy ? <LoaderCircle className="spin" size={docs.length ? 20 : 34} aria-hidden /> : docs.length ? <Plus size={20} aria-hidden /> : <span className="icon-chip solid"><UploadCloud size={24} aria-hidden /></span>}
-            <strong>{upload.busy ? t.uploading : docs.length ? t.addMore : t.add}</strong>
+            <strong>{upload.busy ? (note || t.uploading) : docs.length ? t.addMore : t.add}</strong>
             {!docs.length && <div className="muted">{t.types}</div>}
             <input type="file" multiple accept=".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png" disabled={upload.busy} onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
           </label>

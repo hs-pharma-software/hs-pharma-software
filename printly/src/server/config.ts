@@ -11,7 +11,7 @@ export const brand = {
 };
 
 export const limits = {
-  maxFileBytes: num("PRINTLY_MAX_FILE_MB", 20) * 1024 * 1024,
+  maxFileBytes: num("PRINTLY_MAX_FILE_MB", 50) * 1024 * 1024,
   maxFiles: num("PRINTLY_MAX_FILES", 10),
   maxPages: num("PRINTLY_MAX_PAGES", 200),
   maxCopies: num("PRINTLY_MAX_COPIES", 50),

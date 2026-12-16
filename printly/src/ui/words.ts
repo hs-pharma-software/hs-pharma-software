@@ -1,7 +1,7 @@
 /** Customer-facing words. Urdu should be checked by a native reader before launch. */
 export const WORDS = {
   en: {
-    switch: "اردو", stepFiles: "Add files", stepSettings: "Set up", stepPay: "Pay & print", addMore: "Add more files", paid: "Paid", inQueue: "In queue", printing: "Printing", ready: "Collect", scanPay: "Scan, Pay, Print", cashHint: "Pay when you collect", transferHint: "The shop checks it first", add: "Choose files to print", types: "PDF, Word, Excel, PowerPoint, JPG or PNG", uploading: "Uploading…", preparing: "Preparing…",
+    switch: "اردو", stepFiles: "Add files", stepSettings: "Set up", stepPay: "Pay & print", addMore: "Add more files", paid: "Paid", inQueue: "In queue", printing: "Printing", ready: "Collect", scanPay: "Scan, Pay, Print", cashHint: "Pay when you collect", transferHint: "The shop checks it first", add: "Choose files to print", types: "PDF, Word, Excel, PowerPoint, JPG or PNG", uploading: "Uploading…", shrinking: "Making the file smaller…", preparing: "Preparing…",
     preview: "Preview", remove: "Remove", pages: "pages", page: "page", which: "Pages", all: "All", range: "e.g. 1-3,5", copies: "Copies",
     bw: "Black & white", colour: "Colour", oneSide: "Single side", bothLong: "Double sided", bothShort: "Double (flip short edge)",
     colourChoice: "Colour", sides: "Sides", paperType: "Paper type", plainPaper: "Plain paper", photoPaper: "Photo paper", quality: "Print quality", normal: "Normal", high: "High", shopCanView: "The shop can view your file to check it before printing.", appTitle: "PrintLey for Android", appAbout: "Scan shop codes, send files and follow your prints from your phone.", appGet: "Download for Android",
@@ -18,7 +18,7 @@ export const WORDS = {
     } as Record<string, string>,
   },
   ur: {
-    switch: "English", stepFiles: "فائل", stepSettings: "ترتیب", stepPay: "ادائیگی", addMore: "مزید فائل شامل کریں", paid: "ادائیگی", inQueue: "قطار میں", printing: "پرنٹنگ", ready: "وصول کریں", scanPay: "اسکین کریں، ادا کریں، پرنٹ لیں", cashHint: "پرنٹ لیتے وقت ادا کریں", transferHint: "دکان پہلے چیک کرے گی", add: "پرنٹ کے لیے فائل منتخب کریں", types: "PDF، Word، Excel، PowerPoint، JPG یا PNG", uploading: "اپلوڈ ہو رہی ہے…", preparing: "تیار ہو رہی ہے…",
+    switch: "English", stepFiles: "فائل", stepSettings: "ترتیب", stepPay: "ادائیگی", addMore: "مزید فائل شامل کریں", paid: "ادائیگی", inQueue: "قطار میں", printing: "پرنٹنگ", ready: "وصول کریں", scanPay: "اسکین کریں، ادا کریں، پرنٹ لیں", cashHint: "پرنٹ لیتے وقت ادا کریں", transferHint: "دکان پہلے چیک کرے گی", add: "پرنٹ کے لیے فائل منتخب کریں", types: "PDF، Word، Excel، PowerPoint، JPG یا PNG", uploading: "اپلوڈ ہو رہی ہے…", shrinking: "فائل چھوٹی کی جا رہی ہے…", preparing: "تیار ہو رہی ہے…",
     preview: "دیکھیں", remove: "ہٹائیں", pages: "صفحات", page: "صفحہ", which: "کون سے صفحات", all: "تمام", range: "مثلاً 1-3,5", copies: "کاپیاں",
     bw: "بلیک اینڈ وائٹ", colour: "رنگین", oneSide: "ایک طرف", bothLong: "دونوں طرف", bothShort: "دونوں طرف (چھوٹے کنارے سے)",
     colourChoice: "رنگ", sides: "طرف", paperType: "کاغذ کی قسم", plainPaper: "سادہ کاغذ", photoPaper: "فوٹو پیپر", quality: "پرنٹ کوالٹی", normal: "عام", high: "اعلیٰ", shopCanView: "پرنٹ سے پہلے دکاندار آپ کی فائل دیکھ سکتا ہے۔", appTitle: "اینڈرائیڈ کے لیے PrintLey", appAbout: "دکان کا کوڈ اسکین کریں، فائل بھیجیں اور اپنے پرنٹ فون پر دیکھیں۔", appGet: "اینڈرائیڈ ایپ ڈاؤن لوڈ کریں",

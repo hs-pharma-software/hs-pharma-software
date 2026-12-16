@@ -75,7 +75,12 @@ export function studio(root: HTMLElement) {
     const files = [...(e.dataTransfer?.files ?? [])];
     if (files.length) void run(() => addFiles(files));
   });
-  intro.append(area, input, h("p", { className: "hint" }, "Open a file from this computer, change its pages, then print it. You can add more files afterwards."));
+  intro.append(
+    area,
+    input,
+    h("p", { className: "hint" }, "Open a file from this computer, change its pages, then print it. You can add more files afterwards."),
+    h("div", { className: "row" }, button("Photo prints", () => (location.hash = "photos"), "main"), h("span", { className: "hint" }, "Passport and ID photos, collages and photo sheets, from a small print up to A4.")),
+  );
 
   async function addFiles(files: File[]) {
     const first = project.pages.length;
