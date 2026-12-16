@@ -10,10 +10,10 @@ export interface El {
   align?: "left" | "center" | "right" | "justify";
   valign?: "top" | "middle" | "bottom";
   fill?: string | null; line?: string | null; lineW?: number;
-  shape?: ShapeKind; src?: string; rows?: string[][]; bullets?: boolean;
+  shape?: ShapeKind; src?: string; rows?: string[][]; bullets?: boolean; anim?: string;
 }
-export interface Slide { id: string; bg?: string | null; els: El[]; notes: string; transition: string }
-export interface Deck { w: number; h: number; theme: { name: string; bg: string; fg: string }; slides: Slide[] }
+export interface Slide { id: string; bg?: string | null; els: El[]; notes: string; transition: string; hidden?: boolean; advance?: number }
+export interface Deck { w: number; h: number; theme: { name: string; bg: string; fg: string }; slides: Slide[]; footer?: { text: string; num: boolean; date: boolean } }
 
 let counter = 0;
 export const uid = () => `e${Date.now().toString(36)}${(counter++).toString(36)}`;

@@ -10,6 +10,8 @@ import { BackstageView, pageShell, printPages } from "./office-backstage.tsx";
 import type { FileType } from "./files.ts";
 import { Group, Line, RBtn, RColor, Ribbon, RSelect, Stack, TitleBar, useAsk, useShortcuts } from "./office-ui.tsx";
 import { deckHtml, exportPptx, importPptx } from "./slides-io.ts";
+import { slidesTabs } from "./slides-tabs.tsx";
+import type { RibbonTab } from "./office-ui.tsx";
 import { LAYOUTS, newDeck, newSlide, SHAPES, slideBg, textColour, THEMES, uid } from "./slides-model.ts";
 import type { Deck, El, ShapeKind, Slide } from "./slides-model.ts";
 
@@ -42,11 +44,11 @@ function ShapeSvg({ el, deck }: { el: El; deck: Deck }) {
 interface ViewProps {
   slide: Slide; deck: Deck; scale: number; live?: boolean; selId?: string | null; editing?: string | null; present?: boolean;
   onDown?: (e: React.PointerEvent, el: El) => void; onHandle?: (e: React.PointerEvent, el: El, h: string) => void;
-  onEdit?: (el: El) => void; onCommit?: (el: El, patch: Partial<El>) => void; onKey?: (e: React.KeyboardEvent) => void;
+  onEdit?: (el: El) => void; onCommit?: (el: El, patch: Partial<El>) => void; onKey?: (e: React.KeyboardEvent) => void; slideNo?: number; gridOn?: boolean;
 }
 
 /** One slide: the page and everything on it. Used big for editing, small for thumbnails, and full screen for presenting. */
-function SlideView({ slide, deck, scale, live, selId, editing, onDown, onHandle, onEdit, onCommit, onKey, present }: ViewProps) {
+function SlideView({ slide, deck, scale, live, selId, editing, onDown, onHandle, onEdit, onCommit, onKey, present, slideNo, gridOn }: ViewProps) {
   return (
     <div className="sl-wrap" style={{ width: deck.w * scale, height: deck.h * scale }}>
       <div className="sl-slide" style={{ width: deck.w, height: deck.h, transform: `scale(${scale})`, background: slideBg(slide, deck) }}>
@@ -55,7 +57,7 @@ function SlideView({ slide, deck, scale, live, selId, editing, onDown, onHandle,
           const isEditing = !!live && editing === el.id;
           const justify = { top: "flex-start", middle: "center", bottom: "flex-end" }[el.valign ?? (el.type === "shape" ? "middle" : "top")];
           return (
-            <div key={el.id} data-el={el.id} className={`sl-el${selected ? " sel" : ""}`} style={{ left: el.x, top: el.y, width: el.w, height: el.h, cursor: live && !isEditing ? "move" : undefined }}
+            <div key={el.id} data-el={el.id} className={`sl-el${selected ? " sel" : ""}${present && el.anim ? ` an-${el.anim}` : ""}`} style={{ left: el.x, top: el.y, width: el.w, height: el.h, cursor: live && !isEditing ? "move" : undefined, animationDelay: present && el.anim ? `${0.35 + slide.els.indexOf(el) * 0.45}s` : undefined, animationFillMode: present && el.anim ? "backwards" : undefined }}
               onPointerDown={live && onDown ? (e) => onDown(e, el) : undefined} onDoubleClick={live && onEdit ? () => onEdit(el) : undefined}>
               {el.type === "shape" && <ShapeSvg el={el} deck={deck} />}
               {el.type === "image" && <img src={el.src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "fill", pointerEvents: "none" }} />}
@@ -79,6 +81,12 @@ function SlideView({ slide, deck, scale, live, selId, editing, onDown, onHandle,
             </div>
           );
         })}
+        {deck.footer && (deck.footer.text || deck.footer.num || deck.footer.date) && (
+          <div style={{ position: "absolute", left: 24, right: 24, bottom: 10, display: "flex", justifyContent: "space-between", font: "14px Calibri, sans-serif", color: textColour({ color: "auto" } as El, deck), opacity: 0.7, pointerEvents: "none" }}>
+            <span>{deck.footer.date ? new Date().toLocaleDateString() : ""}</span><span>{deck.footer.text}</span><span>{deck.footer.num ? slideNo : ""}</span>
+          </div>
+        )}
+        {gridOn && <div style={{ position: "absolute", inset: 0, pointerEvents: "none", backgroundImage: "linear-gradient(rgba(120,120,120,.35) 1px,transparent 1px),linear-gradient(90deg,rgba(120,120,120,.35) 1px,transparent 1px)", backgroundSize: "40px 40px" }} />}
       </div>
     </div>
   );
@@ -128,6 +136,8 @@ export default function Slides() {
   const [ask, askNode] = useAsk();
   const [bs, setBs] = useState<"" | "home" | "open" | "print">("");
   const [paper, setPaper] = useState("A4"); const [landscape, setLandscape] = useState(true); const [per, setPer] = useState("1"); const [frame, setFrame] = useState(true); const [mono, setMono] = useState(false);
+  const [loop, setLoop] = useState(false); const [grid, setGrid] = useState(false); const [sorter, setSorter] = useState(false); const [help, setHelp] = useState(false);
+  const [picker, setPicker] = useState<{ title: string; items: { key: string; label: string; run: () => void }[] } | null>(null);
   void past; void future; void spell;
 
   useEffect(() => { void loadFontLibrary().then((f) => setFonts(fontNames(f))); }, []);
@@ -340,7 +350,8 @@ export default function Slides() {
   };
   useShortcuts(Object.fromEntries(Object.entries(keys).map(([k, f]) => [k, () => (present !== null ? false : f())])));
 
-  const tabs = [
+  const x = slidesTabs({ deck, slide, sel, cur, ask, say: setSaid, commit, patchEl, patchSlide, addEl, addText, addShape, addSlide: () => addSlide(), addTable, picture, shape, setShape, editing, uid, setPresent, loop, setLoop, showNotes, setShowNotes, notesOn, setNotesOn, zoom, setZoom, grid, setGrid, sorter, setSorter, setPicker, setHelp, setBs });
+  const tabs: RibbonTab[] = [
     { id: "file", label: "File", content: (<>
       <Group label="Presentation"><RBtn big icon={FilePlus} label="New" shortcut="Ctrl+N" onClick={newFile} /><RBtn big icon={FolderOpen} label="Open" shortcut="Ctrl+O" onClick={openFile} /><RBtn big icon={Save} label="Save" shortcut="Ctrl+S" onClick={() => saveNow(false)} /><RBtn big icon={SaveAll} label="Save as…" shortcut="F12" onClick={() => saveNow(true)} /></Group>
       <Group label="Print"><RBtn big icon={Printer} label="Print / PDF" shortcut="Ctrl+P" onClick={print} /></Group>
@@ -363,38 +374,18 @@ export default function Slides() {
       <Group label="Drawing"><RBtn big icon={Shapes} label="Add shape" onClick={() => addShape()} /><Stack><RSelect title="Shape" value={shape} width={130} onChange={(v) => setShape(v as ShapeKind)} options={SHAPES} /><Line><RColor icon={Droplet} title="Shape fill" value={sel?.fill ?? "#6d28d9"} onChange={(v) => setAll({ fill: v }, "fill")} /><RColor icon={PenLine} title="Shape outline" value={sel?.line ?? "#3b1d7a"} onChange={(v) => setAll({ line: v }, "line")} /><RBtn icon={BringToFront} title="Bring to front" onClick={() => arrange(true)} /><RBtn icon={SendToBack} title="Send to back" onClick={() => arrange(false)} /></Line></Stack></Group>
       <Group label="Editing"><Stack><RBtn icon={Search} label="Find" shortcut="Ctrl+F" onClick={() => setPane(true)} /><RBtn icon={Replace} label="Replace" shortcut="Ctrl+H" onClick={() => setPane(true)} /></Stack></Group>
     </>) },
-    { id: "insert", label: "Insert", content: (<>
-      <Group label="Slides"><RBtn big icon={Plus} label="New slide" shortcut="Ctrl+M" onClick={() => addSlide()} /></Group>
-      <Group label="Tables"><RBtn big icon={TableIcon} label="Table" onClick={addTable} /></Group>
-      <Group label="Images"><RBtn big icon={ImageIcon} label="Picture" onClick={() => picture.current?.click()} /></Group>
-      <Group label="Illustrations"><RBtn big icon={Shapes} label="Shape" onClick={() => addShape()} /><Stack><RSelect title="Shape" value={shape} width={130} onChange={(v) => setShape(v as ShapeKind)} options={SHAPES} /></Stack></Group>
-      <Group label="Text"><RBtn big icon={Type} label="Text box" onClick={addText} /></Group>
-    </>) },
+    x.insert,
     { id: "design", label: "Design", content: (<>
       <Group label="Themes">{THEMES.map((t) => <button key={t.name} type="button" className={`sl-theme${deck.theme.name === t.name ? " on" : ""}`} title={t.name} style={{ background: t.bg, color: t.fg }} onClick={() => commit((d) => ({ ...d, theme: t }))}>Aa<small>{t.name}</small></button>)}</Group>
       <Group label="Customise"><Stack><Line><span>Slide size</span><RSelect title="Slide size" value={deck.w === 960 && deck.h === 540 ? "16:9" : "4:3"} onChange={(v) => commit((d) => (v === "16:9" ? { ...d, w: 960, h: 540 } : { ...d, w: 720, h: 540 }))} options={["16:9", "4:3"]} /></Line>
         <Line><RColor icon={Droplet} title="Slide background colour" value={slideBg(slide, deck)} onChange={(v) => patchSlide({ bg: v }, "bg")} /><RBtn label="Reset background" onClick={() => patchSlide({ bg: null })} /></Line></Stack></Group>
-    </>) },
-    { id: "transitions", label: "Transitions", content: (<>
-      <Group label="Transition to this slide">{TRANSITIONS.map(([id, label]) => <RBtn key={id} big icon={Presentation} label={label} active={slide.transition === id} onClick={() => patchSlide({ transition: id })} />)}</Group>
-      <Group label="Timing"><RBtn big icon={Copy} label="Apply to all" onClick={() => commit((d) => ({ ...d, slides: d.slides.map((s) => ({ ...s, transition: slide.transition })) }))} /></Group>
-    </>) },
-    { id: "show", label: "Slide Show", content: (<>
-      <Group label="Start slide show"><RBtn big icon={MonitorPlay} label="From beginning" shortcut="F5" onClick={() => setPresent(0)} /><RBtn big icon={MonitorPlay} label="From current slide" shortcut="Shift+F5" onClick={() => setPresent(cur)} /></Group>
-      <Group label="Set up"><RBtn big icon={StickyNote} label={showNotes ? "Hide notes" : "Show notes"} active={showNotes} onClick={() => setShowNotes(!showNotes)} /></Group>
-    </>) },
-    { id: "review", label: "Review", content: (<>
-      <Group label="Proofing"><RBtn big icon={SpellCheck} label={spell ? "Spelling on" : "Spelling off"} active={spell} onClick={() => setSpell(!spell)} /><RBtn big icon={Hash} label="Word count" shortcut="F7" onClick={wordCount} /></Group>
-      <Group label="Find"><RBtn big icon={Search} label="Find and replace" shortcut="Ctrl+H" onClick={() => setPane(true)} /></Group>
+      {x.designExtra.content}
     </>) },
     { id: "urdu", label: "Urdu / Voice", content: (<>
       <Group label="Roman to Urdu"><RBtn big icon={Languages} label={roman ? "Roman Urdu on" : "Roman Urdu"} active={roman} title="Type Roman letters in a text box; each word turns into Urdu when you press space" onClick={() => setRoman(!roman)} /></Group>
       <Group label="Speak to type"><RBtn big icon={Mic} label={listening ? "Listening… stop" : "Speak"} active={listening} onClick={toggleVoice} /><Stack><span>Language</span><RSelect title="Speaking language" value={voiceLang} onChange={setVoiceLang} options={[["ur-PK", "Urdu"], ["en-US", "English"], ["en-GB", "English (UK)"], ["en-IN", "English (India)"]]} /></Stack></Group>
     </>) },
-    { id: "view", label: "View", content: (<>
-      <Group label="Zoom"><RBtn big icon={ZoomIn} label="Zoom in" onClick={() => setZoom(Math.min(200, zoom + 10))} /><RBtn big icon={ZoomOut} label="Zoom out" onClick={() => setZoom(Math.max(30, zoom - 10))} /><RBtn big icon={ALargeSmall} label="Fit" onClick={() => setZoom(100)} /></Group>
-      <Group label="Show"><RBtn big icon={StickyNote} label="Notes" active={notesOn} onClick={() => setNotesOn(!notesOn)} /></Group>
-    </>) },
+    x.transitions, x.animations, x.show, x.review, x.view, x.format, x.help,
   ];
 
   return (
@@ -416,29 +407,49 @@ export default function Slides() {
         <div className="sl-thumbs" aria-label="Slides">
           {deck.slides.map((s, i) => (
             <div key={s.id} className={`sl-thumb${i === cur ? " on" : ""}`} draggable onClick={() => goto(i)} onDragStart={() => (dragFrom.current = i)} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (dragFrom.current !== null) moveSlide(dragFrom.current, i); dragFrom.current = null; }}>
-              <span className="n">{i + 1}</span><SlideView slide={s} deck={deck} scale={0.16} />
+              <span className="n">{i + 1}</span><SlideView slide={s} deck={deck} scale={0.16} slideNo={i + 1} />
             </div>
           ))}
           <button className="ghost" onClick={() => addSlide()}>+ New slide</button>
         </div>
+        {sorter ? (
+          <div className="sl-sorter" aria-label="Slide sorter">
+            {deck.slides.map((s, i) => (
+              <div key={s.id} className={`sl-thumb${i === cur ? " on" : ""}`} style={{ opacity: s.hidden ? 0.45 : 1 }} draggable onClick={() => goto(i)} onDoubleClick={() => { goto(i); setSorter(false); }} onDragStart={() => (dragFrom.current = i)} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (dragFrom.current !== null) moveSlide(dragFrom.current, i); dragFrom.current = null; }}>
+                <span className="n">{i + 1}</span><SlideView slide={s} deck={deck} scale={0.3} slideNo={i + 1} />
+              </div>
+            ))}
+          </div>
+        ) : (
         <div className="sl-center">
           <div className="sl-stage" ref={stage} onPointerDown={() => { if (!editing) setSelId(null); }}>
-            <SlideView slide={slide} deck={deck} scale={scale} live selId={selId} editing={editing} onDown={onDown} onHandle={onHandle} onEdit={startEdit} onKey={onKey}
+            <SlideView slide={slide} deck={deck} scale={scale} live slideNo={cur + 1} gridOn={grid} selId={selId} editing={editing} onDown={onDown} onHandle={onHandle} onEdit={startEdit} onKey={onKey}
               onCommit={(el, patch) => { patchEl(el.id, patch); setEditing(null); }} />
           </div>
           {notesOn && <textarea className="sl-notes" aria-label="Notes" placeholder="Click to add notes" value={slide.notes} onChange={(e) => patchSlide({ notes: e.target.value }, "notes")} />}
         </div>
+        )}
       </div>
       <div className="ofc-status"><span>Slide {cur + 1} of {deck.slides.length}</span>{said && <span role="alert">{said}</span>}
         <label style={{ marginLeft: "auto" }}>{zoom}% <input type="range" aria-label="Zoom" min={30} max={200} step={10} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label></div>
+      {picker && (
+        <div className="ofc-modal" role="dialog" aria-label={picker.title} onClick={(e) => { if (e.target === e.currentTarget) setPicker(null); }}>
+          <div className="card" style={{ width: "min(40rem, 94vw)" }}><h3>{picker.title}</h3><div className="pk-grid sym">{picker.items.map((i) => <button key={i.key} type="button" className="pk-item" onClick={() => i.run()}>{i.label}</button>)}</div><div className="row"><button className="ghost" onClick={() => setPicker(null)}>Close</button></div></div>
+        </div>
+      )}
+      {help && (
+        <div className="ofc-modal" role="dialog" aria-label="Help" onClick={(e) => { if (e.target === e.currentTarget) setHelp(false); }}>
+          <div className="card"><h3>Mavin Slides help</h3><ul className="help-keys">{[["Ctrl+S", "Save"], ["F12", "Save as"], ["Ctrl+O", "Open"], ["Ctrl+P", "Print and handouts"], ["Ctrl+M", "New slide"], ["Ctrl+D", "Duplicate"], ["F5 / Shift+F5", "Start slide show / from this slide"], ["Esc", "Leave the slide show"], ["Enter", "Edit the chosen box"], ["Arrow keys", "Nudge the chosen box"], ["F7", "Word count"]].map(([k, v]) => <li key={k}><kbd>{k}</kbd> {v}</li>)}</ul><div className="row"><button onClick={() => setHelp(false)}>Close</button></div></div>
+        </div>
+      )}
       {askNode}
-      {present !== null && <Presenter deck={deck} start={present} notes={showNotes} onExit={() => setPresent(null)} />}
+      {present !== null && <Presenter deck={deck} start={present} notes={showNotes} loop={loop} onExit={() => setPresent(null)} />}
     </div>
   );
 }
 
 /** The slide show: full screen, arrow keys or clicks to move on, Esc to stop. */
-function Presenter({ deck, start, notes, onExit }: { deck: Deck; start: number; notes: boolean; onExit: () => void }) {
+function Presenter({ deck, start, notes, loop, onExit }: { deck: Deck; start: number; notes: boolean; loop: boolean; onExit: () => void }) {
   const [i, setI] = useState(start);
   const [box, setBox] = useState({ w: 1280, h: 720 });
   const root = useRef<HTMLDivElement>(null);
@@ -451,8 +462,12 @@ function Presenter({ deck, start, notes, onExit }: { deck: Deck; start: number; 
     document.addEventListener("fullscreenchange", leave);
     return () => { window.removeEventListener("resize", measure); document.removeEventListener("fullscreenchange", leave); if (document.fullscreenElement) void document.exitFullscreen(); };
   }, [onExit]);
-  const next = () => setI((n) => { if (n >= deck.slides.length - 1) { onExit(); return n; } return n + 1; });
-  const prev = () => setI((n) => Math.max(0, n - 1));
+  const shown = (k: number) => !deck.slides[k]?.hidden;
+  const next = () => setI((n) => { let k = n + 1; while (k < deck.slides.length && !shown(k)) k++; if (k >= deck.slides.length) { if (loop) { k = 0; while (k < n && !shown(k)) k++; return k; } onExit(); return n; } return k; });
+  const prev = () => setI((n) => { let k = n - 1; while (k > 0 && !shown(k)) k--; return k < 0 || !shown(k) ? n : k; });
+  const wait = deck.slides[i]?.advance ?? 0;
+  useEffect(() => { if (!wait) return; const t = setTimeout(next, wait * 1000); return () => clearTimeout(t); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [i, wait]);
   const scale = Math.min(box.w / deck.w, (box.h - (notes ? 90 : 0)) / deck.h);
   const s = deck.slides[i];
   return (
@@ -463,7 +478,7 @@ function Presenter({ deck, start, notes, onExit }: { deck: Deck; start: number; 
       else if (e.key === "Home") setI(0); else if (e.key === "End") setI(deck.slides.length - 1);
       else if (e.key === "Escape") onExit();
     }}>
-      <div key={i} className={`sl-tr-${s.transition}`}><SlideView slide={s} deck={deck} scale={scale} present /></div>
+      <div key={i} className={`sl-tr-${s.transition}`}><SlideView slide={s} deck={deck} scale={scale} present slideNo={i + 1} /></div>
       {notes && <div className="sl-pnotes">{s.notes || "No notes for this slide."}</div>}
       <span className="sl-pnum">{i + 1} / {deck.slides.length}</span>
     </div>
