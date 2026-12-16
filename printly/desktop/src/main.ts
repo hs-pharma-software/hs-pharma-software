@@ -19,6 +19,7 @@ import { lanAddresses, lanReceiver, LAN_PORT } from "./lan.ts";
 import { actions as studio } from "./studio.ts";
 import { configureFonts } from "./fonts.ts";
 import { openTools, registerToolsScheme, setupTools } from "./tools.ts";
+import { whatsappPanel } from "./whatsapp.ts";
 
 // The PDF printer that comes inside the installer, used before any copy already on the computer.
 process.env.PRINTLY_SUMATRA ||= join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "vendor"), "SumatraPDF", "SumatraPDF.exe");
@@ -33,6 +34,7 @@ const configFile = join(dir, "config.json");
 
 let window: BrowserWindow | null = null;
 let orders: BrowserWindow | null = null;
+const whatsapp = whatsappPanel({ dir, note: (line) => note(line), preloadHead: join(import.meta.dirname, "preload-wa.cjs") });
 let tray: Tray | null = null;
 let quitting = false;
 let connection: { server: string; api: Client; stop: AbortController } | null = null;
@@ -154,6 +156,7 @@ const handlers: Record<string, (value: any) => Promise<unknown>> = {
     const opened = new BrowserWindow({ width: 1100, height: 780, title: "PrintLey orders", icon: join(root, "ui", "icon.png"), autoHideMenuBar: true, webPreferences: { partition: "persist:portal", preload: join(import.meta.dirname, "preload-portal.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false } });
     orders = opened;
     opened.on("closed", () => (orders = null));
+    whatsapp.attach(opened);
     const home = new URL(connection.server).origin;
     // This window shows the shop's portal and nothing else.
     opened.webContents.on("will-navigate", (e, url) => new URL(url).origin !== home && e.preventDefault());
@@ -271,6 +274,24 @@ else {
       if (!connection || event.sender !== orders?.webContents || new URL(event.senderFrame?.url ?? "about:blank").origin !== new URL(connection.server).origin) throw new Error("Not allowed");
       if (typeof name !== "string" || !Object.hasOwn(studio, name)) throw new Error("Not allowed");
       return studio[name](value);
+    });
+    // The orders window's WhatsApp panel: saved chat files and the panel's own open/close. Only the shop's own portal may ask.
+    ipcMain.handle("portal:whatsapp", (event, name, value) => {
+      if (!connection || event.sender !== orders?.webContents || new URL(event.senderFrame?.url ?? "about:blank").origin !== new URL(connection.server).origin) throw new Error("Not allowed");
+      switch (name) {
+        case "state": return whatsapp.state();
+        case "toggle": return whatsapp.toggle(typeof value === "boolean" ? value : undefined);
+        case "files": return whatsapp.files();
+        case "read": return whatsapp.read(String(value));
+        case "printed": return whatsapp.printed(String(value?.id), !!value?.again);
+        case "remove": return whatsapp.remove(String(value));
+        default: throw new Error("Not allowed");
+      }
+    });
+    ipcMain.handle("wa:head", (event, name) => {
+      if (!whatsapp.isHead(event.sender)) throw new Error("Not allowed");
+      if (name === "close") whatsapp.toggle(false);
+      else if (name === "reload") whatsapp.reload();
     });
     tray = new Tray(nativeImage.createFromPath(join(root, "ui", "icon.png")).resize({ width: 16, height: 16 }));
     tray.setToolTip("PrintLey Shop");

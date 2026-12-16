@@ -9,8 +9,7 @@ import { SHOP_TOOLS } from "../../shop-tools.ts";
 import { Adjust } from "../../ui/adjust.tsx";
 import { api, Header, Problem, rupees, useAction, useLoad } from "../../ui/client.tsx";
 import { Passport } from "../../ui/passport.tsx";
-import { WhatsAppInbox } from "../../ui/whatsapp.tsx";
-import type { WaChat, WaMessage } from "../../ui/whatsapp.tsx";
+import { MIME, OPENS, realKind } from "../../ui/filekind.ts";
 
 type Tab = "overview" | "queue" | "studio" | "office" | "printers" | "rates" | "qr" | "staff" | "settings";
 const TABS: [Tab, string, string[], typeof Printer][] = [
@@ -697,37 +696,79 @@ export default function Portal() {
   const overview = useLoad<any>(me.data?.tenantId ? `/shop/overview?branch=${branch}` : null, 10_000);
   const [tab, setTab] = useState<Tab>("overview");
   const action = useAction();
-  const [chat, setChat] = useState("");
-  const [inbox, setInbox] = useState(false);
-  const [unread, setUnread] = useState(0);
-  const [viewer, setViewer] = useState<null | { msg: WaMessage; chat: WaChat; mode: "office" | "studio" | "passport" | "choose"; opens: string; file?: { name: string; type: string; bytes: Uint8Array }; note?: string }>(null);
+  // The Windows app can show WhatsApp Web beside this page and hands over the files saved from a chat.
+  type WaBridge = { state: () => Promise<WaState>; toggle: (want?: boolean) => Promise<WaState>; files: () => Promise<WaFile[]>; read: (id: string) => Promise<{ name: string; bytes: Uint8Array; printedAt: number | null }>; printed: (id: string, again?: boolean) => Promise<{ already: boolean; at: number }>; remove: (id: string) => Promise<void>; onState: (cb: (s: WaState) => void) => void; onFile: (cb: (f: WaFile) => void) => void };
+  type WaState = { open: boolean; width: number; files: number };
+  type WaFile = { id: string; name: string; size: number; at: number; printedAt: number | null };
+  const [bridge, setBridge] = useState<WaBridge | null>(null);
+  const [wa, setWa] = useState<WaState>({ open: false, width: 0, files: 0 });
+  const [waFiles, setWaFiles] = useState<WaFile[]>([]);
+  const [viewer, setViewer] = useState<null | { id: string; name: string; mode: "office" | "studio" | "passport" | "choose"; opens: string; file?: { name: string; type: string; bytes: Uint8Array }; note?: string; printed?: boolean }>(null);
   const [waError, setWaError] = useState("");
 
-  /** A customer's attachment: the server says what it really is, and the right editor opens beside the inbox. */
-  const openAttachment = async (msg: WaMessage, from: WaChat) => {
+  useEffect(() => {
+    const b = (window as unknown as { printleyShop?: { whatsapp?: WaBridge } }).printleyShop?.whatsapp;
+    if (!b) return;
+    setBridge(b);
+    void b.state().then(setWa);
+    void b.files().then(setWaFiles);
+    b.onState(setWa);
+    b.onFile((f) => setWaFiles((list) => [f, ...list.filter((x) => x.id !== f.id)]));
+  }, []);
+  // The panel sits over the right edge of the window, so the page makes room for it.
+  useEffect(() => {
+    document.body.style.paddingInlineEnd = wa.width ? `${wa.width}px` : "";
+    return () => { document.body.style.paddingInlineEnd = ""; };
+  }, [wa.width]);
+
+  /** A file saved from WhatsApp: what it really is decides which Mavin app opens it. */
+  const openFile = async (f: WaFile) => {
+    if (!bridge) return;
     setWaError("");
     try {
-      const res = await fetch(`/api/shop/whatsapp/files/${msg.id}`, { cache: "no-store" });
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "The file couldn't be opened.");
-      const opens = res.headers.get("x-printley-opens") ?? "download";
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      const name = msg.file_name || "WhatsApp file";
-      if (opens === "download") { setViewer({ msg, chat: from, mode: "choose", opens, note: "This kind of file can't be opened here." }); return; }
-      const file = { name, type: res.headers.get("content-type") ?? "", bytes };
-      setInbox(false);
-      setViewer({ msg, chat: from, mode: opens === "photo" ? "choose" : "office", opens, file });
+      const { name, bytes } = await bridge.read(f.id);
+      const kind = realKind(bytes, name);
+      const opens = OPENS[kind];
+      const printed = !!f.printedAt;
+      const file = { name, type: MIME[kind], bytes };
+      if (opens === "download") { setViewer({ id: f.id, name, mode: "choose", opens, file, note: "This kind of file can't be opened here.", printed }); return; }
+      setViewer({ id: f.id, name, mode: opens === "photo" ? "choose" : "office", opens, file, printed });
     } catch (e) {
       setWaError((e as Error).message);
     }
   };
-  const markPrinted = async (msg: WaMessage) => {
+  const markPrinted = async (id: string) => {
+    if (!bridge) return;
     try {
-      await api(`/shop/whatsapp/files/${msg.id}/printed`, { body: {} });
+      let r = await bridge.printed(id);
+      if (r.already && confirm(`This file was already printed at ${new Date(r.at).toLocaleTimeString("en-PK", { hour: "2-digit", minute: "2-digit" })}. Mark it printed again?`)) r = await bridge.printed(id, true);
+      setWaFiles(await bridge.files());
     } catch (e) {
-      if ((e as any).code === "already_printed") { if (confirm(`${(e as Error).message}\n\nMark it printed again?`)) await api(`/shop/whatsapp/files/${msg.id}/printed`, { body: { again: true } }); }
-      else setWaError((e as Error).message);
+      setWaError((e as Error).message);
     }
   };
+  const removeFile = async (id: string) => {
+    if (!bridge) return;
+    await bridge.remove(id);
+    setWaFiles((l) => l.filter((x) => x.id !== id));
+    setViewer((v) => (v?.id === id ? null : v));
+  };
+  const saveFile = (file: { name: string; type: string; bytes: Uint8Array }) => {
+    const url = URL.createObjectURL(new Blob([file.bytes as BlobPart], { type: file.type }));
+    const a = document.createElement("a");
+    a.href = url; a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+  // A Mavin editor inside the viewer asks for its file; only the frame we opened gets it.
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data as { printley?: string; id?: string } | null;
+      if (d?.printley !== "wa-get" || !viewer?.file || d.id !== viewer.id || e.origin !== location.origin) return;
+      (e.source as Window | null)?.postMessage({ printley: "wa-file", id: viewer.id, name: viewer.file.name, type: viewer.file.type, bytes: viewer.file.bytes }, location.origin);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [viewer]);
 
   useEffect(() => {
     if (me.error?.status === 401) location.href = "/login";
@@ -759,7 +800,7 @@ export default function Portal() {
                     {d.branches.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                 )}
-                <button className="ghost wa-toggle" onClick={() => setInbox(true)} aria-label={unread ? `WhatsApp, ${unread} unread` : "WhatsApp"}><MessageCircle size={18} aria-hidden />WhatsApp{unread > 0 && <b className="badge">{unread}</b>}</button>
+                {bridge && <button className={wa.open ? "" : "ghost"} onClick={() => void bridge.toggle().then(setWa)} aria-pressed={wa.open}><MessageCircle size={18} aria-hidden />WhatsApp{waFiles.length > 0 && <b className="badge">{waFiles.length}</b>}</button>}
                 <span className={`tag dot ${d.kiosk.open ? "good" : "warn"}`}>{d.kiosk.open ? "Taking prints" : "Not taking prints"}</span>
                 {role !== "counter" && (
                   <button className="ghost" onClick={() => action.run(async () => { await api("/shop/branch", { body: { branchId: d.branch.id, paused: !d.branch.paused } }); await overview.reload(); })}>
@@ -770,25 +811,39 @@ export default function Portal() {
             </div>
             <Tabs tabs={TABS.filter((t) => t[2].includes(role) && (t[0] !== "office" || d.tenant.office_apps?.length)).map(([id, label, , Icon]) => [id, label, Icon])} active={tab} onPick={(t) => { setViewer(null); setTab(t); }} />
             <Problem text={waError} />
+            {bridge && !viewer && (waFiles.length > 0 || wa.open) && (
+              <section className="card wa-files" aria-label="Files saved from WhatsApp">
+                <h2><MessageCircle size={18} aria-hidden /> From WhatsApp</h2>
+                {waFiles.length === 0
+                  ? <p className="muted">In a chat, open a customer's file and press its download arrow. It appears here, ready to open in Mavin PDF, Docs, Sheets, Passport photos or Print a file. Files are removed after two days.</p>
+                  : <ul>{waFiles.map((f) => (
+                      <li key={f.id}>
+                        <button className="ghost" onClick={() => void openFile(f)}><FileInput size={18} aria-hidden /> <span dir="auto">{f.name}</span></button>
+                        <small className="muted">{Math.max(1, Math.round(f.size / 1024))} KB · {new Date(f.at).toLocaleTimeString("en-PK", { hour: "2-digit", minute: "2-digit" })}</small>
+                        {f.printedAt && <span className="tag good">Printed</span>}
+                        <button className="ghost icon" onClick={() => void removeFile(f.id)} aria-label={`Remove ${f.name}`}><X size={16} aria-hidden /></button>
+                      </li>))}</ul>}
+              </section>
+            )}
             {viewer && (
               <section className="card wa-viewer" aria-label="WhatsApp file">
                 <div className="row between">
-                  <div><strong dir="auto">{viewer.msg.file_name || "Picture"}</strong> <span className="muted">from {viewer.chat.name || `+${viewer.chat.wa_id}`}</span></div>
+                  <div><strong dir="auto">{viewer.name}</strong> <span className="muted">from WhatsApp</span></div>
                   <div className="row">
-                    {viewer.msg.printed_at && <span className="tag warn">Already printed by {viewer.msg.printed_by || "someone"}</span>}
-                    <button className="ghost" onClick={() => markPrinted(viewer.msg)}>Mark as printed</button>
-                    <a className="button ghost" href={`/api/shop/whatsapp/files/${viewer.msg.id}?download=1`} download><Download size={18} aria-hidden /> Download</a>
+                    {viewer.printed && <span className="tag warn">Already printed</span>}
+                    <button className="ghost" onClick={() => markPrinted(viewer.id)}>Mark as printed</button>
+                    {viewer.file && <button className="ghost" onClick={() => saveFile(viewer.file!)}><Download size={18} aria-hidden /> Save a copy</button>}
                     <button className="ghost" onClick={() => setViewer(null)}><X size={18} aria-hidden /> Close</button>
                   </div>
                 </div>
                 {viewer.mode === "office" && (() => {
                   const app = viewer.opens === "pdf" ? "pdf" : viewer.opens;
                   if (!(d.tenant.office_apps ?? []).includes(app)) return viewer.opens === "pdf"
-                    ? <><p className="muted">Mavin PDF isn't switched on for your shop, so the file opens in Print a file.</p><Studio file={viewer.file} onPrinted={() => void markPrinted(viewer.msg)} /></>
+                    ? <><p className="muted">Mavin PDF isn't switched on for your shop, so the file opens in Print a file.</p><Studio file={viewer.file} onPrinted={() => void markPrinted(viewer.id)} /></>
                     : <p className="note warn">Mavin {app === "docs" ? "Docs" : "Sheets"} isn't switched on for your shop. Download the file, or ask PrintLey support to switch it on.</p>;
-                  return <iframe className="wa-frame" title="Customer's file" src={`/office/${app}?wa=${viewer.msg.id}`} />;
+                  return <iframe className="wa-frame" title="Customer's file" src={`/office/${app}?wa=${viewer.id}`} />;
                 })()}
-                {viewer.mode === "choose" && viewer.file && (
+                {viewer.mode === "choose" && viewer.file && viewer.opens === "photo" && (
                   <div className="wa-choose">
                     <p>This is a picture. What would you like to do with it?</p>
                     <div className="row">
@@ -797,10 +852,10 @@ export default function Portal() {
                     </div>
                   </div>
                 )}
-                {viewer.mode === "choose" && !viewer.file && <p className="note warn">{viewer.note} Use Download to save it.</p>}
-                {viewer.mode === "studio" && !d.tenant.tools_off.includes("studio") && <Studio file={viewer.file} onPrinted={() => void markPrinted(viewer.msg)} />}
+                {viewer.mode === "choose" && viewer.opens === "download" && <p className="note warn">{viewer.note} Use "Save a copy" to keep it and open it in another program.</p>}
+                {viewer.mode === "studio" && !d.tenant.tools_off.includes("studio") && <Studio file={viewer.file} onPrinted={() => void markPrinted(viewer.id)} />}
                 {viewer.mode === "studio" && d.tenant.tools_off.includes("studio") && <p className="note warn">Print a file is switched off for your shop.</p>}
-                {viewer.mode === "passport" && viewer.file && <Passport file={new File([viewer.file.bytes as BlobPart], viewer.file.name, { type: viewer.file.type })} onClose={() => setViewer({ ...viewer, mode: "choose" })} onPrinted={() => void markPrinted(viewer.msg)} />}
+                {viewer.mode === "passport" && viewer.file && <Passport file={new File([viewer.file.bytes as BlobPart], viewer.file.name, { type: viewer.file.type })} onClose={() => setViewer({ ...viewer, mode: "choose" })} onPrinted={() => void markPrinted(viewer.id)} />}
               </section>
             )}
             {!viewer && <>
@@ -857,9 +912,6 @@ export default function Portal() {
             {tab === "settings" && <Settings key={d.branch.id} data={d} role={role} reload={overview.reload} />}
             </>}
           </div>
-          <aside className={`wa-dock${inbox ? " open" : ""}`}>
-            <WhatsAppInbox selected={chat} onSelect={setChat} onOpen={openAttachment} onClose={() => setInbox(false)} onUnread={setUnread} />
-          </aside>
           </div>
         )}
       </main>

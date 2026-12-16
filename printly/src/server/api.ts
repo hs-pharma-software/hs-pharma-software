@@ -11,7 +11,6 @@ import * as orders from "./orders.ts";
 import * as printing from "./printing.ts";
 import * as shop from "./shop.ts";
 import * as wallet from "./wallet.ts";
-import * as whatsapp from "./whatsapp.ts";
 import type { Storage } from "./storage.ts";
 import { AppError, bad, denied, missing } from "./util.ts";
 
@@ -214,28 +213,6 @@ route("POST", "/agent/fonts/find", async (c) => fonts.findFont(c.db, String((awa
 route("POST", "/agent/rotate", async (c) => printing.rotateToken(c.db, await c.agent()));
 route("GET", "/agent/jobs/:id/document", async (c) => pdf(await printing.jobDocument(c.db, c.storage, await c.agent(), c.params[0], c.url.searchParams.get("attempt") ?? "")));
 route("POST", "/agent/jobs/:id/status", async (c) => (await printing.reportJob(c.db, c.storage, await c.agent(), c.params[0], await c.body()), ok));
-
-// WhatsApp inbox
-route("GET", "/webhooks/whatsapp", async (c) => new Response(whatsapp.webhookChallenge(c.url.searchParams), { headers: { "Content-Type": "text/plain" } }));
-route("POST", "/webhooks/whatsapp", async (c) => {
-  const raw = await readBytes(c.req, 1_000_000);
-  if (!(await whatsapp.receiveWebhook(c.db, raw, c.header("x-hub-signature-256")))) throw denied("Not allowed");
-  return ok;
-});
-route("GET", "/shop/whatsapp", async (c) => whatsapp.status(c.db, await c.session()));
-route("POST", "/shop/whatsapp/connect", async (c) => (await whatsapp.connect(c.db, await c.session(), await c.body()), ok));
-route("POST", "/shop/whatsapp/embedded", async (c) => (await whatsapp.connectEmbedded(c.db, await c.session(), await c.body()), ok));
-route("POST", "/shop/whatsapp/disconnect", async (c) => (await whatsapp.disconnect(c.db, await c.session()), ok));
-route("POST", "/shop/whatsapp/fixture", async (c) => (await whatsapp.loadFixture(c.db, await c.session()), ok));
-route("GET", "/shop/whatsapp/chats", async (c) => whatsapp.conversations(c.db, await c.session()));
-route("GET", "/shop/whatsapp/chats/:id", async (c) => whatsapp.thread(c.db, await c.session(), c.params[0]));
-route("POST", "/shop/whatsapp/chats/:id/send", async (c) => (await whatsapp.reply(c.db, await c.session(), c.params[0], await c.body()), ok));
-route("GET", "/shop/whatsapp/files/:id", async (c) => {
-  const f = await whatsapp.attachment(c.db, await c.session(), c.params[0]);
-  const safe = f.name.replace(/[^\w.\- ]/g, "_");
-  return new Response(new Uint8Array(f.bytes), { headers: { "Content-Type": f.mime, "Content-Disposition": `${c.url.searchParams.get("download") === "1" ? "attachment" : "inline"}; filename="${safe}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Printley-Opens": f.opens, "X-Printley-Type": f.type, "X-Printley-Printed": f.printedAt ? "1" : "0" } });
-});
-route("POST", "/shop/whatsapp/files/:id/printed", async (c) => (await whatsapp.markPrinted(c.db, await c.session(), c.params[0], await c.body()), ok));
 
 route("GET", "/health", async (c) => (await c.db.query("SELECT 1"), ok));
 

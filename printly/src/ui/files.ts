@@ -52,12 +52,19 @@ export async function saveFile(blob: Blob, name: string, types: FileType[], hand
   return { name };
 }
 
-/** A file a shop member opened from the WhatsApp inbox: the page address says which message, and the server hands it over after checking who is asking. */
+/** A file the shop opened from the WhatsApp panel of the Windows app. The page address says which one; the portal around this editor hands the bytes over, and only to its own frame. */
 export async function whatsappFile(): Promise<Picked | null> {
   const id = new URLSearchParams(location.search).get("wa");
-  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const res = await fetch(`/api/shop/whatsapp/files/${id}`, { cache: "no-store" });
-  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "The file couldn't be opened.");
-  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "WhatsApp file";
-  return { file: new File([await res.blob()], name, { type: res.headers.get("content-type") ?? "" }) };
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id) || window.parent === window) return null;
+  return new Promise((resolve, reject) => {
+    const done = (fn: () => void) => { clearTimeout(timer); window.removeEventListener("message", onMessage); fn(); };
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data as { printley?: string; id?: string; name?: string; type?: string; bytes?: Uint8Array } | null;
+      if (e.source !== window.parent || e.origin !== location.origin || d?.printley !== "wa-file" || d.id !== id || !d.bytes) return;
+      done(() => resolve({ file: new File([d.bytes as BlobPart], d.name || "WhatsApp file", { type: d.type || "" }) }));
+    };
+    const timer = setTimeout(() => done(() => reject(new Error("The file couldn't be opened. Close this and open it again from the WhatsApp list."))), 8000);
+    window.addEventListener("message", onMessage);
+    window.parent.postMessage({ printley: "wa-get", id }, location.origin);
+  });
 }
