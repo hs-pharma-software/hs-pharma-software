@@ -116,7 +116,7 @@ let pageCounting: Promise<unknown> = Promise.resolve();
 /** Pages of a PDF on disk, counted in a separate process with its own memory cap. */
 export function countPagesOfFile(path: string): Promise<number> {
   const run = async () => {
-    const script = join(process.cwd(), "src", "server", "pdf-pages.ts");
+    const script = join(process.cwd(), "src", "server", "pdf-pages.mjs");
     const out = await new Promise<string>((resolve, reject) =>
       execFile(process.execPath, ["--max-old-space-size=450", script, path], { timeout: 120_000, killSignal: "SIGKILL", maxBuffer: 4096 }, (e, stdout) => (e ? reject(e) : resolve(stdout))),
     ).catch(() => "");
