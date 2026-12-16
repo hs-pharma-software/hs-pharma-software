@@ -296,6 +296,15 @@ else {
     });
     // Open and save for Mavin Office (the browser pickers show nothing in this window). Only files the person picked in a Windows dialog can be written again.
     const chosen = new Set<string>();
+    // Files the person picked in earlier visits, kept so the Recent list can open them again after a restart. Nothing else can be read.
+    const knownFile = join(dir, "office-files.json");
+    const known = new Set<string>((() => { try { return (JSON.parse(readFileSync(knownFile, "utf8")) as unknown[]).map(String).slice(0, 50); } catch { return []; } })());
+    const remember = (path: string) => {
+      chosen.add(path);
+      known.delete(path);
+      known.add(path);
+      try { writeFileSync(knownFile, JSON.stringify([...known].slice(-50))); } catch { /* the list is a convenience */ }
+    };
     const SAFE = new Set(["docx", "xlsx", "pptx", "pdf", "csv", "txt", "png", "jpg", "jpeg", "webp", "html", "htm", "json"]);
     const exts = (v: unknown) => (Array.isArray(v) ? v : []).map((e) => String(e).toLowerCase().replace(/[^a-z0-9]/g, "")).filter((e) => SAFE.has(e));
     const bytesIn = (v: unknown) => {
@@ -310,7 +319,7 @@ else {
         const path = r.filePaths[0];
         if (r.canceled || !path) return null;
         if (!SAFE.has(extname(path).slice(1).toLowerCase()) || statSync(path).size > 200 * 1024 * 1024) throw new Error("That kind of file can't be opened here.");
-        chosen.add(path);
+        remember(path);
         return { name: basename(path), path, bytes: new Uint8Array(readFileSync(path)) };
       }
       if (name === "save") {
@@ -320,8 +329,18 @@ else {
         if (r.canceled || !r.filePath) return null;
         if (!SAFE.has(extname(r.filePath).slice(1).toLowerCase())) throw new Error("Save it as a document, sheet, presentation, PDF, picture or text file.");
         writeFileSync(r.filePath, data);
-        chosen.add(r.filePath);
+        remember(r.filePath);
         return { name: basename(r.filePath), path: r.filePath };
+      }
+      if (name === "read") {
+        // A file from the Recent list: only one the person picked in a Windows dialog before.
+        const path = String(job?.path ?? "");
+        if (!known.has(path) || !SAFE.has(extname(path).slice(1).toLowerCase())) throw new Error("Choose the file again to open it.");
+        let size = 0;
+        try { size = statSync(path).size; } catch { throw new Error("That file has been moved or deleted."); }
+        if (size > 200 * 1024 * 1024) throw new Error("That file is too large.");
+        chosen.add(path);
+        return { name: basename(path), path, bytes: new Uint8Array(readFileSync(path)) };
       }
       if (name === "write") {
         const path = String(job?.path ?? "");

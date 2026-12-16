@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("printleyShop", {
   openFile: (job: unknown) => ipcRenderer.invoke("portal:file", "open", job),
   saveFile: (job: unknown) => ipcRenderer.invoke("portal:file", "save", job),
   writeFile: (job: unknown) => ipcRenderer.invoke("portal:file", "write", job),
+  readFile: (job: unknown) => ipcRenderer.invoke("portal:file", "read", job),
   htmlPages: (job: unknown) => ipcRenderer.invoke("portal:studio", "htmlPages", job),
   whatsapp: {
     state: (): Promise<WaState> => ipcRenderer.invoke("portal:whatsapp", "state"),

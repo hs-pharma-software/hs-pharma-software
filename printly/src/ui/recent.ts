@@ -3,6 +3,8 @@
  * so a file opened or saved here can be reopened from the File screen without choosing it again
  * (the browser asks for permission once per visit). Only names and handles are kept, on this computer.
  */
+import { deskFiles } from "./files.ts";
+
 export interface Recent { id: string; app: string; name: string; at: number; handle?: any }
 
 const open = () => new Promise<IDBDatabase>((ok, bad) => {
@@ -29,6 +31,13 @@ export async function forgetRecent(id: string) { try { const db = await open(), 
 export async function reopen(r: Recent): Promise<{ file: File; handle: any } | null> {
   try {
     const h = r.handle; if (!h) return null;
+    // The Windows app keeps the file's place, and reads it again through its own bridge.
+    if (h.desk) {
+      const bridge = deskFiles();
+      if (!bridge?.readFile) return null;
+      const got = await bridge.readFile({ path: h.path });
+      return { file: new File([got.bytes as BlobPart], got.name), handle: h };
+    }
     if ((await h.queryPermission?.({ mode: "readwrite" })) !== "granted" && (await h.requestPermission?.({ mode: "readwrite" })) !== "granted") return null;
     return { file: await h.getFile(), handle: h };
   } catch { return null; }
