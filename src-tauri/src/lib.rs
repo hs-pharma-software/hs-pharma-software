@@ -1907,7 +1907,12 @@ fn schema_sql_v113() -> &'static str {
     "#
 }
 
-// Where each on-duty session stands for the stationary alert (written by the server only).
+fn schema_sql_v123() -> &'static str {
+    r#"
+    ALTER TABLE invoices ADD COLUMN print_without_date INTEGER NOT NULL DEFAULT 0;
+    "#
+}
+
 fn schema_sql_v122() -> &'static str {
     r#"
     -- server-only: invoice product warranties are issued through the authenticated API.
@@ -7606,6 +7611,12 @@ fn all_migrations() -> Vec<Migration> {
             version: 122,
             description: "contractor invoice product warranties",
             sql: schema_sql_v122(),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 123,
+            description: "Contractor invoice print date option",
+            sql: schema_sql_v123(),
             kind: MigrationKind::Up,
         },
     ]

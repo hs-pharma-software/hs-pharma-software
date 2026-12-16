@@ -75,6 +75,7 @@ class InvoiceScreenState extends State<InvoiceScreen> with BackGuard {
   final _note = TextEditingController();
   bool _credit = false;
   bool _wholesale = false;
+  bool _printWithoutDate = false;
   bool _buyerOpen = false;
   bool _registered = false;
   String? _province;
@@ -155,6 +156,7 @@ class InvoiceScreenState extends State<InvoiceScreen> with BackGuard {
             },
         ],
         'invoiceType': _wholesale ? 'wholesale' : 'retail',
+        if (_printWithoutDate) 'printWithoutDate': true,
         'buyerRegType': _registered ? 'Registered' : 'Unregistered',
         if (_ntn.text.trim().isNotEmpty) 'buyerNtn': _ntn.text.trim(),
         if (_province != null) 'buyerProvince': _province,
@@ -318,6 +320,7 @@ class InvoiceScreenState extends State<InvoiceScreen> with BackGuard {
       }
       _credit = false;
       _wholesale = false;
+      _printWithoutDate = false;
       _registered = false;
       _province = null;
       _buyerOpen = false;
@@ -494,6 +497,13 @@ class InvoiceScreenState extends State<InvoiceScreen> with BackGuard {
             // Header: Inv On, Salesman, Customer Name.
             WebCard(
               child: Column(children: [
+                if (AppScope.read(context).boot?.businessType == 'contractor')
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Leave date blank on invoice and challan'),
+                    value: _printWithoutDate,
+                    onChanged: (value) => setState(() => _printWithoutDate = value ?? false),
+                  ),
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(
                     child: LabeledField(

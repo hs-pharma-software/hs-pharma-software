@@ -416,6 +416,7 @@ const MIGRATIONS = [
   { version: 120, label: 'Distributor: state of the on-duty stationary alert', statements: rustSchemaStatements(120) },
   { version: 121, label: 'Invoice delivery challan date', statements: rustSchemaStatements(121) },
   { version: 122, label: 'Contractor invoice product warranties', statements: rustSchemaStatements(122) },
+  { version: 123, label: 'Contractor invoice print date option', statements: rustSchemaStatements(123) },
 
   { version: 22, label: 'products.fbr_qty_factor + reclassify 4 non-medicines', statements: [
     `ALTER TABLE products ADD COLUMN fbr_qty_factor REAL DEFAULT 1`,

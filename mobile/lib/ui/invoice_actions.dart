@@ -195,13 +195,15 @@ Future<bool> showChallan(BuildContext context, InvoiceDetail d) async {
       say(context, 'Your login cannot issue a delivery challan. It needs permission to edit invoices.');
       return false;
     }
-    return _issueChallan(context, id, DateTime.now().toIso8601String().substring(0, 10));
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    if (d.printWithoutDate) return _send(context, 'challan', id, {'date': today});
+    return _issueChallan(context, id, today);
   }
   final choice = await showModalBottomSheet<String>(
     context: context,
     builder: (ctx) => SafeArea(
       child: ListView(shrinkWrap: true, children: [
-        ListTile(title: const Text('Delivery challan', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)), subtitle: Text('Dated ${dayMonthYear(date)}')),
+        ListTile(title: const Text('Delivery challan', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)), subtitle: Text(d.printWithoutDate ? 'Prints with a blank date' : 'Dated ${dayMonthYear(date)}')),
         if (d.can.contains('whatsapp')) ListTile(leading: const Icon(Icons.chat_rounded, color: whatsappGreen), title: const Text('Send on WhatsApp'), onTap: () => Navigator.pop(ctx, 'wa')),
         if (d.can.contains('pdf')) ListTile(leading: const Icon(Icons.picture_as_pdf_outlined), title: const Text('Share PDF'), onTap: () => Navigator.pop(ctx, 'pdf')),
         if (d.can.contains('pdf')) ListTile(leading: const Icon(Icons.print_outlined), title: const Text('Print'), onTap: () => Navigator.pop(ctx, 'print')),

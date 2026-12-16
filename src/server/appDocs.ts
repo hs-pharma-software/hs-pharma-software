@@ -106,6 +106,7 @@ async function settleNo(run: Runner, table: "invoices" | "purchases", tenantId: 
 /** extraPct: the web form's Extra Disc %, only for a customer whose Extra Discount is on. */
 export interface SaleLineInput { productId: string; unit?: "pack" | "loose"; qty: number; bonus?: number; discountPct?: number | null; salePrice?: number | null; extraPct?: number | null }
 export interface SaleInput {
+  printWithoutDate?: boolean;
   id: string;
   lines: SaleLineInput[];
   customerId?: string | null;
@@ -306,11 +307,11 @@ export async function createSale(run: Runner, tenantId: string, raw: unknown, to
     sql: `INSERT INTO invoices (id, invoice_no, date, inv_on, invoice_type, description, salesman_id, customer_id, customer_name, customer_phone,
             buyer_ntn_cnic, buyer_province, buyer_address, buyer_registration_type,
             total, charges, discount_pct, discount_rs, tax_pct, payable, paid, balance, is_return, is_memorized, is_quotation, converted_invoice_id,
-            tenant_id, created_at, updated_at, deleted_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, 0, ?, 0, NULL, ?, ?, ?, NULL)`,
+            tenant_id, created_at, updated_at, deleted_at, print_without_date)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, 0, ?, 0, NULL, ?, ?, ?, NULL, ?)`,
     args: [s.id, invoiceNo, today, invOn, s.invoiceType === "wholesale" ? "wholesale" : "retail", str(s.description, 500), s.salesmanId || null, s.customerId || null, customerName, customerPhone,
       buyerNtn, str(s.buyerProvince, 40), str(s.buyerAddress, 300), s.buyerRegType === "Registered" ? "Registered" : "Unregistered",
-      round2(total), charges, discountRs, payable, paid, balance, draft ? 1 : 0, tenantId, now, now],
+      round2(total), charges, discountRs, payable, paid, balance, draft ? 1 : 0, tenantId, now, now, s.printWithoutDate === true ? 1 : 0],
   };
   const stockStmts: Stmt[] = [...takes].map(([batchId, q]) => ({
     // As deductStock (lib/repo/stock.ts), without its "enough stock" condition: the guard below refuses the whole sale instead.

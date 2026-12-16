@@ -32,6 +32,7 @@ const DENIED: Record<ShareAction, string> = {
 export interface InvoiceForShare {
   id: string; tenantId: string; branchId: string | null; no: number | null; date: string; isReturn: boolean;
   deliveryChallanDate?: string;
+  printWithoutDate?: boolean;
   payable: number; customerName: string; customerPhone: string | null; businessName: string;
 }
 
@@ -46,7 +47,8 @@ export async function authorizeInvoice(sql: Sql, caller: Caller, invoiceId: stri
   if (deliveryChallan && businessType(caller.businessType).id !== "contractor") throw new HttpError(403, "Delivery challans are available to contractor businesses.");
   const r = (await sql.execute(
     `SELECT i.id, i.tenant_id, i.branch_id, i.invoice_no, i.date, i.is_return, i.payable, ${deliveryChallan ? "COALESCE(NULLIF(i.customer_phone, ''), c.phone)" : "i.customer_phone"} AS customer_phone,
-            COALESCE(NULLIF(i.customer_name, ''), c.name, 'Walk-in') AS customer_name, t.name AS tenant_name
+            COALESCE(NULLIF(i.customer_name, ''), c.name, 'Walk-in') AS customer_name, t.name AS tenant_name,
+            i.print_without_date
             ${deliveryChallan ? ", i.delivery_challan_date, i.is_memorized, i.invoice_type" : ""}
      FROM invoices i JOIN tenants t ON t.id = i.tenant_id LEFT JOIN customers c ON c.id = i.customer_id
      WHERE i.id = ? AND i.tenant_id = ? AND i.deleted_at IS NULL AND COALESCE(i.is_quotation, 0) = 0`,
@@ -69,6 +71,7 @@ export async function authorizeInvoice(sql: Sql, caller: Caller, invoiceId: stri
     id: String(r.id), tenantId: String(r.tenant_id), branchId: r.branch_id == null ? null : String(r.branch_id),
     no: r.invoice_no == null ? null : Number(r.invoice_no), date: String(r.date), isReturn: Number(r.is_return) === 1,
     ...(deliveryChallan ? { deliveryChallanDate: String(r.delivery_challan_date) } : {}),
+    printWithoutDate: businessType(caller.businessType).id === "contractor" && Number(r.print_without_date) === 1,
     payable: Number(r.payable) || 0, customerName: String(r.customer_name), customerPhone: (r.customer_phone as string | null) || null,
     businessName: (showName && printName?.trim()) || String(r.tenant_name),
   };
@@ -89,7 +92,10 @@ export async function auditShare(sql: Sql, caller: Caller, inv: InvoiceForShare,
 
 /** The short default WhatsApp text: no products, medicines or other details. */
 export function shareMessage(inv: InvoiceForShare): string {
-  if (inv.deliveryChallanDate) return `Dear customer, your delivery challan #${inv.no ?? ""} dated ${inv.deliveryChallanDate} from ${inv.businessName} is ready.`;
+  if (inv.deliveryChallanDate) {
+    const dated = inv.printWithoutDate ? "" : ` dated ${inv.deliveryChallanDate}`;
+    return `Dear customer, your delivery challan #${inv.no ?? ""}${dated} from ${inv.businessName} is ready.`;
+  }
   const total = inv.payable.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `Dear customer, your ${inv.isReturn ? "return invoice" : "invoice"} #${inv.no ?? ""} from ${inv.businessName} is ready. Total: PKR ${total}. Thank you.`;
 }
@@ -219,7 +225,8 @@ export async function buildInvoicePdf(sql: Sql, inv: InvoiceForShare, origin: st
   const title = challan ? "DELIVERY CHALLAN" : `${isPra ? "PRA " : ""}${inv.isReturn ? "RETURN INVOICE" : "INVOICE"}`;
   right(title, W - M, y - 14, 16, bold);
   right(`No. ${inv.no ?? "-"}`, W - M, y - 30, 10, bold);
-  right(`Date: ${inv.deliveryChallanDate ?? String(head.date).slice(0, 10)}`, W - M, y - 43, 9);
+  const printedDate = inv.printWithoutDate ? "____________________" : inv.deliveryChallanDate ?? String(head.date).slice(0, 10);
+  right(`Date: ${printedDate}`, W - M, y - 43, 9);
   if (!challan) right(`Payment: ${head.inv_on === "credit" ? "Credit" : "Cash"}`, W - M, y - 55, 9);
   if (inv.isReturn && head.original_no != null) right(`Return of #${head.original_no}`, W - M, y - 67, 9);
   y = Math.min(hy, y - 72) - 6;

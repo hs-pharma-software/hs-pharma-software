@@ -3,6 +3,7 @@ import { callerOf, clientIp, HttpError, jsonError, runForCaller } from "@/server
 import { branchScopeFor } from "@/server/branches";
 import { sqlForServer } from "@/server/subSupersApi";
 import { createSale, pkToday, requireModule, type Runner } from "@/server/appDocs";
+import { businessType } from "@/config/businessTypes";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +16,9 @@ export async function POST(req: Request): Promise<Response> {
     const branch = await branchScopeFor(sqlForServer(), caller, req.headers.get("x-branch"));
     const ip = clientIp(req);
     const run: Runner = (stmts, batch) => runForCaller(caller, stmts, batch, ip, branch);
-    const body = await req.json();
+    const input = await req.json();
+    const isContractor = businessType(caller.businessType).id === "contractor";
+    const body = { ...input, printWithoutDate: isContractor && input?.printWithoutDate === true };
     // ?preview=1: the totals exactly as saving would work them out; nothing is written.
     if (new URL(req.url).searchParams.get("preview") === "1") return Response.json(await createSale(run, caller.tenantId, body, pkToday(), { preview: true }));
     return Response.json(await createSale(run, caller.tenantId, body));

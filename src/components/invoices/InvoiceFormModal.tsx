@@ -162,6 +162,7 @@ export function InvoiceFormModal({
   // printed) instead of Cash / Credit; the invoice is credit when unpaid.
   const [customerOwes, setCustomerOwes] = useState<number | null>(null);
   const [invoiceDate, setInvoiceDate] = useState(invoice?.date ?? localToday());
+  const [printWithoutDate, setPrintWithoutDate] = useState(Boolean(base?.print_without_date));
   const [invoiceType, setInvoiceType] = useState(
     base
       ? ({ wholesale: "Wholesale", medicine: "Medicine", general: "General", pra: "PRA" } as Record<string, string>)[base.invoice_type ?? ""] ??
@@ -766,6 +767,7 @@ export function InvoiceFormModal({
   function invoiceHeader() {
     return {
       date: canPickDate ? invoiceDate : invoice?.date ?? localToday(),
+      ...(isContractor ? { print_without_date: Number(printWithoutDate) } : {}),
       inv_on: isContractor ? (balance > 0.005 ? "credit" : "cash") : invOn.toLowerCase(),
       invoice_type: invoiceType.toLowerCase(),
       description: description || null,
@@ -1048,6 +1050,10 @@ export function InvoiceFormModal({
                 aria-invalid={invoiceDate > localToday() || undefined}
                 required
               />
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={printWithoutDate} onChange={(e) => setPrintWithoutDate(e.target.checked)} />
+                Leave date blank on invoice and challan
+              </label>
               {invoiceDate < localToday() && (
                 <span className="text-[11px] text-amber-700">Back-dated invoice</span>
               )}

@@ -4,7 +4,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
-import { PDFDocument } from "pdf-lib";
+import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
 import { fullSchemaDb } from "../catalog/fullDb.ts";
 import { sqliteSql } from "./sqliteSql.ts";
 import { authorizeInvoice, buildInvoicePdf, pdfFileName, shareMessage } from "@/server/invoicePdf";
@@ -125,4 +125,27 @@ test("Contractor WhatsApp shares the issued challan using its own saved date", a
   const pdf = await PDFDocument.load(await buildInvoicePdf(sql, inv, NO_ORIGIN));
   assert.equal(pdf.getTitle(), "Delivery Challan 101");
   assert.equal(pdf.getPageCount(), 1);
+});
+
+test("Contractor invoice and challan print a blank date while keeping their saved dates", async () => {
+  allowA(["+invoice.whatsapp"]);
+  run(`UPDATE invoices SET print_without_date = 1, delivery_challan_date = '2026-10-22' WHERE id = 'ia'`);
+  const contractor = { ...owner(), businessType: "contractor" };
+  for (const challan of [false, true]) {
+    const inv = await authorizeInvoice(sql, contractor, "ia", "whatsapp", null, challan);
+    assert.equal(inv.date, "2026-11-07");
+    assert.equal(inv.deliveryChallanDate, challan ? "2026-10-22" : undefined);
+    assert.doesNotMatch(shareMessage(inv), /2026-/);
+    const pdf = await PDFDocument.load(await buildInvoicePdf(sql, inv, NO_ORIGIN));
+    const streams = pdf.getPage(0).node.Contents();
+    assert.ok(streams instanceof PDFArray);
+    const content = streams.asArray().map((ref) => {
+      const stream = pdf.context.lookup(ref);
+      assert.ok(stream instanceof PDFRawStream);
+      return Buffer.from(decodePDFRawStream(stream).decode()).toString();
+    }).join("\n");
+    const encoded = (s: string) => Buffer.from(s).toString("hex").toUpperCase();
+    assert.ok(content.includes(encoded("Date: ____________________")));
+    assert.ok(!content.includes(encoded(challan ? "2026-10-22" : "2026-11-07")));
+  }
 });

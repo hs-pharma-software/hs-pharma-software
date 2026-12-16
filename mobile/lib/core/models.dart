@@ -388,11 +388,12 @@ class InvoiceItem {
 }
 
 class InvoiceDetail {
-  InvoiceDetail({required this.head, this.phone, this.salesman, required this.total, required this.discount, required this.charges, required this.items, this.type = '', this.challanDate, this.can = const {}});
+  InvoiceDetail({required this.head, this.phone, this.salesman, required this.total, required this.discount, required this.charges, required this.items, this.type = '', this.challanDate, this.printWithoutDate = false, this.can = const {}});
   factory InvoiceDetail.fromJson(Map<String, dynamic> j) => InvoiceDetail(
         head: InvoiceRow.fromJson(j),
         type: '${j['type'] ?? ''}',
         challanDate: _str(j['challanDate']),
+        printWithoutDate: j['printWithoutDate'] == true,
         can: {for (final e in (j['can'] as Map? ?? const {}).entries) if (e.value == true) '${e.key}'},
         phone: _str(j['phone']),
         salesman: _str(j['salesman']),
@@ -418,6 +419,7 @@ class InvoiceDetail {
   final InvoiceRow head;
   final String type;
   final String? challanDate;
+  final bool printWithoutDate;
 
   /// What this login may do with the invoice (src/server/appInvoiceCan.ts).
   final Set<String> can;

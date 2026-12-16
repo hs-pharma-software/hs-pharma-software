@@ -6298,3 +6298,7 @@
 
     ALTER TABLE invoices ADD COLUMN delivery_challan_date TEXT;
 ;
+-- schema_sql_v123
+
+    ALTER TABLE invoices ADD COLUMN print_without_date INTEGER NOT NULL DEFAULT 0;
+;

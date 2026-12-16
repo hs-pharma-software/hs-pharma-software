@@ -32,6 +32,7 @@ export interface PrintData {
   business: { name: string; address: string | null; phone: string | null; ntn: string | null; stn: string | null; pra: string | null; numbers?: RegNumber[] };
   logo: string | null;
   deliveryChallan?: boolean;
+  printWithoutDate?: boolean;
   /** "INVOICE", "RECEIPT", "RETURN"... */
   title: string;
   number: string;
@@ -532,7 +533,8 @@ export function InvoicePrintLayout({
         return (
           <div style={{ textAlign: blk.align, ...font(blk), ...(colored ? infoBox(blk) : {}) }}>
             <div>
-              <span style={label}>{tx(blk, "date")}</span> {data.date}
+              <span style={label}>{tx(blk, "date") || (data.printWithoutDate ? "Date:" : "")}</span>{" "}
+              {data.printWithoutDate ? <span style={{ display: "inline-block", width: "7em", borderBottom: "1px solid currentColor" }} /> : data.date}
             </div>
             {!data.deliveryChallan && <div>
               {data.payment}
@@ -678,7 +680,7 @@ export function InvoicePrintLayout({
         ...template.blocks.filter((blk) => blk.visible && ["logo", "business"].includes(blk.id)),
         ...["title", "meta", "customer", "items"].flatMap((id) => template.blocks.filter((blk) => blk.id === id)),
       ]
-    : template.blocks.filter((blk) => blk.visible);
+    : template.blocks.filter((blk) => blk.visible || (data.printWithoutDate && blk.id === "meta"));
   const pinFooter = !editor && !thermal;
   const lastBody = Math.max(visible.findIndex((b) => b.id === "items"), visible.map((b) => b.id).lastIndexOf("totals"));
   const splitAt = pinFooter && lastBody >= 0 ? lastBody + 1 : visible.length;

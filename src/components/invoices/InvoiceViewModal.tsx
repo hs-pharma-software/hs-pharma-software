@@ -5,6 +5,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { listItemsForInvoice, invoicesRepo, type InvoiceItemWithProduct } from "@/lib/repo/invoices";
 import { useAuthStore } from "@/store/authStore";
+import { businessType } from "@/config/businessTypes";
 import { isTauri } from "@/lib/platform";
 import { tenantsRepo } from "@/lib/repo/tenants";
 import { loadFbrSettings, type FbrSettings } from "@/lib/fbr";
@@ -172,16 +173,17 @@ export function InvoiceViewModal({
 
   async function saveChallanDate() {
     if (!can("invoice.edit") || savingDate) return;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateDraft) || dateDraft < "0001-01-01" || dateDraft > localDate()) {
+    const date = printWithoutDate && !challanDate ? localDate() : dateDraft;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < "0001-01-01" || date > localDate()) {
       setDateError("Choose today or an earlier date.");
       return;
     }
     setSavingDate(true);
     setDateError(null);
     try {
-      const updated = await invoicesRepo.update(inv.id, { delivery_challan_date: dateDraft });
+      const updated = await invoicesRepo.update(inv.id, { delivery_challan_date: date });
       if (!updated) throw new Error("Invoice not found.");
-      setChallanDate(dateDraft);
+      setChallanDate(date);
       setEditingDate(false);
     } catch (e) {
       setDateError(e instanceof Error ? e.message : String(e));
@@ -200,7 +202,8 @@ export function InvoiceViewModal({
         address: companyProfile?.address || tenantInfo?.address || "",
       })
     : null;
-  const isContractor = sessionTenant?.businessType === "contractor";
+  const isContractor = businessType(sessionTenant?.businessType).id === "contractor";
+  const printWithoutDate = isContractor && Boolean(inv.print_without_date);
   const isPra = isPraInvoice(inv.invoice_type);
   const isContractorGeneral = isContractor && (inv.invoice_type === "general" || isPra);
   const printData: PrintData = {
@@ -215,6 +218,7 @@ export function InvoiceViewModal({
     },
     logo,
     deliveryChallan,
+    printWithoutDate,
     title: deliveryChallan ? "DELIVERY CHALLAN" : inv.is_return ? "RETURN" : template?.paper === "thermal" ? "RECEIPT" : "INVOICE",
     number: inv.invoice_no == null && inv.offline_ref ? inv.offline_ref : `#${inv.invoice_no ?? "-"}`,
     returnOf: inv.is_return && originalInvoiceNo ? `#${originalInvoiceNo}` : null,
@@ -283,11 +287,11 @@ export function InvoiceViewModal({
           <div className="mb-3 flex flex-wrap items-end gap-2">
             {editingDate && canEdit ? (
               <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void saveChallanDate(); }}>
-                <label className="flex flex-col gap-1 text-sm">
+                {(!printWithoutDate || challanDate) && <label className="flex flex-col gap-1 text-sm">
                   Challan date
                   <input type="date" className="rounded-lg border border-neutral-300 px-3 py-2" required
                     min="0001-01-01" max={localDate()} value={dateDraft} onChange={(e) => setDateDraft(e.target.value)} />
-                </label>
+                </label>}
                 <Button type="submit" variant="primary" loading={savingDate} disabled={loading || !template || savingDate}>
                   {challanDate ? "Save Date" : "Issue Delivery Challan"}
                 </Button>

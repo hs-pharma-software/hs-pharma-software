@@ -347,7 +347,7 @@ export async function listInvoices(run: Runner, tenantId: string, q: { search?: 
 }
 
 export interface AppInvoiceItem { productId: string | null; product: string; batchNo: string | null; qty: number; packing: number; bonus: number; price: number; discount: number; tax: number; total: number }
-export interface AppInvoiceDetail extends AppInvoiceRow { type: string; isReturn: boolean; isDraft: boolean; challanDate: string | null; phone: string | null; salesman: string | null; total: number; discount: number; charges: number; items: AppInvoiceItem[] }
+export interface AppInvoiceDetail extends AppInvoiceRow { type: string; isReturn: boolean; isDraft: boolean; challanDate: string | null; printWithoutDate: boolean; phone: string | null; salesman: string | null; total: number; discount: number; charges: number; items: AppInvoiceItem[] }
 
 export async function invoiceDetail(run: Runner, tenantId: string, id: string): Promise<AppInvoiceDetail> {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new HttpError(400, "Invalid invoice.");
@@ -356,7 +356,7 @@ export async function invoiceDetail(run: Runner, tenantId: string, id: string): 
       sql: `SELECT i.id, i.invoice_no, i.date, COALESCE(NULLIF(i.customer_name, ''), c.name, 'Walk-in') AS customer_name,
                    COALESCE(NULLIF(i.customer_phone, ''), c.phone) AS phone, sm.name AS salesman_name,
                    i.total, i.discount_rs, i.charges, i.payable, i.paid, i.balance, i.fbr_invoice_no,
-                   i.invoice_type, i.is_return, i.is_memorized, i.delivery_challan_date
+                   i.invoice_type, i.is_return, i.is_memorized, i.delivery_challan_date, i.print_without_date
             FROM invoices i
             LEFT JOIN customers c ON c.id = i.customer_id
             LEFT JOIN salesmen sm ON sm.id = i.salesman_id
@@ -377,6 +377,7 @@ export async function invoiceDetail(run: Runner, tenantId: string, id: string): 
   return {
     ...invoiceRow(x), type: String(x.invoice_type ?? ""), isReturn: num(x.is_return) === 1, isDraft: num(x.is_memorized) === 1,
     challanDate: strOrNull(x.delivery_challan_date), phone: strOrNull(x.phone), salesman: strOrNull(x.salesman_name),
+    printWithoutDate: Number(x.print_without_date) === 1,
     total: num(x.total), discount: num(x.discount_rs), charges: num(x.charges),
     items: rowsOf(it).map((i) => ({
       productId: strOrNull(i.product_id), product: String(i.product_name ?? "(deleted product)"), batchNo: strOrNull(i.batch_no), qty: num(i.qty), packing: num(i.packing) || 1,
