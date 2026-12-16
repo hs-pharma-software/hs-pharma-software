@@ -165,6 +165,24 @@ void main() {
     expect(edge.width, 20);
   });
 
+  test('the PrintLey logo goes at the bottom centre of a page and nowhere else', () {
+    final page = img.Image(width: 800, height: 1100);
+    img.fill(page, color: img.ColorRgb8(20, 20, 20));
+    final logo = File('assets/wordmark.png').readAsBytesSync();
+    final out = img.decodeImage(stampLogo((img.encodeJpg(page, quality: 95), logo)))!;
+    expect((out.width, out.height), (800, 1100));
+    expect(out.getPixel(400, 50).r, lessThan(40), reason: 'the top of the page is untouched');
+    expect(out.getPixel(30, 1090).r, lessThan(40), reason: 'so are the corners');
+    // The strip behind the logo is light, and the letters are on it.
+    var light = 0;
+    for (var x = 330; x < 470; x++) {
+      for (var y = 1040; y < 1085; y++) {
+        if (out.getPixel(x, y).r > 200) light++;
+      }
+    }
+    expect(light, greaterThan(500), reason: 'the white strip is there');
+  });
+
   test('the shop can tell a card copy and a photo sheet from the file name', () {
     expect(productTag('${stamp(cardCopyName)}.pdf'), 'cnic');
     expect(productTag('${stamp(cardCopyTwoSidedName)} (2).pdf'), 'cnic');

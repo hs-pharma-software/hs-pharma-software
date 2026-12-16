@@ -171,7 +171,7 @@ class _ReadyScreenState extends State<ReadyScreen> {
             label: Text(t('Print')),
           ),
           const SizedBox(height: 12),
-          OutlinedButton.icon(onPressed: () => shareAs(context, file, pages: _pages), icon: const Icon(Icons.share_outlined), label: Text(t('Share'))),
+          OutlinedButton.icon(onPressed: () => shareAs(context, api, store, file, pages: _pages), icon: const Icon(Icons.share_outlined), label: Text(t('Share'))),
         ]),
       );
 }

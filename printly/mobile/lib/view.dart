@@ -108,7 +108,7 @@ class _FileViewScreenState extends State<FileViewScreen> {
               ],
               Expanded(child: FilledButton.icon(onPressed: _busy ? null : () => printSheet(context, widget.api, widget.store, widget.file), icon: const Icon(Icons.print_outlined), label: Text(t('Print again')))),
               const SizedBox(width: 8),
-              IconButton(tooltip: t('Share'), onPressed: () => shareAs(context, widget.file), icon: const Icon(Icons.share_outlined)),
+              IconButton(tooltip: t('Share'), onPressed: () => shareAs(context, widget.api, widget.store, widget.file), icon: const Icon(Icons.share_outlined)),
             ]),
           ),
         ),

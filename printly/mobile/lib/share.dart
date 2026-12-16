@@ -1,15 +1,22 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:gal/gal.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'api.dart';
 import 'main.dart';
+import 'pages.dart';
+import 'pdftools.dart';
 import 'shelf.dart';
+import 'store.dart';
 import 'words.dart';
 
 /// The tallest picture the phone can be trusted to open.
@@ -45,20 +52,46 @@ Future<List<Uint8List>> pdfPagesAsJpg(File pdf) async {
   return out;
 }
 
+/// The PrintLey wordmark centred at the bottom of a page, on a soft white strip so it reads on any picture.
+/// Runs off the screen's thread: the job is the page and the logo, both as picture bytes.
+Uint8List stampLogo((Uint8List, Uint8List) job) {
+  final (page, logoBytes) = job;
+  final photo = img.decodeImage(page)!.convert(format: img.Format.uint8, numChannels: 3);
+  final logo = img.decodeImage(logoBytes)!;
+  final width = math.max(90, (photo.width * 0.2).round());
+  final mark = img.copyResize(logo, width: width, interpolation: img.Interpolation.average);
+  final pad = math.max(4, (width * 0.08).round());
+  final margin = math.max(6, (photo.height * 0.012).round());
+  final x = (photo.width - mark.width) ~/ 2;
+  final y = photo.height - mark.height - margin - pad;
+  img.fillRect(photo, x1: x - pad, y1: y - pad ~/ 2, x2: x + mark.width + pad, y2: y + mark.height + pad ~/ 2, color: img.ColorRgba8(255, 255, 255, 215), radius: pad);
+  img.compositeImage(photo, mark, dstX: x, dstY: y);
+  return img.encodeJpg(photo, quality: 90);
+}
+
 String _base(File file) => fileName(file).replaceFirst(RegExp(r'\.[^.]+$'), '');
 
+Future<List<Uint8List>> _stamped(List<Uint8List> pages) async {
+  final logo = (await rootBundle.load('assets/wordmark.png')).buffer.asUint8List();
+  return [for (final p in pages) await compute(stampLogo, (p, logo))];
+}
+
 /// Share a file as it is, or as pictures: a JPG for each page, or one long picture of them all.
+/// It can also be kept on the phone: a PDF, or the pages as pictures in the gallery.
 /// [pages] are the JPG pages of a scan, when the file came from one.
-Future<void> shareAs(BuildContext context, File file, {List<Uint8List>? pages}) async {
-  if (!file.path.toLowerCase().endsWith('.pdf')) {
+/// For a customer who has not paid yet, every PDF and picture that leaves the app carries a small PrintLey logo at the bottom of each page.
+Future<void> shareAs(BuildContext context, Api api, Store store, File file, {List<Uint8List>? pages}) async {
+  final isPdf = file.path.toLowerCase().endsWith('.pdf');
+  if (!isPdf) {
     await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
     return;
   }
   final choice = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (sheet) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(t('Share as'), style: Theme.of(context).textTheme.titleLarge),
@@ -68,6 +101,8 @@ Future<void> shareAs(BuildContext context, File file, {List<Uint8List>? pages}) 
             ('pdf', Icons.picture_as_pdf_outlined, 'PDF', 'One file, all pages'),
             ('jpg', Icons.photo_library_outlined, 'JPG pictures', 'One picture for each page'),
             ('long', Icons.view_day_outlined, 'Long image', 'All pages one under the other in one picture'),
+            ('save-pdf', Icons.save_alt, 'Save as PDF', 'Keep a PDF on this phone'),
+            ('save-image', Icons.download_outlined, 'Save as image', 'Put the pages in your gallery'),
           ])
             Card(
               child: ListTile(leading: IconChip(icon), title: Text(t(title)), subtitle: Text(t(detail)), onTap: () => Navigator.of(sheet).pop(value)),
@@ -77,23 +112,61 @@ Future<void> shareAs(BuildContext context, File file, {List<Uint8List>? pages}) 
     ),
   );
   if (choice == null || !context.mounted) return;
-  if (choice == 'pdf') {
-    await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
-    return;
-  }
   final messenger = ScaffoldMessenger.of(context);
-  messenger.showSnackBar(SnackBar(content: Text(t('Getting your pictures ready…')), duration: const Duration(seconds: 30)));
+  void say(String text, {int seconds = 4}) {
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(content: Text(t(text)), duration: Duration(seconds: seconds)));
+  }
+
+  say('Getting your pictures ready…', seconds: 60);
   try {
-    final jpgs = pages ?? await pdfPagesAsJpg(file);
-    if (jpgs.isEmpty) throw StateError('no pages');
-    final dir = (await getTemporaryDirectory()).path;
+    final premium = await isPaidCustomer(api, store);
     final base = _base(file);
+
+    // A paying customer's PDF goes as it is; otherwise the pages get the logo and go into a new PDF.
+    Future<Uint8List> pdfBytes() async {
+      if (premium) return file.readAsBytes();
+      return scanPdf(await _stamped(pages ?? await pdfPagesAsJpg(file)));
+    }
+
+    Future<List<Uint8List>> pictures() async {
+      final jpgs = pages ?? await pdfPagesAsJpg(file);
+      if (jpgs.isEmpty) throw StateError('no pages');
+      return premium ? jpgs : await _stamped(jpgs);
+    }
+
+    if (choice == 'save-pdf') {
+      final saved = await FilePicker.saveFile(fileName: '$base.pdf', bytes: await pdfBytes(), mimeType: 'application/pdf', dialogTitle: t('Save as PDF'));
+      say(saved == null ? 'Not saved.' : 'Saved to your phone.');
+      return;
+    }
+    if (choice == 'save-image') {
+      final jpgs = await pictures();
+      if (!await Gal.hasPermission()) await Gal.requestPermission();
+      for (final (n, bytes) in jpgs.indexed) {
+        await Gal.putImageBytes(bytes, name: '$base${jpgs.length > 1 ? ' ${n + 1}' : ''}');
+      }
+      say('Saved to your gallery.');
+      return;
+    }
+
+    final dir = (await getTemporaryDirectory()).path;
     final files = <XFile>[];
-    if (choice == 'long') {
+    if (choice == 'pdf') {
+      if (premium) {
+        files.add(XFile(file.path));
+      } else {
+        final path = '$dir/$base.pdf';
+        await File(path).writeAsBytes(await pdfBytes(), flush: true);
+        files.add(XFile(path));
+      }
+    } else if (choice == 'long') {
+      final jpgs = await pictures();
       final path = '$dir/$base long.jpg';
       await File(path).writeAsBytes(jpgs.length == 1 ? jpgs.first : await compute(stitchLong, jpgs), flush: true);
       files.add(XFile(path));
     } else {
+      final jpgs = await pictures();
       for (final (n, bytes) in jpgs.indexed) {
         final path = '$dir/$base${jpgs.length > 1 ? ' ${n + 1}' : ''}.jpg';
         await File(path).writeAsBytes(bytes, flush: true);
@@ -103,7 +176,6 @@ Future<void> shareAs(BuildContext context, File file, {List<Uint8List>? pages}) 
     messenger.hideCurrentSnackBar();
     await SharePlus.instance.share(ShareParams(files: files));
   } catch (_) {
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(content: Text(t('That did not work. Please try again.'))));
+    say('That did not work. Please try again.');
   }
 }
