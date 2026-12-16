@@ -16,6 +16,7 @@ import type { Client } from "../../agent/src/agent.ts";
 import { protect, sumatraPath, unprotect, windowsDriver } from "../../agent/src/windows.ts";
 import qrcode from "qrcode-generator";
 import { lanAddresses, lanReceiver, LAN_PORT } from "./lan.ts";
+import { syncOfflineJobs } from "./offline-sync.ts";
 import { actions as studio } from "./studio.ts";
 import { configureFonts } from "./fonts.ts";
 import { openTools, registerToolsScheme, setupTools } from "./tools.ts";
@@ -61,12 +62,18 @@ function note(line: string) {
   log.length = Math.min(log.length, 100);
 }
 
+/** Offline prints are told to the shop's online records whenever the internet is there. */
+setInterval(() => {
+  if (connection) void syncOfflineJobs(lan, connection.api).catch(() => {});
+}, 30_000);
+
 function start(server: string, token: string) {
   connection?.stop.abort();
   const api = client(server, token);
   const stop = new AbortController();
   connection = { server, api, stop };
   note("Waiting for orders");
+  void syncOfflineJobs(lan, api).catch(() => {});
   void createAgent({ api, driver: windowsDriver, dir, log: note }).run(stop.signal);
 }
 

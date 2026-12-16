@@ -538,6 +538,27 @@ function Rates({ branch, rates, extra, reload }: { branch: string; rates: any[];
   );
 }
 
+/** Prints done over the shop's own Wi-Fi while the internet was away. Only the record is here: no file and no file name. */
+function OfflinePrints({ branch, role }: { branch: string; role: string }) {
+  const { data } = useLoad<{ jobs: any[]; last30: { printed: number; cashPaisa: number } }>(`/shop/offline-jobs?branch=${branch}`, 60000);
+  if (!data?.jobs.length) return null;
+  const NAMES: Record<string, string> = { printed: "Printed", sent: "Sent to printer", cancelled: "Cancelled", rejected: "Rejected", needs_attention: "Needs attention", awaiting_approval: "Waiting", queued: "Queued", on_hold_payment: "Waiting for payment", submitting: "Sending" };
+  const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  return (
+    <section className="card">
+      <h2>Printed without the internet</h2>
+      <p className="muted">Phones that sent a file over the shop's Wi-Fi. Last 30 days: {data.last30.printed} {data.last30.printed === 1 ? "print" : "prints"}{role !== "counter" && data.last30.cashPaisa ? `, ${rupees(data.last30.cashPaisa)} cash recorded` : ""}.</p>
+      {data.jobs.slice(0, 10).map((j) => (
+        <div className="row" key={j.id}>
+          <span className={`tag ${j.state === "printed" || j.state === "sent" ? "good" : "warn"}`}>{NAMES[j.state] ?? j.state}</span>
+          <span>{j.device || "A phone"} · {j.copies} {j.copies === 1 ? "copy" : "copies"}{j.colour ? ", colour" : ""}</span>
+          <span className="muted">{when(j.happened_at)}{role !== "counter" && Number(j.cash_paisa) ? ` · ${rupees(Number(j.cash_paisa))}` : ""}</span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function Standee({ name, slug }: { name: string; slug: string }) {
   const [url, setUrl] = useState("");
   useEffect(() => setUrl(`${location.origin}/p/${slug}`), [slug]);
@@ -861,6 +882,7 @@ export default function Portal() {
             {!viewer && <>
             {tab === "overview" && (
               <>
+                <OfflinePrints key={d.branch.id} branch={d.branch.id} role={role} />
                 {d.kiosk.checks.some((c: any) => !c.ok) && (
                   <section className="card">
                     <h2>Before customers can print</h2>

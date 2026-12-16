@@ -442,3 +442,20 @@ export async function queue(db: Db, s: Session, branchId?: string) {
     : [];
   return orders.map((o) => ({ ...o, jobs: jobs.filter((j) => j.order_id === o.id) }));
 }
+
+/** Prints done over the shop's own Wi-Fi while the internet was away: the record and the cash taken. No files, no file names. */
+export async function offlineJobs(db: Db, s: Session, branchId?: string) {
+  requireShop(s, "queue");
+  const branch = await ownBranch(db, s, branchId);
+  const jobs = await db.query(
+    `SELECT id, device, copies, colour, duplex, pay, state, cash_paisa, happened_at
+     FROM offline_jobs WHERE branch_id=$1 ORDER BY happened_at DESC LIMIT 100`,
+    [branch.id],
+  );
+  const [totals] = await db.query<{ printed: number; cash_paisa: string }>(
+    `SELECT count(*) FILTER (WHERE state IN ('printed','sent'))::int AS printed, COALESCE(sum(cash_paisa) FILTER (WHERE state IN ('printed','sent')), 0) AS cash_paisa
+     FROM offline_jobs WHERE branch_id=$1 AND happened_at > now() - interval '30 days'`,
+    [branch.id],
+  );
+  return { jobs, last30: { printed: totals.printed, cashPaisa: Number(totals.cash_paisa) } };
+}

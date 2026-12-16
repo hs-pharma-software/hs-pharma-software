@@ -24,7 +24,7 @@ import type { Identity } from "./lan-cert.ts";
 
 export const LAN_PORT = 47650;
 export const BEACON_PORT = 47651;
-export const MAX_BYTES = 30 * 1024 * 1024;
+export const MAX_BYTES = 300 * 1024 * 1024;
 const MAX_JOBS = 200;
 const PAIR_MINUTES = 5;
 

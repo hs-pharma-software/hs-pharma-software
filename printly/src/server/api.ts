@@ -141,6 +141,7 @@ route("POST", "/auth/password", async (c) => (await auth.changePassword(c.db, aw
 const branchOf = (c: Ctx) => c.url.searchParams.get("branch") || undefined;
 route("GET", "/shop/overview", async (c) => shop.overview(c.db, await c.session(), branchOf(c)));
 route("GET", "/shop/queue", async (c) => shop.queue(c.db, await c.session(), branchOf(c)));
+route("GET", "/shop/offline-jobs", async (c) => shop.offlineJobs(c.db, await c.session(), branchOf(c)));
 route("GET", "/shop/notifications", async (c) => orders.branchNotifications(c.db, await c.session(), branchOf(c)));
 route("GET", "/shop/devices", async (c) => shop.listDevices(c.db, await c.session(), branchOf(c)));
 route("GET", "/shop/staff", async (c) => shop.listStaff(c.db, await c.session()));
@@ -211,6 +212,7 @@ route("POST", "/agent/pair", async (c) => printing.pairAgent(c.db, await c.body(
 route("POST", "/agent/heartbeat", async (c) => printing.heartbeat(c.db, await c.agent(), await c.body()));
 route("GET", "/agent/settings", async (c) => printing.agentSettings(c.db, await c.agent()));
 route("POST", "/agent/settings", async (c) => (await printing.saveAgentSettings(c.db, await c.agent(), await c.body()), ok));
+route("POST", "/agent/offline-jobs", async (c) => printing.syncOfflineJobs(c.db, await c.agent(), await c.body()));
 route("POST", "/agent/claim", async (c) => ({ job: await printing.claimJob(c.db, await c.agent()) }));
 route("POST", "/agent/fonts/find", async (c) => fonts.findFont(c.db, String((await c.body()).name ?? ""), `agent:${(await c.agent()).id}`));
 route("POST", "/agent/rotate", async (c) => printing.rotateToken(c.db, await c.agent()));

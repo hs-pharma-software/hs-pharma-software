@@ -19,7 +19,7 @@ Phones can be removed under **Paired phones**; they are refused at once.
 - The receiver accepts connections only from private network addresses (10.x, 172.16–31.x, 192.168.x, 169.254.x).
 - Transport is HTTPS. The computer makes its own certificate; the pairing QR carries the certificate's SHA-256 fingerprint, and the phone trusts that certificate and no other. The private key is stored encrypted with Windows' own protection (DPAPI).
 - Each paired phone gets its own random secret (the computer keeps only a hash).
-- Files are checked before they are accepted: size (30 MB), a real PDF with at least one page, and the checksum the phone sent. The file and its record are saved to disk before the computer says "received".
+- Files are checked before they are accepted: size (300 MB, since the file never leaves the shop's Wi-Fi), a real PDF with at least one page, and the checksum the phone sent. The file and its record are saved to disk before the computer says "received".
 - A job number can be used once. Sending it again (after a lost reply or a dropped Wi-Fi) returns what the computer already holds and never queues or prints a second copy.
 - A job that was on its way to the printer when the program stopped is marked **Needs attention**; the operator decides whether to print it again.
 - "Printed" is shown only when Windows' print queue reported the job finished; otherwise the job stays "Sent to printer".
@@ -27,7 +27,7 @@ Phones can be removed under **Paired phones**; they are refused at once.
 
 ## What was not built / needs something else
 
-- **Syncing offline records to the shop's online account** is not built: the receiver keeps every job record locally (flagged "not synced") and `unsynced()` / `markSynced()` are ready, but there is no server endpoint yet. Nothing will be printed twice when that is added, because the online side never receives the file.
+- **Syncing offline records** is built: the computer tells the shop's online records about each job (state, copies, cash; never the file or its name) every 30 seconds while the internet is there, and the portal Overview shows them under "Printed without the internet".
 - **Online payment confirmation** after the internet returns is not connected (`verifyOnline` is a hook that currently answers no).
 - **Local discovery** uses a UDP broadcast on port 47651. Some routers block broadcasts between devices; the phone then uses the saved address, or *Type its address* on the computer's entry.
 

@@ -13,7 +13,7 @@ import 'package:crypto/crypto.dart';
 /// certificate's fingerprint and the phone accepts that certificate and no other.
 
 const lanBeaconPort = 47651;
-const lanMaxBytes = 30 * 1024 * 1024;
+const lanMaxBytes = 300 * 1024 * 1024;
 
 /// A computer this phone is paired with.
 class Station {

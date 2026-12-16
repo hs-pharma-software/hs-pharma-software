@@ -115,6 +115,8 @@ export function client(server: string, token: string, fetcher: typeof fetch = fe
     heartbeat: async (printers: PrinterInfo[]) => (await request("/heartbeat", { version: VERSION, printers })).json() as Promise<{ intervalSeconds: number; enabled: string[]; testPages: string[] }>,
     claim: async () => ((await (await request("/claim", {})).json()) as { job: null | { jobId: string; attemptId: string; printer: string; options: PrintOptions; collectionCode: string } }).job,
     document: async (jobId: string, attemptId: string) => new Uint8Array(await (await request(`/jobs/${jobId}/document?attempt=${attemptId}`)).arrayBuffer()),
+    /** Prints taken over the shop's Wi-Fi while the internet was away; returns the ones the server has saved. */
+    offlineJobs: async (jobs: unknown[]) => (await request("/offline-jobs", { jobs })).json() as Promise<{ accepted: string[] }>,
     findFont: async (name: string) => (await request("/fonts/find", { name })).json() as Promise<{ found: boolean; id?: string }>,
     status: async (jobId: string, attemptId: string, status: string, detail = "") => void (await request(`/jobs/${jobId}/status`, { attemptId, status, detail })),
   };

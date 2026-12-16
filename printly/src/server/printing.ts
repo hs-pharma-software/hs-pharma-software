@@ -398,3 +398,31 @@ export async function recoverJob(db: Db, s: Session, jobId: string) {
     await notify(q, job.tenant_id, job.branch_id, "recovered", "A file was brought back for you to print again.");
   });
 }
+
+const OFFLINE_STATES = ["awaiting_approval", "queued", "on_hold_payment", "submitting", "sent", "printed", "cancelled", "rejected", "needs_attention"];
+
+/**
+ * The shop computer reports the prints it took over the shop's Wi-Fi while the internet was away.
+ * A job is saved once, by its own number; hearing about it again only brings it up to date.
+ * Returns the numbers the computer may stop reporting.
+ */
+export async function syncOfflineJobs(db: Db, agent: Agent, input: any) {
+  const list = Array.isArray(input?.jobs) ? input.jobs.slice(0, 100) : [];
+  const accepted: string[] = [];
+  for (const j of list) {
+    const id = typeof j?.id === "string" && /^[0-9a-f-]{36}$/i.test(j.id) ? j.id.toLowerCase() : "";
+    const state = OFFLINE_STATES.includes(j?.state) ? j.state : "";
+    const when = new Date(Number(j?.at));
+    if (!id || !state || Number.isNaN(when.getTime())) continue;
+    const whole = (v: unknown, hi: number) => Math.min(hi, Math.max(0, Math.floor(Number(v) || 0)));
+    await db.query(
+      `INSERT INTO offline_jobs (id, branch_id, agent_id, device, bytes, copies, colour, duplex, pay, state, cash_paisa, happened_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+       ON CONFLICT (id) DO UPDATE SET state=EXCLUDED.state, cash_paisa=EXCLUDED.cash_paisa, happened_at=EXCLUDED.happened_at, updated_at=now()
+       WHERE offline_jobs.branch_id=EXCLUDED.branch_id`,
+      [id, agent.branch_id, agent.id, String(j.device ?? "").slice(0, 60), whole(j.bytes, 2 ** 40), Math.max(1, whole(j.copies, 999)), j.colour !== false, ["none", "long", "short"].includes(j.duplex) ? j.duplex : "none", j.pay === "online" ? "online" : "cash", state, whole(Number(j.cash) * 100, 10 ** 10), when],
+    );
+    accepted.push(id);
+  }
+  return { accepted };
+}
