@@ -1,6 +1,7 @@
 "use client";
 
 /** The Microsoft Office look shared by Mavin Docs, Sheets and Slides: a title bar, tabs, a ribbon of grouped tools, and a status bar. */
+import { ArrowLeft } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -57,9 +58,17 @@ export function RColor({ icon: Icon, title, value, onChange }: { icon: LucideIco
   );
 }
 
+/** Leaves Mavin Office for the shop's page. Anything unsaved is asked about first. */
+export function leaveOffice(askFirst: boolean) {
+  if (askFirst && !confirm("Close this file and go back to PrintLey? Anything you haven't saved will be lost.")) return;
+  try { if (history.length > 1 && new URL(document.referrer).origin === location.origin) return history.back(); } catch { /* no page before this one */ }
+  location.href = "/portal";
+}
+
 export function TitleBar({ app, accent, name, onName, saved, children }: { app: string; accent: string; name: string; onName: (n: string) => void; saved: string; children?: React.ReactNode }) {
   return (
     <div className="ofc-title" style={{ background: accent }}>
+      <button className="ofc-back" onClick={() => leaveOffice(saved !== "Saved")} title="Close this file and go back to PrintLey"><ArrowLeft size={16} aria-hidden /> PrintLey</button>
       <nav className="ofc-suite" aria-label="Mavin Office">
         <a href="/portal" title="Back to PrintLey">Mavin Office</a>
         {[["docs", "Docs"], ["sheets", "Sheets"], ["slides", "Slides"], ["pdf", "PDF"]].map(([id, label]) => <a key={id} href={`/office/${id}`} aria-current={app === `Mavin ${label}` ? "page" : undefined}>{label}</a>)}

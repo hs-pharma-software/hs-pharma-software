@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toUrdu, urduMark } from "../roman-urdu.ts";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, CalendarClock, ClipboardPaste, Copy, Eraser, FilePlus, FolderOpen, Highlighter, IndentDecrease, IndentIncrease, Italic, Languages, Link as LinkIcon, List, ListOrdered, Minus, Mic, Palette, Pilcrow, Printer, Quote, Redo2, Replace, Save, SaveAll, Scissors, Search, SeparatorHorizontal, Strikethrough, Subscript as SubIcon, Superscript as SupIcon, Table as TableIcon, Image as ImageIcon, Type, Underline as UnderIcon, Undo2, ZoomIn, ZoomOut, ArrowLeftToLine, ArrowRightToLine, Heading1, Heading2, Heading3, Hash, SpellCheck, TableCellsMerge, TableCellsSplit, Trash2, Rows3, Columns3, Plus, ALargeSmall } from "lucide-react";
 import { fontFaceCss, fontNames, loadFontLibrary } from "./fonts-client.ts";
+import { deskPrintHtml } from "./desk-print.ts";
 import { pickFile, saveFile, whatsappFile } from "./files.ts";
 import type { Picked } from "./files.ts";
 import { BackstageView, pageShell, paginateBlocks } from "./office-backstage.tsx";
@@ -251,12 +252,7 @@ export default function Docs() {
   const print = async () => {
     if (!editor) return;
     const faces = await fontFaceCss();
-    const frame = document.createElement("iframe");
-    frame.style.cssText = "position:fixed;width:0;height:0;border:0";
-    document.body.append(frame);
-    const d = frame.contentDocument!;
-    d.open();
-    d.write(`<!doctype html><title>${escapeHtml(name)}</title><style>${faces}
+    const html = `<!doctype html><title>${escapeHtml(name)}</title><style>${faces}
 @page{size:${paper} ${landscape ? "landscape" : "portrait"}}
 ${hfCss()}
 body{margin:0;font:12pt Calibri,Arial,"Noto Nastaliq Urdu",sans-serif;line-height:1.35}
@@ -265,7 +261,15 @@ p,li,h1,h2,h3{unicode-bidi:plaintext;margin:0 0 .5em}
 table{border-collapse:collapse}td,th{border:1px solid #888;padding:4px 6px;vertical-align:top}
 img{max-width:100%}.page-break{break-after:page}mark{background:#ff0}
 ${printCss()}
-</style><body>${editor.getHTML()}</body>`);
+</style><body>${editor.getHTML()}</body>`;
+    // The Windows app has no browser print window: it asks for a printer itself.
+    if (await deskPrintHtml(html, 0, 0, name)) return;
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "position:fixed;width:0;height:0;border:0";
+    document.body.append(frame);
+    const d = frame.contentDocument!;
+    d.open();
+    d.write(html);
     d.close();
     await d.fonts.ready.catch(() => undefined);
     await new Promise((r) => setTimeout(r, 600));

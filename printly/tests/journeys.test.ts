@@ -83,7 +83,7 @@ test("price comes from the server: ranges, copies, duplex, and a tampered total"
   const price = async (o: Record<string, unknown>) => (await w.ok("POST", "/public/quote", { headers: c.upload, body: { items: [{ documentId: c.doc.id, options: options(o) }] } })).lines[0];
   assert.deepEqual([(await price({ pages: "1-3,5", copies: 2 })).pricePaisa, (await price({ pages: "1-3,5", copies: 2 })).sheets], [8000, 8]);
   const duplex = await price({ duplex: "long" });
-  assert.deepEqual([duplex.pricePaisa, duplex.sheets], [4000, 3], "5 pages both sides is 3 sheets");
+  assert.deepEqual([duplex.pricePaisa, duplex.sheets], [2400, 3], "5 pages both sides is 3 sheets at 800 a sheet");
   const single = await price({ duplex: "long", pages: "2" });
   assert.equal(single.pricePaisa, 1000, "one page is charged single-sided");
   const items = [{ documentId: c.doc.id, options: options() }];

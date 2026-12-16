@@ -273,7 +273,8 @@ else {
     ipcMain.handle("portal:studio", (event, name, value) => {
       if (!connection || event.sender !== orders?.webContents || new URL(event.senderFrame?.url ?? "about:blank").origin !== new URL(connection.server).origin) throw new Error("Not allowed");
       if (typeof name !== "string" || !Object.hasOwn(studio, name)) throw new Error("Not allowed");
-      return studio[name](value);
+      // The pages are drawn on the shop's own address, which only this app knows.
+      return studio[name](name === "htmlPages" ? { ...value, origin: new URL(connection.server).origin } : value);
     });
     // The orders window's WhatsApp panel: saved chat files and the panel's own open/close. Only the shop's own portal may ask.
     ipcMain.handle("portal:whatsapp", (event, name, value) => {

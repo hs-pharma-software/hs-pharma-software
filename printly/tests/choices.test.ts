@@ -69,7 +69,7 @@ test("the price follows the paper type, the quality and the sides", async () => 
   assert.equal(await price(one, { quality: "high", copies: 3 }), 4500);
   const four = await upload(4);
   assert.equal(await price(four, {}), 4000);
-  assert.equal(await price(four, { duplex: "long" }), 3200);
+  assert.equal(await price(four, { duplex: "long" }), 1600, "a double-sided price is for the sheet, both sides: 2 sheets at 800");
 });
 
 test("CNIC copies: per copy, with the bulk price above two", async () => {
@@ -137,9 +137,9 @@ test("the shop can view the file and change settings before taking the cash", as
   assert.equal((await w.call("POST", `/shop/jobs/${job.id}/settings`, { token: other.owner, body: { duplex: "long" } })).status, 404);
 
   const changed = await w.ok("POST", `/shop/jobs/${job.id}/settings`, { token: shop.owner, body: { duplex: "long" } });
-  assert.equal(changed.totalPaisa, 1600);
-  assert.equal((await w.ok("GET", "/public/order", { headers: { "x-tracking-token": o.trackingToken } })).totalPaisa, 1600);
-  await w.ok("POST", `/shop/orders/${o.queued.id}/cash`, { token: shop.owner, body: { amountPaisa: 1600 } });
+  assert.equal(changed.totalPaisa, 800);
+  assert.equal((await w.ok("GET", "/public/order", { headers: { "x-tracking-token": o.trackingToken } })).totalPaisa, 800);
+  await w.ok("POST", `/shop/orders/${o.queued.id}/cash`, { token: shop.owner, body: { amountPaisa: 800 } });
   // Sent to the printer: nothing more to change.
   assert.equal((await w.call("POST", `/shop/jobs/${job.id}/settings`, { token: shop.owner, body: { duplex: "none" } })).status, 409);
   const claimed = await claim();

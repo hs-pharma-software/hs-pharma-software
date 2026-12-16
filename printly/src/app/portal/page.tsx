@@ -447,7 +447,7 @@ function Printers({ shop, reload: reloadShop }: { shop: any; reload: () => void 
 }
 
 const combos = (papers: string[]): [string, boolean, boolean, string][] =>
-  papers.flatMap((paper) => [false, true].flatMap((colour) => [false, true].map((duplex): [string, boolean, boolean, string] => [paper, colour, duplex, `${paper} · ${colour ? "Colour" : "B&W"} · ${duplex ? "double sided" : "single side"}`])));
+  papers.flatMap((paper) => [false, true].flatMap((colour) => [false, true].map((duplex): [string, boolean, boolean, string] => [paper, colour, duplex, `${paper} · ${colour ? "Colour" : "B&W"} · ${duplex ? "double sided, per sheet (both sides)" : "single side, per page"}`])));
 
 const PHOTO_COUNTS = [4, 8, 16, 25];
 
@@ -498,12 +498,12 @@ function Rates({ branch, rates, extra, reload }: { branch: string; rates: any[];
   return (
     <>
       <section className="card">
-        <h2>Plain paper, per printed page (Rs)</h2>
-        <p className="muted">Leave a box empty if you don&apos;t offer it.</p>
+        <h2>Plain paper (Rs)</h2>
+        <p className="muted">Single side is per page. Double sided is per sheet for both sides together: enter 10 and a sheet printed on both sides costs Rs 10. Leave a box empty if you don&apos;t offer it.</p>
         <div className="grid">{combos(["A4", "Legal", "A3"]).map(([paper, colour, duplex, label]) => box(key("plain", paper, colour, duplex), label))}</div>
       </section>
       <section className="card">
-        <h2>Photo paper, per printed page (Rs)</h2>
+        <h2>Photo paper (Rs)</h2>
         <p className="muted">Customers are offered photo paper once a price is set here and a printer with a photo paper setting is online.</p>
         <div className="grid">{combos(["A4"]).map(([paper, colour, duplex, label]) => box(key("photo", paper, colour, duplex), label))}</div>
       </section>

@@ -10,6 +10,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { forgetRecent, listRecent, reopen } from "./recent.ts";
 import type { Recent } from "./recent.ts";
 import type { Picked } from "./files.ts";
+import { deskPrintHtml } from "./desk-print.ts";
+import { leaveOffice } from "./office-ui.tsx";
 
 export interface PrintOption { label: string; value: string; options: (string | [string, string])[]; set: (v: string) => void }
 export interface PrintSpec {
@@ -50,9 +52,12 @@ export function paginateBlocks(blocks: string[], innerW: number, innerH: number,
 
 /** Prints finished pages through a hidden frame, so what was previewed is what comes out. */
 export async function printPages(pages: string[], w: number, h: number, title: string, css: string, faces: string) {
+  const body = `<!doctype html><title>${title.replace(/[<&]/g, "")}</title><style>${faces}@page{size:${w}px ${h}px;margin:0}body{margin:0}.pp{break-after:page;page-break-after:always;width:${w}px;height:${h}px;overflow:hidden}.pp:last-child{break-after:auto}${css}</style>${pages.map((p) => `<div class="pp">${p}</div>`).join("")}`;
+  // The Windows app has no browser print window: it asks for a printer itself.
+  if (await deskPrintHtml(body, w, h, title)) return;
   const frame = document.createElement("iframe"); frame.style.cssText = "position:fixed;width:0;height:0;border:0"; document.body.append(frame);
   const d = frame.contentDocument!; d.open();
-  d.write(`<!doctype html><title>${title.replace(/[<&]/g, "")}</title><style>${faces}@page{size:${w}px ${h}px;margin:0}body{margin:0}.pp{break-after:page;page-break-after:always;width:${w}px;height:${h}px;overflow:hidden}.pp:last-child{break-after:auto}${css}</style>${pages.map((p) => `<div class="pp">${p}</div>`).join("")}`);
+  d.write(body);
   d.close(); await d.fonts.ready.catch(() => undefined); await new Promise((r) => setTimeout(r, 600));
   frame.contentWindow!.focus(); frame.contentWindow!.print(); setTimeout(() => frame.remove(), 60_000);
 }
@@ -124,6 +129,8 @@ export function BackstageView(p: Backstage) {
         <Item id="saveas" icon={SaveAll} label="Save As" then={p.onSaveAs} />
         <Item id="print" icon={Printer} label="Print" />
         <Item id="export" icon={Download} label="Export" />
+        <hr />
+        <button className="bs-item" onClick={() => leaveOffice(true)} title="Close this file and go back to PrintLey"><X size={18} aria-hidden />Close</button>
       </nav>
       <div className={`bs-page${page === "print" ? " print" : ""}`}>
         {page === "home" && (<>

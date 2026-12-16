@@ -146,5 +146,7 @@ export function priceOf(options: PrintOptions, totalPages: number, rates: Rate[]
 
   const rate = rates.find((r) => r.paper === options.paper && r.colour === options.colour && r.duplex === duplex && r.media === options.media);
   if (!rate) throw bad(`This shop has no price for ${describe(options, duplex)}.`, "no_rate");
+  // A double-sided price is for one sheet, both sides: Rs 10 means Rs 10 for the sheet, not Rs 10 for each side.
+  if (duplex) return { printedPages, sheets, pricePaisa: sheets * rate.per_page_paisa + printedPages * high };
   return { printedPages, sheets, pricePaisa: printedPages * (rate.per_page_paisa + high) };
 }

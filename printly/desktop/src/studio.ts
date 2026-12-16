@@ -7,6 +7,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BrowserWindow } from "electron";
 import mammoth from "mammoth";
 import { NotSent } from "../../agent/src/agent.ts";
 import type { PrintOptions } from "../../agent/src/agent.ts";
@@ -163,5 +164,32 @@ export async function wordToPdf(file: { name: unknown; bytes: unknown }): Promis
   }
 }
 
+/** Pages of HTML from a Mavin Office app, drawn out of sight on the shop's own address (so its fonts load) and made into a PDF. Scripts never run in it. */
+export async function htmlPages(job: { html: unknown; width: unknown; height: unknown; origin?: string }): Promise<Uint8Array> {
+  const html = String(job?.html ?? "");
+  if (!html || html.length > 60_000_000 || !job.origin) throw new Error("There is nothing to print.");
+  const csp = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">`;
+  const page = new BrowserWindow({ show: false, width: 1000, height: 1400, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: "office-print" } });
+  page.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  page.webContents.session.on("will-download", (e) => e.preventDefault());
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("late")), 60_000)));
+    await Promise.race([
+      (async () => {
+        await page.loadURL(`${job.origin}/api/health`);
+        await page.webContents.executeJavaScript(`document.open();document.write(${JSON.stringify(csp + html)});document.close();document.fonts.ready.then(()=>new Promise(r=>setTimeout(r,500)))`, true);
+      })(),
+      late,
+    ]);
+    return new Uint8Array(await page.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true }));
+  } catch {
+    throw new Error("The pages couldn't be prepared for printing.");
+  } finally {
+    clearTimeout(timer);
+    page.destroy();
+  }
+}
+
 /** The actions the Tools window may ask for. */
-export const actions: Record<string, (value: any) => unknown> = { printers, print, wordToPdf };
+export const actions: Record<string, (value: any) => unknown> = { printers, print, wordToPdf, htmlPages };

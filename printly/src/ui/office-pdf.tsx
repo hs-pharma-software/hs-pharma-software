@@ -5,6 +5,7 @@ import { ALargeSmall, ArrowUpRight, Calendar, Check, Circle, FolderOpen, Hand, H
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toUrdu, urduMark } from "../roman-urdu.ts";
 import { fontNames, loadFontLibrary } from "./fonts-client.ts";
+import { deskPrintPdf } from "./desk-print.ts";
 import { pickFile, saveFile, whatsappFile } from "./files.ts";
 import type { Picked } from "./files.ts";
 import { BackstageView } from "./office-backstage.tsx";
@@ -587,6 +588,8 @@ export default function MavinPdf() {
   };
   const print = async () => {
     const blob = await build(); if (!blob) return;
+    // The Windows app has no browser print window: it asks for a printer itself.
+    try { if (await deskPrintPdf(async () => new Uint8Array(await blob.arrayBuffer()), name || "PDF")) return; } catch (e) { setSaid((e as Error).message); return; }
     const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; f.src = URL.createObjectURL(blob);
     f.onload = () => { try { f.contentWindow?.focus(); f.contentWindow?.print(); } catch { window.open(f.src); } setTimeout(() => { URL.revokeObjectURL(f.src); f.remove(); }, 60_000); };
     document.body.appendChild(f);

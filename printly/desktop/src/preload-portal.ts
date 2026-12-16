@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("printleyShop", {
   printers: () => ipcRenderer.invoke("portal:studio", "printers"),
   print: (job: unknown) => ipcRenderer.invoke("portal:studio", "print", job),
   wordToPdf: (file: unknown) => ipcRenderer.invoke("portal:studio", "wordToPdf", file),
+  htmlPages: (job: unknown) => ipcRenderer.invoke("portal:studio", "htmlPages", job),
   whatsapp: {
     state: (): Promise<WaState> => ipcRenderer.invoke("portal:whatsapp", "state"),
     toggle: (want?: boolean): Promise<WaState> => ipcRenderer.invoke("portal:whatsapp", "toggle", want),

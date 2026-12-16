@@ -638,3 +638,13 @@ textarea.pdf-field { resize: none; padding-top: 2px; }
 .wa-files li { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .wa-files li > button:first-child { flex: 0 1 auto; max-width: 100%; }
 .wa-files li > button:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28ch; }
+
+.ofc-back { display: inline-flex; align-items: center; gap: .3rem; background: rgba(255,255,255,.18); color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 6px; padding: .2rem .6rem; font-size: .82rem; min-height: 30px; margin-inline-end: .3rem; box-shadow: none; }
+.ofc-back:hover:not(:disabled) { background: rgba(255,255,255,.3); filter: none; box-shadow: none; }
+.dp-back { position: fixed; inset: 0; z-index: 2000; background: rgba(20,10,40,.45); display: grid; place-items: center; padding: 1rem; }
+.dp-box { background: #fff; color: #1b1330; border-radius: 16px; padding: 1.2rem 1.3rem; width: min(420px, 100%); display: grid; gap: .7rem; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+.dp-box h2 { margin: 0; } .dp-sub { margin: 0; color: #6b6480; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-box label { display: grid; gap: .2rem; font-weight: 600; font-size: .9rem; }
+.dp-box select, .dp-box input { min-height: 40px; font: inherit; }
+.dp-row { display: flex; justify-content: flex-end; gap: .6rem; margin-top: .3rem; }
+.dp-cancel { background: #fff; color: #5b21b6; border: 1px solid #d8c9f0; }
