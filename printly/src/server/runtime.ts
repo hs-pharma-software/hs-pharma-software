@@ -3,7 +3,7 @@ import type { Deps } from "./api.ts";
 import { ensureAdmin } from "./auth.ts";
 import { isProduction } from "./config.ts";
 import { openDb } from "./db.ts";
-import { ensureStarterFonts } from "./fonts.ts";
+import { ensureMoreFonts, ensureStarterFonts } from "./fonts.ts";
 import { localStorage } from "./storage.ts";
 import { startWorkers } from "./workers.ts";
 
@@ -16,7 +16,7 @@ async function open(): Promise<Deps> {
   // The embedded database can only be opened by one process, so the web server does the workers' job too.
   if (!process.env.DATABASE_URL) startWorkers(deps);
   // The font library fills itself in the background (once, on the real server).
-  if (isProduction() && process.env.PRINTLY_FONTS_AUTO !== "0") void ensureStarterFonts(deps.db);
+  if (isProduction() && process.env.PRINTLY_FONTS_AUTO !== "0") void ensureStarterFonts(deps.db).then(() => ensureMoreFonts(deps.db));
   return deps;
 }
 

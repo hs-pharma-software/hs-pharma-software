@@ -1,0 +1,22 @@
+/** Well-liked free fonts (all open licences) added to the library in the background after the starter set. Ids are Fontsource ids; one that is missing or not free is skipped. */
+export const MORE_FONTS: string[] = [
+  "abeezee", "abel", "abril-fatface", "acme", "alegreya", "alegreya-sans", "alfa-slab-one", "alice", "amatic-sc", "anton", "archivo",
+  "archivo-black", "archivo-narrow", "arvo", "asap", "assistant", "barlow", "barlow-condensed", "barlow-semi-condensed", "bebas-neue", "bitter",
+  "bree-serif", "cabin", "cabin-condensed", "caveat", "chivo", "cinzel", "comfortaa", "cormorant", "cormorant-garamond", "crimson-text",
+  "crimson-pro", "dancing-script", "dm-sans", "dm-serif-display", "dosis", "eb-garamond", "exo-2", "fira-sans", "fira-sans-condensed", "fira-code",
+  "fjalla-one", "gothic-a1", "great-vibes", "heebo", "hind", "inconsolata", "indie-flower", "inter-tight", "josefin-sans", "josefin-slab", "kanit",
+  "karla", "lexend", "libre-baskerville", "libre-franklin", "lobster", "lobster-two", "manrope", "mukta", "noto-sans-display", "noto-sans-mono",
+  "noto-serif-display", "nunito-sans", "old-standard-tt", "oxygen", "pacifico", "passion-one", "pathway-gothic-one", "permanent-marker", "play",
+  "playfair-display-sc", "prata", "prompt", "pt-sans-narrow", "pt-serif", "pt-sans-caption", "quicksand", "rubik", "ruda", "sacramento", "satisfy",
+  "shadows-into-light", "signika", "slabo-27px", "source-code-pro", "source-serif-4", "space-grotesk", "space-mono", "spectral", "teko",
+  "titillium-web", "varela-round", "vollkorn", "work-sans", "yanone-kaffeesatz", "zilla-slab", "abhaya-libre", "adamina", "alata", "aleo", "almarai",
+  "amaranth", "antic", "anonymous-pro", "architects-daughter", "arimo", "asap-condensed", "average", "baloo-2", "basic", "belleza", "bevan",
+  "bungee", "cardo", "catamaran", "cantarell", "changa", "chelsea-market", "cherry-cream-soda", "courgette", "crete-round", "cuprum", "domine",
+  "economica", "electrolize", "fredoka", "gelasio", "gloock", "gudea", "hammersmith-one", "ibm-plex-sans", "ibm-plex-serif", "ibm-plex-mono",
+  "istok-web", "jost", "kalam", "khand", "kreon", "kumbh-sans", "lilita-one", "maitree", "marcellus", "martel", "mate", "merienda", "monda",
+  "monoton", "montserrat-alternates", "mulish", "neuton", "news-cycle", "nobile", "nothing-you-could-do", "overpass", "overlock", "patua-one",
+  "philosopher", "plus-jakarta-sans", "podkova", "poiret-one", "questrial", "quattrocento", "quattrocento-sans", "rajdhani", "rakkas", "righteous",
+  "roboto-condensed", "roboto-mono", "roboto-slab", "roboto-flex", "rokkitt", "russo-one", "sarabun", "sarala", "sawarabi-gothic", "scada",
+  "secular-one", "sen", "shrikhand", "sigmar-one", "sniglet", "sora", "squada-one", "staatliches", "stint-ultra-expanded", "syne", "tangerine",
+  "tenor-sans", "trirong", "unna", "urbanist", "viga", "volkhov", "vt323", "yellowtail", "yeseva-one", "zeyada",
+];

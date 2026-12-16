@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { baseName, squash } from "../src/font-names.ts";
-import { ensureStarterFonts, findFont, installFont, listFonts, STARTER } from "../src/server/fonts.ts";
+import { ensureMoreFonts, ensureStarterFonts, findFont, installFont, listFonts, STARTER } from "../src/server/fonts.ts";
 import { OFFICE_APPS } from "../src/office.ts";
 import { world } from "./helpers.ts";
 
@@ -84,6 +84,18 @@ test("the starter set carries on past a font that can't be fetched", async () =>
   const have = (await listFonts(w.db)).fonts.map((f) => f.id);
   assert.ok(have.includes("carlito") && have.includes("noto-nastaliq-urdu"));
   assert.ok(STARTER.length > have.length && lines.some((l) => /not found/i.test(l)));
+});
+
+test("the wider set adds the listed fonts and every free Arabic-script one, and skips what is missing or kept", async () => {
+  const w = await world();
+  const { fetcher, calls } = fontsource();
+  await installFont(w.db, "poppins", fetcher);
+  const lines: string[] = [];
+  await ensureMoreFonts(w.db, (l) => lines.push(l), fetcher, ["poppins", "carlito", "not-a-font", "secret"]);
+  const have = (await listFonts(w.db)).fonts.map((f) => f.id).sort();
+  assert.deepEqual(have, ["carlito", "noto-nastaliq-urdu", "poppins"], "listed + Arabic-script ones; unknown and proprietary skipped");
+  assert.equal(calls.filter((u) => u.endsWith("/poppins")).length, 1, "a kept font is not fetched again");
+  assert.ok(lines.some((l) => /wider set done, 2 added/.test(l)));
 });
 
 test("signed-in shop people can ask for a font; strangers can't", async () => {

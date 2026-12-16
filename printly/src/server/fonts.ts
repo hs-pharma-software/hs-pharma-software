@@ -1,5 +1,6 @@
 /** The font library: free-licence fonts fetched once from Fontsource and kept in our own database. */
 import { baseName, squash } from "../font-names.ts";
+import { MORE_FONTS } from "./font-list.ts";
 import type { Db } from "./db.ts";
 import { bad, missing, rateLimit } from "./util.ts";
 
@@ -155,5 +156,39 @@ export async function ensureStarterFonts(db: Db, log: (line: string) => void = c
     }
   } finally {
     seeding = false;
+  }
+}
+
+let growing = false;
+/**
+ * Adds the wider set: a long list of liked free fonts, and every free font in the catalogue that has Arabic
+ * letters (so Urdu, Arabic and Persian typing has real choice). One at a time, in the background; a font that
+ * fails is tried again next start, and ones already kept are skipped without a download.
+ */
+export async function ensureMoreFonts(db: Db, log: (line: string) => void = console.log, fetcher: typeof fetch = fetch, extra: string[] = MORE_FONTS) {
+  if (growing) return;
+  growing = true;
+  try {
+    const have = new Set((await db.query<{ id: string }>("SELECT id FROM fonts")).map((f) => f.id));
+    let ids = [...extra];
+    try {
+      ids = [...ids, ...(await getCatalogue(fetcher)).filter((f) => LICENCES.includes(f.license) && f.subsets.includes("arabic")).map((f) => f.id)];
+    } catch (e) {
+      log(`[fonts] Arabic-script list: ${e instanceof Error ? e.message : e}`);
+    }
+    let added = 0;
+    for (const id of [...new Set(ids)]) {
+      if (have.has(id)) continue;
+      try {
+        await installFont(db, id, fetcher);
+        added++;
+      } catch (e) {
+        log(`[fonts] ${id}: ${e instanceof Error ? e.message : e}`);
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    log(`[fonts] wider set done, ${added} added`);
+  } finally {
+    growing = false;
   }
 }
