@@ -45,7 +45,7 @@ test("the local copy answers screens only while it has caught up recently", () =
 
 test("the saved sign-in is read only after the app is ready (Windows encryption is not available before)", () => {
   const main = readFileSync("desktop/src/main.ts", "utf8");
-  assert.doesNotMatch(main.replace(/function loadCookies\(\)[\s\S]*?\n}\n/, ""), /secrets\.get\("web-cookies"\)/);
+  assert.doesNotMatch(main.replace(/function loadCookies\(\)[\s\S]*?\r?\n}\r?\n/, ""), /secrets\.get\("web-cookies"\)/);
   assert.match(main, /app\.whenReady\(\)\.then\(\(\) => \{[\s\S]{0,200}loadCookies\(\);/);
 });
 

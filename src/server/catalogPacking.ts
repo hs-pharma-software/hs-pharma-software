@@ -35,7 +35,7 @@ export const PER_PACK: Record<string, { qty?: string[]; price?: string[]; packin
 /** Tables with product_id that hold nothing per pack, and why. */
 export const NOT_PER_PACK = new Set([
   // No quantities or prices.
-  "product_suppliers", "hospital_brand_selections", "product_batch_expiry_changes", "product_flat_discounts", "fbr_scenario_tests",
+  "product_suppliers", "invoice_warranties", "hospital_brand_selections", "product_batch_expiry_changes", "product_flat_discounts", "fbr_scenario_tests",
   // What a doctor prescribed (their own words and counts), not stock.
   "clinic_rx_items", "pharmacy_rx_items", "hospital_rx_items",
   // Electronics, mobile and distribution businesses never use a shared catalogue.
