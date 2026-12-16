@@ -183,7 +183,6 @@ const handlers: Record<string, (value: any) => Promise<unknown>> = {
     if (patch.printer !== undefined) next.printer = patch.printer ? await knownPrinter(patch.printer) : "";
     if (patch.mode !== undefined) next.mode = patch.mode === "auto" ? "auto" : "approval";
     if (patch.enabled !== undefined) {
-      if (patch.enabled && !(next.printer ?? lan.config().printer)) throw new Error("Choose a printer first.");
       next.enabled = !!patch.enabled;
     }
     await lan.set(next);
