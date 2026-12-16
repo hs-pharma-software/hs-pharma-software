@@ -14,6 +14,8 @@ import { join } from "node:path";
 import { client, createAgent } from "../../agent/src/agent.ts";
 import type { Client } from "../../agent/src/agent.ts";
 import { protect, sumatraPath, unprotect, windowsDriver } from "../../agent/src/windows.ts";
+import qrcode from "qrcode-generator";
+import { lanAddresses, lanReceiver, LAN_PORT } from "./lan.ts";
 import { actions as studio } from "./studio.ts";
 import { configureFonts } from "./fonts.ts";
 import { openTools, registerToolsScheme, setupTools } from "./tools.ts";
@@ -35,6 +37,22 @@ let tray: Tray | null = null;
 let quitting = false;
 let connection: { server: string; api: Client; stop: AbortController } | null = null;
 const log: string[] = [];
+
+// Offline LAN printing: phones on the shop's Wi-Fi send PDFs straight to this computer.
+const lan = lanReceiver({ dir, driver: windowsDriver, stationName: hostname(), seal: protect, unseal: unprotect, log: (line) => note(line) });
+const FIREWALL_RULE = "PrintLey LAN Printing";
+const keepRunning = () => !!connection || lan.config().enabled;
+
+function powershell(script: string, env: Record<string, string> = {}) {
+  return new Promise<string>((resolve, reject) => execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { env: { ...process.env, ...env }, windowsHide: true, timeout: 120_000 }, (e, out, err) => (e ? reject(new Error(err.trim().split("\n")[0] || e.message)) : resolve(out.trim()))));
+}
+async function firewallOpen() {
+  try {
+    return /Enabled:\s+Yes/i.test(await powershell(`netsh advfirewall firewall show rule name='${FIREWALL_RULE}'`));
+  } catch {
+    return false;
+  }
+}
 
 function note(line: string) {
   log.unshift(`${new Date().toLocaleTimeString("en-GB")}  ${line}`);
@@ -147,6 +165,48 @@ const handlers: Record<string, (value: any) => Promise<unknown>> = {
     });
     await loadPortal(opened, `${home}/portal`);
   },
+  // ── Offline LAN printing ──
+  async lanState() {
+    const c = lan.config();
+    const printers = await windowsDriver.listPrinters().catch(() => []);
+    return {
+      enabled: c.enabled, running: lan.running(), printer: c.printer, mode: c.mode, station: c.stationName, port: LAN_PORT, addresses: lanAddresses(), firewall: await firewallOpen(),
+      printers: printers.map((p) => ({ name: p.systemName, health: p.health })), devices: lan.devices(), fingerprint: c.fingerprint?.slice(0, 16) ?? "",
+      jobs: lan.jobs().slice(0, 60).map((j) => ({ id: j.id, state: j.state, detail: j.detail, name: j.fileName, from: j.deviceName, copies: j.options.copies, colour: j.options.colour, duplex: j.options.duplex, pay: j.pay, cash: j.cash, at: j.at })),
+    };
+  },
+  async lanSet(patch: { enabled?: boolean; printer?: string; mode?: "approval" | "auto" }) {
+    const next: { enabled?: boolean; printer?: string; mode?: "approval" | "auto" } = {};
+    if (patch.printer !== undefined) next.printer = patch.printer ? await knownPrinter(patch.printer) : "";
+    if (patch.mode !== undefined) next.mode = patch.mode === "auto" ? "auto" : "approval";
+    if (patch.enabled !== undefined) {
+      if (patch.enabled && !(next.printer ?? lan.config().printer)) throw new Error("Choose a printer first.");
+      next.enabled = !!patch.enabled;
+    }
+    await lan.set(next);
+  },
+  async lanPair() {
+    if (!lan.running()) throw new Error("Turn Offline LAN Printing on first.");
+    if (!lanAddresses().length) throw new Error("This computer isn't on a Wi-Fi or cable network. Connect it to the shop's router first.");
+    const { link, expires } = lan.newPairing();
+    const q = qrcode(0, "M");
+    q.addData(link);
+    q.make();
+    return { svg: q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }), expires };
+  },
+  async lanRevoke(id: string) { lan.revoke(String(id)); },
+  async lanRelease({ id, cash }: { id: string; cash?: number }) { await lan.release(String(id), cash === undefined || Number.isNaN(Number(cash)) ? undefined : Number(cash)); },
+  async lanPaidCash({ id, cash }: { id: string; cash: number }) { await lan.paidCash(String(id), Number(cash)); },
+  async lanReject(id: string) { await lan.reject(String(id)); },
+  async lanMarkPrinted(id: string) { await lan.markPrinted(String(id)); },
+  /** Windows asks once for permission (a prompt that needs an administrator) to let the shop's own network reach the receiver. */
+  async lanFirewall() {
+    const exe = process.execPath;
+    if (/["'`$;&|]/.test(exe)) throw new Error("This program's folder has a character that can't be used here.");
+    const args = `advfirewall firewall add rule name="${FIREWALL_RULE}" dir=in action=allow protocol=TCP localport=${LAN_PORT} profile=private remoteip=localsubnet program="${exe}"`;
+    await powershell(`Start-Process -FilePath netsh -ArgumentList $env:PRINTLY_ARGS -Verb RunAs -Wait -WindowStyle Hidden`, { PRINTLY_ARGS: args });
+    if (!(await firewallOpen())) throw new Error("Windows didn't add the rule. Press Allow when Windows asks, or ask the person who looks after this computer.");
+  },
   async startWithWindows(on: boolean) {
     app.setLoginItemSettings({ openAtLogin: !!on, args: app.isPackaged ? [] : [root] });
   },
@@ -175,7 +235,7 @@ function show() {
     webPreferences: { preload: join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   window.on("close", (e) => {
-    if (!quitting && connection) {
+    if (!quitting && keepRunning()) {
       e.preventDefault();
       window?.hide();
     }
@@ -190,7 +250,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", show);
   app.on("before-quit", () => (quitting = true));
-  app.on("window-all-closed", () => !connection && app.quit());
+  app.on("window-all-closed", () => !keepRunning() && app.quit());
   void app.whenReady().then(async () => {
     for (const [name, handler] of Object.entries(handlers)) {
       ipcMain.handle(name, async (event, value) => {
@@ -216,6 +276,7 @@ else {
     tray.setToolTip("PrintLey Shop");
     tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open PrintLey Shop", click: show }, { label: "Print a file", click: () => openTools("studio") }, { label: "Scan and PDF tools", click: () => openTools() }, { label: "Quit (printing stops)", click: () => app.quit() }]));
     tray.on("click", show);
+    if (lan.config().enabled) await lan.set({}).catch((e) => note(`Offline LAN Printing didn't start: ${e instanceof Error ? e.message : e}`));
     await resume();
     show();
   });

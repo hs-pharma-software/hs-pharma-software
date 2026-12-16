@@ -35,3 +35,4 @@ li > div:first-child { flex: 1; min-width: 200px; }
 .note.bad { background: #fde7e5; color: #b42318; }
 .muted { color: var(--muted); }
 pre { max-height: 180px; overflow: auto; font-size: .8rem; background: var(--bg); padding: .6rem; border-radius: 8px; }
+.note.good { background: #e3f6ec; color: #067647; }

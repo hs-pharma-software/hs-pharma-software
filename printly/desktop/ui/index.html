@@ -61,6 +61,32 @@
         <button type="button" id="disconnect" class="danger">Disconnect this computer</button>
       </section>
     </div>
+
+    <section class="card" id="lan">
+      <h2>Offline LAN printing</h2>
+      <p class="muted">When the internet is down, phones with PrintLey on the same Wi-Fi can send PDFs straight to this computer. Nothing leaves your shop's network.</p>
+      <label class="check"><input type="checkbox" id="lan-on"> Accept prints from nearby phones</label>
+      <div id="lan-body" hidden>
+        <p id="lan-state" class="note" role="status"></p>
+        <div class="two">
+          <label>Printer for nearby jobs<select id="lan-printer"></select></label>
+          <label>When a phone sends a job
+            <select id="lan-mode"><option value="approval">Wait for me to press Release to print</option><option value="auto">Print straight away</option></select>
+          </label>
+        </div>
+        <p id="lan-auto-warn" class="note warn" hidden>Straight-away printing prints anything a paired phone sends, with no one at the counter to check payment. Use it only on a computer that is watched.</p>
+        <p id="lan-fw" class="note warn" hidden>Windows may block phones from reaching this computer. <button type="button" id="lan-fw-btn" class="ghost">Allow on my shop network</button></p>
+        <div class="buttons"><button type="button" id="lan-pair">Pair a phone</button></div>
+        <div id="lan-qr" hidden>
+          <div id="lan-qr-img" aria-label="Pairing code"></div>
+          <p class="muted">On the phone open PrintLey, choose <b>Send to nearby PrintLey</b>, and scan this. It works once and stops working after <span id="lan-left"></span>.</p>
+        </div>
+        <h3>Paired phones</h3>
+        <ul id="lan-devices"></ul>
+        <h3>Jobs from nearby phones</h3>
+        <ul id="lan-jobs"></ul>
+      </div>
+    </section>
   </main>
   <script src="app.js"></script>
 </body>

@@ -4,6 +4,7 @@ import 'account.dart';
 import 'api.dart';
 import 'customer.dart';
 import 'enhance.dart';
+import 'lan_screen.dart';
 import 'main.dart';
 import 'pdftools.dart';
 import 'shelf.dart';
@@ -59,6 +60,7 @@ class _HomeTabState extends State<HomeTab> {
             await _load();
           }),
       (Icons.text_snippet_outlined, 'Extract text', () => _open(const ExtractTextScreen())),
+      (Icons.wifi_tethering, 'Send to nearby PrintLey', () => _open(LanScreen(store: store))),
       (Icons.storefront_outlined, 'Find shops', () => _open(ShopsScreen(api: api, store: store))),
       (Icons.folder_outlined, 'My files', () => widget.onTab(1)),
     ];

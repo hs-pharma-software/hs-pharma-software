@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'account.dart';
 import 'api.dart';
+import 'lan_screen.dart';
 import 'main.dart';
 import 'pages.dart';
 import 'preview.dart';
@@ -20,7 +21,7 @@ import 'words.dart';
 
 /// The Print button: find the shop (QR or typed code), then open it, taking any chosen files along.
 Future<void> startPrint(BuildContext context, Api api, Store store, {List<File> files = const []}) async {
-  final text = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => ScanScreen(waiting: files.isEmpty ? null : fileName(files.first))));
+  final text = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => ScanScreen(store: store, waiting: files.isEmpty ? null : fileName(files.first))));
   if (text == null || !context.mounted) return;
   final slug = shopSlug(text);
   if (slug == null) {
@@ -31,7 +32,10 @@ Future<void> startPrint(BuildContext context, Api api, Store store, {List<File> 
 }
 
 class ScanScreen extends StatefulWidget {
-  const ScanScreen({super.key, this.waiting});
+  const ScanScreen({super.key, this.waiting, this.store});
+
+  /// With a store, the screen also offers printing over the shop's Wi-Fi when the internet is down.
+  final Store? store;
 
   /// The name of a file waiting to be printed.
   final String? waiting;
@@ -108,6 +112,13 @@ class _ScanScreenState extends State<ScanScreen> {
                   icon: const Icon(Icons.keyboard_outlined),
                   label: Text(t('Type the shop code instead')),
                 ),
+                if (widget.store != null)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(foregroundColor: Colors.white),
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LanScreen(store: widget.store!))),
+                    icon: const Icon(Icons.wifi_tethering),
+                    label: Text(t('No internet? Send to nearby PrintLey')),
+                  ),
               ]),
             ),
           ),
