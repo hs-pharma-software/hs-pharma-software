@@ -26,6 +26,10 @@ test("the driver's own names are matched to what the job asks for", () => {
   assert.deepEqual(picked({ media: "photo", finish: "matte" }), ["ns0:Matte"]);
   assert.deepEqual(picked({ media: "plain", quality: "high" }), ["psk:High"]);
   assert.equal(needsSetUp({ media: "plain", quality: "normal" }), false);
+  // Layout chosen by hand: with a white border, or edge to edge, with or without a photo size.
+  assert.deepEqual(picked({ media: "photo", photoSize: "4x6", borderless: false }), ["ns0:Glossy", "psk:NorthAmerica4x6", "psk:None"]);
+  assert.deepEqual(picked({ borderless: true }), ["psk:Borderless"]);
+  assert.equal(needsSetUp({ media: "plain", quality: "normal", borderless: false }), true);
   // A laser printer with no photo paper setting is not offered for photos.
   assert.equal(hasPhotoPaper({ PageMediaType: { name: "psk:PageMediaType", options: [{ name: "psk:Plain", label: "Plain (60 to 90 g/m2)" }, { name: "psk:Label", label: "Labels" }] } }), false);
 });

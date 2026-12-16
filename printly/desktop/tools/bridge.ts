@@ -43,6 +43,8 @@ export const printers = (): Promise<PrinterRow[]> => (window.tools?.printers ? w
 
 export const printPdf = (pdf: Uint8Array, settings: PrintSettings): Promise<void> => (window.tools?.print ? window.tools.print({ pdf, settings }) : ask("print", { pdf, settings }, 240_000));
 
+export const printerSettings = (name: string): Promise<void> => (window.tools?.printerSettings ? window.tools.printerSettings(name) : ask("printer-settings", { name }, 30_000));
+
 export const wordToPdf = (name: string, bytes: Uint8Array): Promise<Uint8Array> => (window.tools?.wordToPdf ? window.tools.wordToPdf({ name, bytes }) : ask("word", { name, bytes }, 180_000));
 
 /** The browser's own print window, for a PDF held in memory. */

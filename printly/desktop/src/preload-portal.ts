@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("printleyShop", {
   openTool: (id: string) => ipcRenderer.invoke("portal:openTool", id),
   printers: () => ipcRenderer.invoke("portal:studio", "printers"),
   print: (job: unknown) => ipcRenderer.invoke("portal:studio", "print", job),
+  printerSettings: (name: unknown) => ipcRenderer.invoke("portal:studio", "printerSettings", name),
   wordToPdf: (file: unknown) => ipcRenderer.invoke("portal:studio", "wordToPdf", file),
   openFile: (job: unknown) => ipcRenderer.invoke("portal:file", "open", job),
   saveFile: (job: unknown) => ipcRenderer.invoke("portal:file", "save", job),

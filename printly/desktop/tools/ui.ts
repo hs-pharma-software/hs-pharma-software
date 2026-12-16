@@ -12,6 +12,7 @@ declare global {
       /** Only in the Windows app: this computer's printers, printing, and Word to PDF. */
       printers?(): Promise<PrinterRow[]>;
       print?(job: { pdf: Uint8Array; settings: PrintSettings }): Promise<void>;
+      printerSettings?(name: string): Promise<void>;
       wordToPdf?(file: { name: string; bytes: Uint8Array }): Promise<Uint8Array>;
       /** Only in the Windows app: the shared font library (list, one file, look a font up online). */
       fontList?(): Promise<{ fonts: LibraryFont[] }>;
@@ -118,4 +119,5 @@ export interface PrintSettings {
   quality: "normal" | "high";
   finish: "glossy" | "matte";
   photoSize?: string;
+  borderless?: boolean;
 }

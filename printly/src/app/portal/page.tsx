@@ -231,6 +231,7 @@ function Studio({ file, onPrinted }: { file?: { name: string; type: string; byte
         else if (!app) reply(undefined, "This works in the PrintLey Shop Windows app.");
         else if (m.op === "printers") reply(await app.printers());
         else if (m.op === "print") { reply(await app.print({ pdf: m.pdf, settings: m.settings })); printed.current?.(); }
+        else if (m.op === "printer-settings") reply(await app.printerSettings?.(m.name));
         else if (m.op === "word") reply(await app.wordToPdf({ name: m.name, bytes: m.bytes }));
         else reply(undefined, "Not allowed");
       } catch (err) {

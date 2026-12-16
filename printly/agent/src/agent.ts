@@ -27,6 +27,7 @@ export interface PrintOptions {
   quality?: "normal" | "high";
   finish?: "glossy" | "matte";
   photoSize?: string;
+  borderless?: boolean;
 }
 
 export interface Driver {

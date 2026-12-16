@@ -23,6 +23,8 @@ export interface JobSettings {
   quality?: "normal" | "high";
   finish?: "glossy" | "matte";
   photoSize?: string;
+  /** true: edge to edge; false: with a white border; left out: only borderless when a photo size is chosen. */
+  borderless?: boolean;
 }
 
 const words = (o: Option) => `${o.name.split(":").pop()} ${o.label}`.toLowerCase();
@@ -38,7 +40,7 @@ export const hasPhotoPaper = (features: Features) => !!features.PageMediaType?.o
 export const photoSizes = (features: Features) => PHOTO_SIZES.filter((s) => sizeOption(features, s.mm)).map((s) => s.id);
 
 /** Whether a job asks for anything beyond the printer's everyday settings. */
-export const needsSetUp = (job: JobSettings) => job.media === "photo" || job.quality === "high" || !!job.photoSize;
+export const needsSetUp = (job: JobSettings) => job.media === "photo" || job.quality === "high" || !!job.photoSize || job.borderless !== undefined;
 
 export function pickSettings(features: Features, job: JobSettings): Pick[] {
   const picks: Pick[] = [];
@@ -68,7 +70,11 @@ export function pickSettings(features: Features, job: JobSettings): Pick[] {
   if (job.photoSize) {
     const size = PHOTO_SIZES.find((s) => s.id === job.photoSize);
     if (size) take("PageMediaSize", sizeOption(features, size.mm));
-    take("PageBorderless", features.PageBorderless?.options.find((o) => /borderless/.test(words(o))));
+  }
+  if (job.photoSize || job.borderless !== undefined) {
+    const layouts = features.PageBorderless?.options ?? [];
+    const edgeToEdge = job.borderless ?? true;
+    take("PageBorderless", layouts.find((o) => /borderless/.test(words(o)) === edgeToEdge));
   }
   return picks;
 }

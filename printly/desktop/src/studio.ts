@@ -62,6 +62,7 @@ export async function print(job: { pdf: unknown; settings: Record<string, unknow
     quality: one(s.quality, ["normal", "high"] as const, "normal"),
     finish: one(s.finish, ["glossy", "matte"] as const, "glossy"),
     ...(typeof s.photoSize === "string" && s.photoSize ? { photoSize: s.photoSize } : {}),
+    ...(typeof s.borderless === "boolean" ? { borderless: s.borderless } : {}),
   };
   const dir = mkdtempSync(join(tmpdir(), "printley-file-"));
   try {
@@ -74,6 +75,14 @@ export async function print(job: { pdf: unknown; settings: Record<string, unknow
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** Opens Windows' own printing preferences for one printer (paper type, quality, layout and the rest the maker's driver offers). */
+export async function printerSettings(name: unknown) {
+  const found = (await windowsDriver.listPrinters()).find((p) => p.systemName === name);
+  if (!found) throw new Error("That printer isn't on this computer any more.");
+  // No shell: the printer's name is one argument. The window stays open on its own.
+  execFile("rundll32.exe", ["printui.dll,PrintUIEntry", "/e", "/n", found.systemName], { windowsHide: false }, () => {});
 }
 
 // ── Word to PDF ──
@@ -192,4 +201,4 @@ export async function htmlPages(job: { html: unknown; width: unknown; height: un
 }
 
 /** The actions the Tools window may ask for. */
-export const actions: Record<string, (value: any) => unknown> = { printers, print, wordToPdf, htmlPages };
+export const actions: Record<string, (value: any) => unknown> = { printers, print, printerSettings, wordToPdf, htmlPages };

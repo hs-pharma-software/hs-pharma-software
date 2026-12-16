@@ -99,8 +99,9 @@ export function whatsappPanel(opts: { dir: string; note: (line: string) => void;
     if (hooked) return;
     hooked = true;
     const ses = session.fromPartition(PARTITION);
-    // WhatsApp refuses browsers it doesn't know, so it is told the truth: a recent Chrome.
-    ses.setUserAgent(ses.getUserAgent().replace(/\s?Electron\/\S+/, "").replace(/\s?printley-shop\/\S+/i, ""));
+    // WhatsApp refuses browsers it doesn't know, so it is told the truth: this is Chrome, at the version built into the app.
+    // The app's own name and "Electron" are left out; either one makes WhatsApp say the browser is too old.
+    ses.setUserAgent(`Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split(".")[0]}.0.0.0 Safari/537.36`);
     ses.setPermissionRequestHandler((wc, permission, done, details) => {
       const fromWhatsapp = hostOk(details.requestingUrl || wc.getURL());
       done(fromWhatsapp && ["notifications", "media", "clipboard-sanitized-write", "fullscreen"].includes(permission));

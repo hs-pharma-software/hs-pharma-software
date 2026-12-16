@@ -30,6 +30,8 @@ export function photos(root: HTMLElement) {
   let margin = 4, gap = 2;
   let mode: "fill" | "fit" = "fill";
   let repeat = true;
+  /** A sideways picture in an upright box (or the other way round) is turned to fill it, so the box shows as much of it as possible. */
+  let turnToFit = true;
   let guides = true;
   let current = 0;
   /** Boxes the person changed by hand: "sheet:box" → picture, or null for empty. */
@@ -38,7 +40,7 @@ export function photos(root: HTMLElement) {
   try { own = cleanOwn(JSON.parse(localStorage.getItem(KEY) ?? "[]")); } catch { /* none kept yet */ }
   let abilities = { printers: false, word: false };
   let printers: PrinterRow[] | null = null;
-  const printValues = { printer: "", copies: "1", colour: "colour", media: "photo-glossy", quality: "high" };
+  const printValues = { printer: "", copies: "1", colour: "colour", media: "photo-glossy", quality: "high", layout: "auto" };
 
   // ── The sheet and its boxes ──
 
@@ -156,6 +158,8 @@ export function photos(root: HTMLElement) {
     fit.addEventListener("change", () => ((mode = fit.value as "fill" | "fit"), draw()));
     const rep = tick("Fill empty boxes by repeating the pictures", repeat);
     rep.input.addEventListener("change", () => ((repeat = rep.input.checked), draw()));
+    const turnTick = tick("Turn pictures to fit the box", turnToFit);
+    turnTick.input.addEventListener("change", () => ((turnToFit = turnTick.input.checked), draw()));
     const cut = tick("Thin cutting lines", guides);
     cut.input.addEventListener("change", () => ((guides = cut.input.checked), draw()));
 
@@ -190,7 +194,7 @@ export function photos(root: HTMLElement) {
       turn.row,
       h("h3", {}, "3. Boxes"), field("Template", tpl), ...extra,
       h("div", { className: "row wrap" }, field("Edge space (mm)", num(margin, 0, 30, 0.5, (n) => (margin = n))), field("Space between (mm)", num(gap, 0, 30, 0.5, (n) => (gap = n)))),
-      field("Picture in the box", fit), rep.row, cut.row,
+      field("Picture in the box", fit), turnTick.row, rep.row, cut.row,
       h("div", { className: "row wrap" }, field("Keep this layout", name), keep, ...(forget ? [forget] : [])),
     );
   }
@@ -198,7 +202,7 @@ export function photos(root: HTMLElement) {
   /** The picture cut to a box, as a canvas at 300 dots per inch (the largest side held to 2400 dots). */
   const cache = new Map<string, HTMLCanvasElement>();
   function render(p: Picture, box: Cell, dpi: number): HTMLCanvasElement {
-    const key = `${pictures.indexOf(p)}|${box.w.toFixed(2)}|${box.h.toFixed(2)}|${mode}|${dpi}`;
+    const key = `${pictures.indexOf(p)}|${box.w.toFixed(2)}|${box.h.toFixed(2)}|${mode}|${turnToFit}|${dpi}`;
     const found = cache.get(key);
     if (found) return found;
     const scale = Math.min(dpi / 25.4, 2400 / Math.max(box.w, box.h));
@@ -206,8 +210,21 @@ export function photos(root: HTMLElement) {
     const ctx = c.getContext("2d")!;
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, c.width, c.height);
-    const k = crop(p.bitmap.width, p.bitmap.height, box, mode);
-    ctx.drawImage(p.bitmap, k.sx, k.sy, k.sw, k.sh, k.dx * scale, k.dy * scale, k.dw * scale, k.dh * scale);
+    const wide = (w: number, hh: number) => Math.abs(w / hh - 1) > 0.05 && w > hh;
+    const square = (w: number, hh: number) => Math.abs(w / hh - 1) <= 0.05;
+    if (turnToFit && !square(p.bitmap.width, p.bitmap.height) && !square(box.w, box.h) && wide(p.bitmap.width, p.bitmap.height) !== wide(box.w, box.h)) {
+      // Turned a quarter: the box, seen from the picture's side, is the other way round.
+      const turned = { ...box, w: box.h, h: box.w };
+      const k = crop(p.bitmap.width, p.bitmap.height, turned, mode);
+      ctx.save();
+      ctx.translate(c.width / 2, c.height / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(p.bitmap, k.sx, k.sy, k.sw, k.sh, (k.dx - turned.w / 2) * scale, (k.dy - turned.h / 2) * scale, k.dw * scale, k.dh * scale);
+      ctx.restore();
+    } else {
+      const k = crop(p.bitmap.width, p.bitmap.height, box, mode);
+      ctx.drawImage(p.bitmap, k.sx, k.sy, k.sw, k.sh, k.dx * scale, k.dy * scale, k.dw * scale, k.dh * scale);
+    }
     if (cache.size > 300) cache.clear();
     cache.set(key, c);
     return c;
@@ -312,6 +329,7 @@ export function photos(root: HTMLElement) {
       quality: printValues.quality as PrintSettings["quality"],
       finish: printValues.media === "photo-matte" ? "matte" : "glossy",
       ...(photo ? { photoSize: photo } : {}),
+      ...(printValues.layout === "border" ? { borderless: false } : printValues.layout === "edge" ? { borderless: true } : {}),
     };
     void copiesValue;
   }
@@ -330,6 +348,8 @@ export function photos(root: HTMLElement) {
     media.addEventListener("change", () => (printValues.media = media.value));
     const quality = select([["high", "High quality"], ["normal", "Normal"]], printValues.quality);
     quality.addEventListener("change", () => (printValues.quality = quality.value));
+    const layout = select([["auto", "Printer's usual"], ["border", "With a white border"], ["edge", "Edge to edge (borderless)"]], printValues.layout);
+    layout.addEventListener("change", () => (printValues.layout = layout.value));
     const withPdf = async (job: (pdf: Uint8Array) => Promise<void>) => job(await buildPdf(Math.min(99, Math.max(1, Math.floor(Number(copies.value) || 1)))));
     printBox.replaceChildren(
       h("h3", {}, "4. Print"),
@@ -337,7 +357,8 @@ export function photos(root: HTMLElement) {
         ? [
             printers === null ? h("p", { className: "hint" }, "Looking for this computer's printers…") : printers.length ? field("Printer", printer) : h("p", { className: "hint" }, "No printers were found on this computer."),
             h("div", { className: "row wrap" }, field("Copies of the sheets", copies), field("Colour", colour)),
-            field("Paper type", media), field("Quality", quality),
+            h("div", { className: "row wrap" }, field("Paper type", media), field("Quality", quality), field("Layout", layout)),
+            ...(printer.value ? [h("div", { className: "row" }, button("Printer settings…", () => void run(async () => { await bridge.printerSettings(printer.value); }), "ghost"), h("span", { className: "hint" }, "Opens the printer's own window: paper source, borderless, colour and the rest of what it offers."))] : []),
             ...(known ? [] : [h("p", { className: "hint" }, `Load ${s.w} × ${s.h} mm paper if the printer has it. Otherwise the sheet prints at its true size in the middle of A4, and you can cut it out.`)]),
           ]
         : [h("p", { className: "hint" }, "Print opens this computer's print window. To choose paper type and quality here, use the PrintLey Shop Windows app.")]),
