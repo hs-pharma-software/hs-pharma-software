@@ -612,3 +612,60 @@ textarea.pdf-field { resize: none; padding-top: 2px; }
 @keyframes anAppear { from { opacity: 0; } to { opacity: 1; } } @keyframes anFly { from { transform: translateX(-120%); opacity: 0; } to { transform: none; opacity: 1; } }
 .sl-sorter { flex: 1; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 16px; padding: 18px; overflow: auto; background: var(--ofc-bg, #f3f3f3); }
 .sl-sorter .sl-thumb { width: auto; }
+
+/* ── The shop dashboard with the WhatsApp inbox on the right ── */
+.wrap.wide { max-width: 1560px; }
+.portal-shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+.portal-main { min-width: 0; }
+.portal-main .page-head { justify-content: flex-start; }
+.portal-main .tiles.menu { justify-content: start; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); }
+.wa-toggle { display: inline-flex; gap: .4rem; align-items: center; }
+.badge { background: #25d366; color: #063; border-radius: 999px; min-width: 1.35rem; padding: 0 .4rem; font-size: .75rem; line-height: 1.35rem; text-align: center; display: inline-block; }
+.wa-dock { display: none; }
+.wa-dock.open { display: block; position: fixed; inset: 0 0 0 auto; width: min(430px, 100%); z-index: 40; background: #fff; box-shadow: -12px 0 40px rgba(40, 10, 70, .25); }
+.wa-dock.open .wa-panel { height: 100%; border-radius: 0; border: 0; }
+@media (min-width: 1180px) {
+  .portal-shell { grid-template-columns: minmax(0, 1fr) 380px; }
+  .wa-dock, .wa-dock.open { display: block; position: sticky; top: 4.6rem; inset: auto; width: auto; z-index: 1; box-shadow: none; background: transparent; }
+  .wa-dock .wa-panel { height: calc(100vh - 5.8rem); border: 1px solid var(--line); border-radius: 18px; }
+  .wa-toggle, .wa-panel header .icon { display: none; }
+}
+.wa-panel { display: flex; flex-direction: column; background: #fff; overflow: hidden; box-shadow: var(--shadow-sm); min-height: 22rem; }
+.wa-panel > header .icon { color: #fff; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.4); margin-inline-start: .3rem; min-height: 44px; min-width: 44px; padding: .2rem .5rem; }
+.wa-panel > header .tag { margin-inline-start: auto; }
+.wa-panel > header .icon { color: #fff; margin-inline-start: .3rem; min-height: 0; padding: .2rem .5rem; }
+.wa-list, .wa-connect { overflow-y: auto; flex: 1; padding: .5rem; }
+.wa-connect { padding: .9rem; }
+.wa-chat { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) auto; gap: .65rem; align-items: center; width: 100%; text-align: start; background: #fff; color: var(--ink); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: .65rem .5rem; }
+.wa-chat:hover:not(:disabled) { background: var(--soft); filter: none; box-shadow: none; }
+.wa-chat .avatar { width: 2.6rem; height: 2.6rem; border-radius: 50%; background: var(--soft-2); color: var(--deep); display: grid; place-items: center; font-weight: 800; }
+.wa-chat strong, .wa-chat small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-chat small { color: var(--muted); font-weight: 400; }
+.wa-chat .meta { display: flex; flex-direction: column; align-items: flex-end; gap: .2rem; }
+.wa-thread { display: flex; flex-direction: column; flex: 1; min-height: 0; background: #efeae2; }
+.wa-bar { display: flex; align-items: center; gap: .5rem; padding: .5rem .7rem; background: #fff; border-bottom: 1px solid var(--line); }
+.wa-bar small { display: block; color: var(--muted); }
+.wa-fixture { background: #fff3cd; color: #664d03; font-size: .85rem; padding: .35rem .7rem; text-align: center; }
+.wa-msgs { flex: 1; overflow-y: auto; padding: .7rem; display: flex; flex-direction: column; gap: .4rem; }
+.wa-msg { max-width: 85%; padding: .4rem .6rem; border-radius: 10px; background: #fff; align-self: flex-start; box-shadow: 0 1px 1px rgba(0, 0, 0, .1); overflow-wrap: anywhere; }
+.wa-msg.out { align-self: flex-end; background: #d9fdd3; }
+.wa-msg p { margin: .15rem 0; white-space: pre-wrap; }
+.wa-msg small { display: block; color: var(--muted); font-size: .72rem; text-align: end; }
+.wa-bad { color: #b42318 !important; }
+.wa-file { display: flex; gap: .55rem; align-items: center; width: 100%; text-align: start; background: var(--soft); color: var(--deep); border: 1px solid var(--soft-2); border-radius: 8px; box-shadow: none; padding: .5rem .6rem; }
+.wa-file small { text-align: start; }
+.wa-reply { display: flex; gap: .4rem; padding: .5rem; background: #f0f0f0; }
+.wa-reply input { flex: 1; margin: 0; border-radius: 999px; }
+.wa-reply button { border-radius: 50%; width: 2.8rem; height: 2.8rem; padding: 0; background: #075e54; }
+.wa-frame { display: block; width: 100%; height: calc(100vh - 15rem); min-height: 420px; border: 1px solid var(--line); border-radius: 12px; margin-top: .6rem; background: #fff; }
+.wa-viewer { margin-bottom: 1rem; }
+.wa-choose { padding: 1rem 0; }
+.passport-grid { display: grid; gap: 1.2rem; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); align-items: start; }
+.passport-frame { width: 260px; max-width: 100%; border: 2px solid var(--brand); border-radius: 6px; display: block; margin-bottom: .5rem; background: #ddd; }
+.passport-sheet { width: 100%; max-width: 320px; border: 1px solid var(--line); box-shadow: var(--shadow-sm); background: #fff; }
+/* Section tabs: what doesn't fit goes into "More", so the row never scrolls sideways. */
+.tabs { position: relative; overflow: visible; }
+.tabs-ruler { position: absolute; visibility: hidden; pointer-events: none; display: flex; gap: .3rem; white-space: nowrap; height: 0; overflow: hidden; }
+.tabs-more { position: relative; margin-inline-start: auto; }
+.tabs-more > div { position: absolute; inset-inline-end: 0; top: calc(100% + .3rem); z-index: 30; min-width: 12rem; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: .3rem; display: flex; flex-direction: column; }
+.tabs-more > div button { justify-content: flex-start; flex: none; }

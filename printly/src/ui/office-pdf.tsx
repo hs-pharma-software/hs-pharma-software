@@ -5,7 +5,7 @@ import { ALargeSmall, ArrowUpRight, Calendar, Check, Circle, FolderOpen, Hand, H
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toUrdu, urduMark } from "../roman-urdu.ts";
 import { fontNames, loadFontLibrary } from "./fonts-client.ts";
-import { pickFile, saveFile } from "./files.ts";
+import { pickFile, saveFile, whatsappFile } from "./files.ts";
 import type { Picked } from "./files.ts";
 import { BackstageView } from "./office-backstage.tsx";
 import type { FileType } from "./files.ts";
@@ -576,6 +576,9 @@ export default function MavinPdf() {
     try { const r = await writePdf(bytes, anns, geos, form, values, deco, final); if (r.skipped.length) setSaid(`Some fields couldn't take that text: ${r.skipped.slice(0, 3).join(", ")}`); return new Blob([r.data as BlobPart], { type: "application/pdf" }); }
     catch (e: any) { setSaid(/encrypt/i.test(String(e?.message)) ? "This PDF is protected, so changes can't be saved into it yet." : "The PDF couldn't be saved."); return null; }
   };
+  const loadRef = useRef<(f: File, h?: any) => Promise<void>>(async () => {});
+  loadRef.current = load;
+  useEffect(() => { whatsappFile().then((p) => p && void loadRef.current(p.file)).catch((e) => alert(e.message)); }, []);
   const save = async (as = false) => {
     if (!doc) return; setBusy("Saving…");
     const blob = await build(true);

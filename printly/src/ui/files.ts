@@ -51,3 +51,13 @@ export async function saveFile(blob: Blob, name: string, types: FileType[], hand
   setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
   return { name };
 }
+
+/** A file a shop member opened from the WhatsApp inbox: the page address says which message, and the server hands it over after checking who is asking. */
+export async function whatsappFile(): Promise<Picked | null> {
+  const id = new URLSearchParams(location.search).get("wa");
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const res = await fetch(`/api/shop/whatsapp/files/${id}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "The file couldn't be opened.");
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "WhatsApp file";
+  return { file: new File([await res.blob()], name, { type: res.headers.get("content-type") ?? "" }) };
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Banknote, CheckCircle2, Combine, Crop, Download, Eye, FileArchive, FilePen, FileInput, FileLock, FileOutput, Files, Globe, Briefcase, Hash, Image, ImageDown, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Move, Pause, Play, Printer, PrinterCheck, QrCode, ScanLine, ScanText, Scissors, Settings as Cog, Signature, SquarePen, Stamp, Tags, Unlock, WandSparkles, Users, Wallet } from "lucide-react";
+import { MessageCircle, ChevronDown, X, AlertTriangle, Banknote, CheckCircle2, Combine, Crop, Download, Eye, FileArchive, FilePen, FileInput, FileLock, FileOutput, Files, Globe, Briefcase, Hash, Image, ImageDown, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Move, Pause, Play, Printer, PrinterCheck, QrCode, ScanLine, ScanText, Scissors, Settings as Cog, Signature, SquarePen, Stamp, Tags, Unlock, WandSparkles, Users, Wallet } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { PHOTO_SIZES } from "../../layout.ts";
@@ -8,6 +8,9 @@ import { OFFICE_APPS, OFFICE_READY } from "../../office.ts";
 import { SHOP_TOOLS } from "../../shop-tools.ts";
 import { Adjust } from "../../ui/adjust.tsx";
 import { api, Header, Problem, rupees, useAction, useLoad } from "../../ui/client.tsx";
+import { Passport } from "../../ui/passport.tsx";
+import { WhatsAppInbox } from "../../ui/whatsapp.tsx";
+import type { WaChat, WaMessage } from "../../ui/whatsapp.tsx";
 
 type Tab = "overview" | "queue" | "studio" | "office" | "printers" | "rates" | "qr" | "staff" | "settings";
 const TABS: [Tab, string, string[], typeof Printer][] = [
@@ -21,6 +24,48 @@ const TABS: [Tab, string, string[], typeof Printer][] = [
   ["staff", "Staff", ["owner"], Users],
   ["settings", "Settings", ["owner", "manager"], Cog],
 ];
+
+/** The section tabs. What doesn't fit goes into a "More" menu, and the chosen section is always shown. */
+function Tabs({ tabs, active, onPick }: { tabs: [Tab, string, typeof Printer][]; active: Tab; onPick: (t: Tab) => void }) {
+  const box = useRef<HTMLElement>(null);
+  const ruler = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(tabs.length);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const fit = () => {
+      const b = box.current, r = ruler.current;
+      if (!b || !r) return;
+      const widths = [...r.children].map((c) => (c as HTMLElement).offsetWidth + 6);
+      const avail = b.clientWidth - 24;
+      if (widths.reduce((a, w) => a + w, 0) <= avail) { setRoom(widths.length); return; }
+      const more = 120; // room kept for the "More" button
+      let used = 0, n = 0;
+      for (const w of widths) { if (used + w + more > avail) break; used += w; n++; }
+      setRoom(Math.max(n, 1));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    if (box.current) ro.observe(box.current);
+    return () => ro.disconnect();
+  }, [tabs.length]);
+  let shown = tabs.slice(0, room);
+  // The chosen section stays visible: it takes the place of the last one that fits.
+  if (room < tabs.length && !shown.some((t) => t[0] === active)) { const cur = tabs.find((t) => t[0] === active); if (cur && shown.length) shown = [...shown.slice(0, -1), cur]; }
+  const hidden = tabs.filter((t) => !shown.includes(t));
+  useEffect(() => { if (!open) return; const close = () => setOpen(false); document.addEventListener("click", close); return () => document.removeEventListener("click", close); }, [open]);
+  return (
+    <nav className="tabs" aria-label="Sections" ref={box}>
+      <div className="tabs-ruler" ref={ruler} aria-hidden>{tabs.map(([id, label, Icon]) => <button key={id} tabIndex={-1}><Icon size={18} />{label}</button>)}</div>
+      {shown.map(([id, label, Icon]) => <button key={id} aria-current={active === id ? "page" : undefined} onClick={() => onPick(id)}><Icon size={18} aria-hidden />{label}</button>)}
+      {hidden.length > 0 && (
+        <div className="tabs-more">
+          <button aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>More <ChevronDown size={16} aria-hidden /></button>
+          {open && <div role="menu">{hidden.map(([id, label, Icon]) => <button role="menuitem" key={id} onClick={() => { onPick(id); setOpen(false); }}><Icon size={18} aria-hidden />{label}</button>)}</div>}
+        </div>
+      )}
+    </nav>
+  );
+}
 
 const TOOL_ICONS: Record<string, typeof Printer> = {
   studio: FilePen, scan: ScanLine, pictures: WandSparkles, "compress-jpg": ImageDown, "convert-jpg": Image, merge: Combine, split: Scissors,
@@ -145,8 +190,12 @@ function Office({ apps }: { apps: string[] }) {
   );
 }
 
-function Studio() {
+function Studio({ file, onPrinted }: { file?: { name: string; type: string; bytes: Uint8Array } | null; onPrinted?: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const pending = useRef(file);
+  pending.current = file;
+  const printed = useRef(onPrinted);
+  printed.current = onPrinted;
   // The page fits the window: the frame takes what is left below the tabs, so the page itself never scrolls.
   useEffect(() => {
     const fit = () => {
@@ -173,10 +222,16 @@ function Studio() {
       const app = (window as any).printleyShop;
       const reply = (value?: unknown, error?: string) => frame.current?.contentWindow?.postMessage({ printley: "reply", id: m.id, value, error }, location.origin);
       try {
+        if (m.op === "ready") {
+          // The Print a file page is ready: hand it the customer's file.
+          const f = pending.current;
+          if (f) frame.current?.contentWindow?.postMessage({ printley: "load", name: f.name, type: f.type, bytes: f.bytes }, location.origin);
+          return;
+        }
         if (m.op === "abilities") reply({ printers: !!app?.printers, word: !!app?.wordToPdf });
         else if (!app) reply(undefined, "This works in the PrintLey Shop Windows app.");
         else if (m.op === "printers") reply(await app.printers());
-        else if (m.op === "print") reply(await app.print({ pdf: m.pdf, settings: m.settings }));
+        else if (m.op === "print") { reply(await app.print({ pdf: m.pdf, settings: m.settings })); printed.current?.(); }
         else if (m.op === "word") reply(await app.wordToPdf({ name: m.name, bytes: m.bytes }));
         else reply(undefined, "Not allowed");
       } catch (err) {
@@ -642,6 +697,37 @@ export default function Portal() {
   const overview = useLoad<any>(me.data?.tenantId ? `/shop/overview?branch=${branch}` : null, 10_000);
   const [tab, setTab] = useState<Tab>("overview");
   const action = useAction();
+  const [chat, setChat] = useState("");
+  const [inbox, setInbox] = useState(false);
+  const [unread, setUnread] = useState(0);
+  const [viewer, setViewer] = useState<null | { msg: WaMessage; chat: WaChat; mode: "office" | "studio" | "passport" | "choose"; opens: string; file?: { name: string; type: string; bytes: Uint8Array }; note?: string }>(null);
+  const [waError, setWaError] = useState("");
+
+  /** A customer's attachment: the server says what it really is, and the right editor opens beside the inbox. */
+  const openAttachment = async (msg: WaMessage, from: WaChat) => {
+    setWaError("");
+    try {
+      const res = await fetch(`/api/shop/whatsapp/files/${msg.id}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "The file couldn't be opened.");
+      const opens = res.headers.get("x-printley-opens") ?? "download";
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      const name = msg.file_name || "WhatsApp file";
+      if (opens === "download") { setViewer({ msg, chat: from, mode: "choose", opens, note: "This kind of file can't be opened here." }); return; }
+      const file = { name, type: res.headers.get("content-type") ?? "", bytes };
+      setInbox(false);
+      setViewer({ msg, chat: from, mode: opens === "photo" ? "choose" : "office", opens, file });
+    } catch (e) {
+      setWaError((e as Error).message);
+    }
+  };
+  const markPrinted = async (msg: WaMessage) => {
+    try {
+      await api(`/shop/whatsapp/files/${msg.id}/printed`, { body: {} });
+    } catch (e) {
+      if ((e as any).code === "already_printed") { if (confirm(`${(e as Error).message}\n\nMark it printed again?`)) await api(`/shop/whatsapp/files/${msg.id}/printed`, { body: { again: true } }); }
+      else setWaError((e as Error).message);
+    }
+  };
 
   useEffect(() => {
     if (me.error?.status === 401) location.href = "/login";
@@ -658,12 +744,13 @@ export default function Portal() {
   return (
     <>
       <Header right={<><span className="muted hide-sm">{me.data?.name}</span><button className="ghost" onClick={signOut}><LogOut size={18} aria-hidden />Sign out</button></>} />
-      <main className="wrap">
+      <main className="wrap wide">
         <Problem text={overview.error?.message ?? action.error} />
         {!d ? (
           <div aria-busy="true"><div className="skeleton" /><div className="skeleton" /></div>
         ) : (
-          <>
+          <div className="portal-shell">
+          <div className="portal-main">
             <div className="page-head">
               <h1>{d.branch.name}</h1>
               <div className="row">
@@ -672,6 +759,7 @@ export default function Portal() {
                     {d.branches.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                 )}
+                <button className="ghost wa-toggle" onClick={() => setInbox(true)} aria-label={unread ? `WhatsApp, ${unread} unread` : "WhatsApp"}><MessageCircle size={18} aria-hidden />WhatsApp{unread > 0 && <b className="badge">{unread}</b>}</button>
                 <span className={`tag dot ${d.kiosk.open ? "good" : "warn"}`}>{d.kiosk.open ? "Taking prints" : "Not taking prints"}</span>
                 {role !== "counter" && (
                   <button className="ghost" onClick={() => action.run(async () => { await api("/shop/branch", { body: { branchId: d.branch.id, paused: !d.branch.paused } }); await overview.reload(); })}>
@@ -680,12 +768,42 @@ export default function Portal() {
                 )}
               </div>
             </div>
-            <nav className="tabs" aria-label="Sections">
-              {TABS.filter((t) => t[2].includes(role) && (t[0] !== "office" || d.tenant.office_apps?.length)).map(([id, label, , Icon]) => (
-                <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}><Icon size={18} aria-hidden />{label}</button>
-              ))}
-            </nav>
-
+            <Tabs tabs={TABS.filter((t) => t[2].includes(role) && (t[0] !== "office" || d.tenant.office_apps?.length)).map(([id, label, , Icon]) => [id, label, Icon])} active={tab} onPick={(t) => { setViewer(null); setTab(t); }} />
+            <Problem text={waError} />
+            {viewer && (
+              <section className="card wa-viewer" aria-label="WhatsApp file">
+                <div className="row between">
+                  <div><strong dir="auto">{viewer.msg.file_name || "Picture"}</strong> <span className="muted">from {viewer.chat.name || `+${viewer.chat.wa_id}`}</span></div>
+                  <div className="row">
+                    {viewer.msg.printed_at && <span className="tag warn">Already printed by {viewer.msg.printed_by || "someone"}</span>}
+                    <button className="ghost" onClick={() => markPrinted(viewer.msg)}>Mark as printed</button>
+                    <a className="button ghost" href={`/api/shop/whatsapp/files/${viewer.msg.id}?download=1`} download><Download size={18} aria-hidden /> Download</a>
+                    <button className="ghost" onClick={() => setViewer(null)}><X size={18} aria-hidden /> Close</button>
+                  </div>
+                </div>
+                {viewer.mode === "office" && (() => {
+                  const app = viewer.opens === "pdf" ? "pdf" : viewer.opens;
+                  if (!(d.tenant.office_apps ?? []).includes(app)) return viewer.opens === "pdf"
+                    ? <><p className="muted">Mavin PDF isn't switched on for your shop, so the file opens in Print a file.</p><Studio file={viewer.file} onPrinted={() => void markPrinted(viewer.msg)} /></>
+                    : <p className="note warn">Mavin {app === "docs" ? "Docs" : "Sheets"} isn't switched on for your shop. Download the file, or ask PrintLey support to switch it on.</p>;
+                  return <iframe className="wa-frame" title="Customer's file" src={`/office/${app}?wa=${viewer.msg.id}`} />;
+                })()}
+                {viewer.mode === "choose" && viewer.file && (
+                  <div className="wa-choose">
+                    <p>This is a picture. What would you like to do with it?</p>
+                    <div className="row">
+                      <button onClick={() => setViewer({ ...viewer, mode: "studio" })}><FilePen size={18} aria-hidden /> Print a file</button>
+                      <button onClick={() => setViewer({ ...viewer, mode: "passport" })}><Image size={18} aria-hidden /> Passport photos</button>
+                    </div>
+                  </div>
+                )}
+                {viewer.mode === "choose" && !viewer.file && <p className="note warn">{viewer.note} Use Download to save it.</p>}
+                {viewer.mode === "studio" && !d.tenant.tools_off.includes("studio") && <Studio file={viewer.file} onPrinted={() => void markPrinted(viewer.msg)} />}
+                {viewer.mode === "studio" && d.tenant.tools_off.includes("studio") && <p className="note warn">Print a file is switched off for your shop.</p>}
+                {viewer.mode === "passport" && viewer.file && <Passport file={new File([viewer.file.bytes as BlobPart], viewer.file.name, { type: viewer.file.type })} onClose={() => setViewer({ ...viewer, mode: "choose" })} onPrinted={() => void markPrinted(viewer.msg)} />}
+              </section>
+            )}
+            {!viewer && <>
             {tab === "overview" && (
               <>
                 {d.kiosk.checks.some((c: any) => !c.ok) && (
@@ -737,7 +855,12 @@ export default function Portal() {
             {tab === "qr" && <Standee name={d.branch.name} slug={d.branch.slug} />}
             {tab === "staff" && <Staff />}
             {tab === "settings" && <Settings key={d.branch.id} data={d} role={role} reload={overview.reload} />}
-          </>
+            </>}
+          </div>
+          <aside className={`wa-dock${inbox ? " open" : ""}`}>
+            <WhatsAppInbox selected={chat} onSelect={setChat} onOpen={openAttachment} onClose={() => setInbox(false)} onUnread={setUnread} />
+          </aside>
+          </div>
         )}
       </main>
     </>

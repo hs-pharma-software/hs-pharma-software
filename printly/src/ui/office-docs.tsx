@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toUrdu, urduMark } from "../roman-urdu.ts";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, CalendarClock, ClipboardPaste, Copy, Eraser, FilePlus, FolderOpen, Highlighter, IndentDecrease, IndentIncrease, Italic, Languages, Link as LinkIcon, List, ListOrdered, Minus, Mic, Palette, Pilcrow, Printer, Quote, Redo2, Replace, Save, SaveAll, Scissors, Search, SeparatorHorizontal, Strikethrough, Subscript as SubIcon, Superscript as SupIcon, Table as TableIcon, Image as ImageIcon, Type, Underline as UnderIcon, Undo2, ZoomIn, ZoomOut, ArrowLeftToLine, ArrowRightToLine, Heading1, Heading2, Heading3, Hash, SpellCheck, TableCellsMerge, TableCellsSplit, Trash2, Rows3, Columns3, Plus, ALargeSmall } from "lucide-react";
 import { fontFaceCss, fontNames, loadFontLibrary } from "./fonts-client.ts";
-import { pickFile, saveFile } from "./files.ts";
+import { pickFile, saveFile, whatsappFile } from "./files.ts";
 import type { Picked } from "./files.ts";
 import { BackstageView, pageShell, paginateBlocks } from "./office-backstage.tsx";
 import type { FileType } from "./files.ts";
@@ -184,6 +184,8 @@ export default function Docs() {
   });
 
   useEffect(() => { void loadFontLibrary().then((f) => setFonts(fontNames(f))); }, []);
+  const openRef = useRef<(g?: Picked) => Promise<void>>(async () => {});
+  useEffect(() => { if (!editor || fromWhatsapp.current) return; fromWhatsapp.current = true; whatsappFile().then((p) => p && openRef.current(p)).catch((e) => alert(e.message)); }, [editor]);
   useEffect(() => {
     if (!editor) return;
     try {
@@ -211,6 +213,7 @@ export default function Docs() {
 
   // ── File ──
   const newDoc = () => { if (confirm("Start a new empty document? Unsaved work will be lost.")) { editor?.commands.clearContent(); setName("Document1"); setHandle(null); setSaved(""); localStorage.removeItem("mavin-docs-draft"); } };
+  const fromWhatsapp = useRef(false);
   const openDoc = async (given?: Picked) => {
     const picked = given ?? await pickFile(OPEN_TYPES, ".docx,.txt,.html,.htm");
     if (!picked || !editor) return;
@@ -228,6 +231,7 @@ export default function Docs() {
       say("That file couldn't be opened. Choose a Word (.docx), text or web page file.");
     }
   };
+  openRef.current = openDoc;
   const saveDoc = async (as = false) => {
     if (!editor) return;
     try {

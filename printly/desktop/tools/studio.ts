@@ -105,6 +105,16 @@ export function studio(root: HTMLElement) {
     show(true);
   }
 
+  // A file the portal hands over (from the WhatsApp inbox): it is opened as if it had been chosen here.
+  if (window.parent !== window) {
+    window.addEventListener("message", (e) => {
+      const m = e.data;
+      if (e.source !== window.parent || e.origin !== location.origin || !m || m.printley !== "load" || typeof m.name !== "string" || !(m.bytes instanceof Uint8Array || m.bytes instanceof ArrayBuffer)) return;
+      void run(() => addFiles([new File([m.bytes], m.name, { type: String(m.type ?? "") })]));
+    });
+    window.parent.postMessage({ printley: "studio", id: 0, op: "ready" }, location.origin);
+  }
+
   // ── Changing things, with a way back ──
 
   const snapshot = () => JSON.stringify({ pages: project.pages, paper: project.paper, at });

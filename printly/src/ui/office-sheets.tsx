@@ -6,7 +6,7 @@ import "@fortune-sheet/react/dist/index.css";
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, ArrowDownAZ, ArrowUpAZ, BarChart3, Bold, ClipboardPaste, Columns3, Copy, Eraser, FilePlus, FolderOpen, Hash, Highlighter, Italic, MergeIcon, PanelTop, Palette, Percent, Plus, Printer, Redo2, Replace, Rows3, Save, SaveAll, Scissors, Search, Sigma, SplitSquareHorizontal, Strikethrough, Trash2, Type, Underline as UnderIcon, Undo2, WrapText, FileSpreadsheet, Calculator, Snowflake, Wrench, CalendarClock, DollarSign } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { fontFaceCss, fontNames, loadFontLibrary } from "./fonts-client.ts";
-import { pickFile, saveFile } from "./files.ts";
+import { pickFile, saveFile, whatsappFile } from "./files.ts";
 import type { Picked } from "./files.ts";
 import { BackstageView, pageShell, printPages } from "./office-backstage.tsx";
 import type { FileType } from "./files.ts";
@@ -95,6 +95,9 @@ export default function Sheets() {
       setSaid("That file couldn't be opened. Choose an Excel (.xlsx) or CSV file.");
     }
   };
+  const openRef = useRef<(g?: Picked) => Promise<void>>(async () => {});
+  openRef.current = openBook;
+  useEffect(() => { whatsappFile().then((p) => p && setTimeout(() => void openRef.current(p), 400)).catch((e) => alert(e.message)); }, []);
   const saveBook = async (as = false, type: "xlsx" | "csv" = "xlsx") => {
     try {
       const blob: Blob = await transformFortuneToExcel(ref, type as any, false);
