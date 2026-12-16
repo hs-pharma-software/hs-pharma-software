@@ -631,9 +631,9 @@ textarea.pdf-field { resize: none; padding-top: 2px; }
   .wa-toggle, .wa-panel header .icon { display: none; }
 }
 .wa-panel { display: flex; flex-direction: column; background: #fff; overflow: hidden; box-shadow: var(--shadow-sm); min-height: 22rem; }
-.wa-panel > header .icon { color: #fff; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.4); margin-inline-start: .3rem; min-height: 44px; min-width: 44px; padding: .2rem .5rem; }
+.wa-panel > header { display: flex; align-items: center; gap: .5rem; padding: .7rem .9rem; background: #075e54; color: #fff; }
 .wa-panel > header .tag { margin-inline-start: auto; }
-.wa-panel > header .icon { color: #fff; margin-inline-start: .3rem; min-height: 0; padding: .2rem .5rem; }
+.wa-panel > header .icon { color: #fff; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.4); margin-inline-start: .3rem; min-height: 44px; min-width: 44px; padding: .2rem .5rem; }
 .wa-list, .wa-connect { overflow-y: auto; flex: 1; padding: .5rem; }
 .wa-connect { padding: .9rem; }
 .wa-chat { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) auto; gap: .65rem; align-items: center; width: 100%; text-align: start; background: #fff; color: var(--ink); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: .65rem .5rem; }
