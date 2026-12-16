@@ -6,11 +6,11 @@
  * tray when the window is closed, so "Paid & Print" on the owner's phone reaches
  * the printer.
  */
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
 import { execFile } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { basename, extname, join } from "node:path";
 import { client, createAgent } from "../../agent/src/agent.ts";
 import type { Client } from "../../agent/src/agent.ts";
 import { protect, sumatraPath, unprotect, windowsDriver } from "../../agent/src/windows.ts";
@@ -293,6 +293,43 @@ else {
       if (!whatsapp.isHead(event.sender)) throw new Error("Not allowed");
       if (name === "close") whatsapp.toggle(false);
       else if (name === "reload") whatsapp.reload();
+    });
+    // Open and save for Mavin Office (the browser pickers show nothing in this window). Only files the person picked in a Windows dialog can be written again.
+    const chosen = new Set<string>();
+    const SAFE = new Set(["docx", "xlsx", "pptx", "pdf", "csv", "txt", "png", "jpg", "jpeg", "webp", "html", "htm", "json"]);
+    const exts = (v: unknown) => (Array.isArray(v) ? v : []).map((e) => String(e).toLowerCase().replace(/[^a-z0-9]/g, "")).filter((e) => SAFE.has(e));
+    const bytesIn = (v: unknown) => {
+      if (!(v instanceof Uint8Array) || v.length > 200 * 1024 * 1024) throw new Error("That file is missing or too large.");
+      return Buffer.from(v.buffer, v.byteOffset, v.length);
+    };
+    ipcMain.handle("portal:file", async (event, name, job) => {
+      if (!connection || event.sender !== orders?.webContents || new URL(event.senderFrame?.url ?? "about:blank").origin !== new URL(connection.server).origin) throw new Error("Not allowed");
+      const extensions = exts(job?.extensions);
+      if (name === "open") {
+        const r = await dialog.showOpenDialog(orders!, { properties: ["openFile"], filters: [{ name: "Files", extensions }] });
+        const path = r.filePaths[0];
+        if (r.canceled || !path) return null;
+        if (!SAFE.has(extname(path).slice(1).toLowerCase()) || statSync(path).size > 200 * 1024 * 1024) throw new Error("That kind of file can't be opened here.");
+        chosen.add(path);
+        return { name: basename(path), path, bytes: new Uint8Array(readFileSync(path)) };
+      }
+      if (name === "save") {
+        const data = bytesIn(job?.bytes);
+        const suggested = basename(String(job?.name ?? "file")).replace(/[\\/:*?"<>|]/g, "_") || "file";
+        const r = await dialog.showSaveDialog(orders!, { defaultPath: join(app.getPath("documents"), suggested), filters: [{ name: "Files", extensions }] });
+        if (r.canceled || !r.filePath) return null;
+        if (!SAFE.has(extname(r.filePath).slice(1).toLowerCase())) throw new Error("Save it as a document, sheet, presentation, PDF, picture or text file.");
+        writeFileSync(r.filePath, data);
+        chosen.add(r.filePath);
+        return { name: basename(r.filePath), path: r.filePath };
+      }
+      if (name === "write") {
+        const path = String(job?.path ?? "");
+        if (!chosen.has(path)) throw new Error("Choose where to save it first.");
+        writeFileSync(path, bytesIn(job?.bytes));
+        return;
+      }
+      throw new Error("Not allowed");
     });
     tray = new Tray(nativeImage.createFromPath(join(root, "ui", "icon.png")).resize({ width: 16, height: 16 }));
     tray.setToolTip("PrintLey Shop");

@@ -9,6 +9,9 @@ contextBridge.exposeInMainWorld("printleyShop", {
   printers: () => ipcRenderer.invoke("portal:studio", "printers"),
   print: (job: unknown) => ipcRenderer.invoke("portal:studio", "print", job),
   wordToPdf: (file: unknown) => ipcRenderer.invoke("portal:studio", "wordToPdf", file),
+  openFile: (job: unknown) => ipcRenderer.invoke("portal:file", "open", job),
+  saveFile: (job: unknown) => ipcRenderer.invoke("portal:file", "save", job),
+  writeFile: (job: unknown) => ipcRenderer.invoke("portal:file", "write", job),
   htmlPages: (job: unknown) => ipcRenderer.invoke("portal:studio", "htmlPages", job),
   whatsapp: {
     state: (): Promise<WaState> => ipcRenderer.invoke("portal:whatsapp", "state"),

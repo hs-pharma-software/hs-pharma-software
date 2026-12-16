@@ -10,7 +10,31 @@ import { addRecent } from "./recent.ts";
 
 const w = () => window as any;
 
+/** The Windows app has no browser file pickers (they never show a window there), so it opens and saves through its own bridge. */
+interface DeskFiles {
+  openFile: (job: { extensions: string[] }) => Promise<{ name: string; path: string; bytes: Uint8Array } | null>;
+  saveFile: (job: { name: string; extensions: string[]; bytes: Uint8Array }) => Promise<{ name: string; path: string } | null>;
+  writeFile: (job: { path: string; bytes: Uint8Array }) => Promise<void>;
+}
+function deskFiles(): DeskFiles | null {
+  for (const win of [window, window.parent]) {
+    try {
+      const b = (win as unknown as { printleyShop?: Partial<DeskFiles> }).printleyShop;
+      if (b?.openFile && b.saveFile && b.writeFile) return b as DeskFiles;
+    } catch { /* another site's frame */ }
+  }
+  return null;
+}
+const extensionsOf = (types: FileType[]) => [...new Set(types.flatMap((t) => Object.values(t.accept).flat()).map((e) => e.replace(/^\./, "").toLowerCase()))];
+/** What a page keeps to save into the same file again: only the app can say which file it is. */
+const deskHandle = (path: string, name: string) => ({ desk: true, path, name });
+
 export async function pickFile(types: FileType[], fallbackAccept: string): Promise<Picked | null> {
+  const desk = deskFiles();
+  if (desk) {
+    const got = await desk.openFile({ extensions: extensionsOf(types) }).catch(() => null);
+    return got ? { file: new File([got.bytes as BlobPart], got.name), handle: deskHandle(got.path, got.name) } : null;
+  }
   if (w().showOpenFilePicker) {
     try {
       const [handle] = await w().showOpenFilePicker({ types, multiple: false });
@@ -32,6 +56,18 @@ export async function pickFile(types: FileType[], fallbackAccept: string): Promi
 
 /** Saves into the file the person chose before when there is one, else asks where. Returns the handle to keep, or null when cancelled. */
 export async function saveFile(blob: Blob, name: string, types: FileType[], handle?: any, forceAsk = false): Promise<{ handle?: any; name: string } | null> {
+  const desk = deskFiles();
+  if (desk) {
+    try {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (!forceAsk && handle?.desk) { await desk.writeFile({ path: handle.path, bytes }); return { handle, name: handle.name }; }
+      const got = await desk.saveFile({ name, extensions: extensionsOf(types), bytes });
+      return got ? { handle: deskHandle(got.path, got.name), name: got.name } : null;
+    } catch (e) {
+      alert(String((e as Error).message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+      return null;
+    }
+  }
   if (w().showSaveFilePicker) {
     try {
       const target = !forceAsk && handle ? handle : await w().showSaveFilePicker({ suggestedName: name, types });
