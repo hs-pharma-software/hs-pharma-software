@@ -44,12 +44,13 @@ Uint8List stitchLong(List<Uint8List> pages) {
 }
 
 /// A PDF's pages as JPG pictures.
-Future<List<Uint8List>> pdfPagesAsJpg(File pdf) async {
-  final out = <Uint8List>[];
+Future<List<Uint8List>> pdfPagesAsJpg(File pdf) => pdfPagesStream(pdf).toList();
+
+/// The same, one page at a time as each is ready.
+Stream<Uint8List> pdfPagesStream(File pdf) async* {
   await for (final page in Printing.raster(await pdf.readAsBytes(), dpi: 130)) {
-    out.add(await compute(_toJpg, await page.toPng()));
+    yield await compute(_toJpg, await page.toPng());
   }
-  return out;
 }
 
 /// The PrintLey wordmark centred at the bottom of a page, on a soft white strip so it reads on any picture.

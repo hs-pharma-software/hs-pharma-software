@@ -88,6 +88,8 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
 
   /** One file into this visit's upload session. A tag tells the server it is a CNIC sheet. */
   const sendFile = async (file: File, tag = "", bothSides = false) => {
+    // The server takes up to 20 MB; a bigger file would only be cut off and look like a lost connection.
+    if (file.size > 20 * 1024 * 1024) throw new Error(`${file.name} is ${Math.round(file.size / 1048576)} MB, and PrintLey takes up to 20 MB. Make the PDF smaller (compress it or send fewer pages) and try again.`);
     const tk = await getToken();
     const doc = await api<Doc>("/public/documents", { raw: file, headers: { "x-upload-token": tk, "x-file-name": encodeURIComponent(file.name), ...(tag ? { "x-product": tag } : {}) } });
     setDocs((d) => [...d, doc]);

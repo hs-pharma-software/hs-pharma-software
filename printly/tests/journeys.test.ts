@@ -74,10 +74,8 @@ test("guest: upload, cash approval, exactly one dispatch, file deleted after pri
   assert.equal((await PDFDocument.load(file)).getPageCount(), 3);
   for (const s of ["submitting", "submitted", "printing", "completed"]) assert.equal((await report(job, s)).status, 200, s);
   assert.equal(await status(w, order.tracking), "completed");
-  assert.equal(files().length, 1, "kept out of reach for an hour after printing, so Super Admin can bring it back");
-  await w.db.query("UPDATE documents SET hold_until = now() - interval '1 minute' WHERE hold_until IS NOT NULL");
   await sweep(w.db, w.storage);
-  assert.equal(files().length, 0, "then it is gone");
+  assert.equal(files().length, 0, "gone as soon as it is printed");
   assert.equal(await claim(), null);
 });
 

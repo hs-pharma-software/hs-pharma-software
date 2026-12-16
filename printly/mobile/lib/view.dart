@@ -28,6 +28,7 @@ class _FileViewScreenState extends State<FileViewScreen> {
   List<Uint8List>? _pages;
   bool _failed = false;
   bool _busy = false;
+  bool _loading = true;
 
   String get _path => widget.file.path.toLowerCase();
   bool get _isPdf => _path.endsWith('.pdf');
@@ -42,13 +43,19 @@ class _FileViewScreenState extends State<FileViewScreen> {
   Future<void> _load() async {
     try {
       if (_isPdf) {
-        _pages = await pdfPagesAsJpg(widget.file);
+        // Pages appear one by one as they are drawn, instead of all at the end.
+        _pages = [];
+        await for (final page in pdfPagesStream(widget.file)) {
+          _pages!.add(page);
+          if (mounted) setState(() {});
+        }
       } else if (_isPicture) {
         _pages = [await widget.file.readAsBytes()];
       }
     } catch (_) {
       _failed = true;
     }
+    _loading = false;
     if (mounted) setState(() {});
   }
 
@@ -78,7 +85,7 @@ class _FileViewScreenState extends State<FileViewScreen> {
       appBar: AppBar(title: Text(fileName(widget.file), overflow: TextOverflow.ellipsis)),
       body: Column(children: [
         Expanded(
-          child: pages == null && !_failed && (_isPdf || _isPicture)
+          child: _loading && (pages == null || pages.isEmpty) && (_isPdf || _isPicture)
               ? const Center(child: CircularProgressIndicator())
               : pages == null || pages.isEmpty
                   ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_failed ? t('That did not work. Please try again.') : t('This kind of file has no preview here. You can still print or share it.'), textAlign: TextAlign.center)))

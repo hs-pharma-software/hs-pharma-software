@@ -11,6 +11,7 @@ import 'share.dart';
 import 'shelf.dart';
 import 'shops.dart';
 import 'store.dart';
+import 'thumbs.dart';
 import 'tools.dart';
 import 'view.dart';
 import 'words.dart';
@@ -165,28 +166,50 @@ class _FilesTabState extends State<FilesTab> {
       const SizedBox(height: 8),
       Problem(_error),
       if (files != null && files.isEmpty) Nothing(Icons.folder_open_outlined, t('No files yet'), t('Scan a page or add a file to keep it here.')),
-      for (final file in files ?? const <File>[])
-        Card(
-          key: ValueKey(file.path),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-            child: Row(children: [
-              IconChip(file.path.toLowerCase().endsWith('.pdf') ? Icons.picture_as_pdf_outlined : Icons.image_outlined),
-              const SizedBox(width: 12),
-              Expanded(
-                child: InkWell(
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => FileViewScreen(api: widget.api, store: widget.store, shelf: widget.shelf, file: file))).then((_) => _load()),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(fileName(file), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text(fileSize(file.lengthSync()), style: Theme.of(context).textTheme.bodySmall),
-                  ]),
-                ),
+      if (files != null && files.isNotEmpty)
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: files.length,
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.78),
+          itemBuilder: (_, i) {
+            final file = files[i];
+            return Card(
+              key: ValueKey(file.path),
+              clipBehavior: Clip.antiAlias,
+              margin: EdgeInsets.zero,
+              child: InkWell(
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => FileViewScreen(api: widget.api, store: widget.store, shelf: widget.shelf, file: file))).then((_) => _load()),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Expanded(child: FileThumb(file: file)),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 6, 0, 2),
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(fileName(file), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          Text(fileSize(file.lengthSync()), style: Theme.of(context).textTheme.bodySmall),
+                        ]),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: t('More'),
+                        onSelected: (what) {
+                          if (what == 'print') printSheet(context, widget.api, widget.store, file);
+                          if (what == 'share') shareAs(context, widget.api, widget.store, file);
+                          if (what == 'delete') _delete(file);
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(value: 'print', child: Text(t('Print'))),
+                          PopupMenuItem(value: 'share', child: Text(t('Share'))),
+                          PopupMenuItem(value: 'delete', child: Text(t('Delete'))),
+                        ],
+                      ),
+                    ]),
+                  ),
+                ]),
               ),
-              IconButton(tooltip: t('Print'), onPressed: () => printSheet(context, widget.api, widget.store, file), icon: const Icon(Icons.print_outlined)),
-              IconButton(tooltip: t('Share'), onPressed: () => shareAs(context, widget.api, widget.store, file), icon: const Icon(Icons.share_outlined)),
-              IconButton(tooltip: t('Delete'), onPressed: () => _delete(file), icon: const Icon(Icons.delete_outline)),
-            ]),
-          ),
+            );
+          },
         ),
       if (_prints.isNotEmpty) ...[
         const SizedBox(height: 16),

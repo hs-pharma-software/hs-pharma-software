@@ -85,11 +85,6 @@ test("preview not right: the shop downloads the original only after payment, the
   assert.equal((await w.ok("GET", "/public/order", { headers: { "x-tracking-token": placed.trackingToken } })).status, "completed");
   assert.equal((await w.call("GET", `/shop/jobs/${job.id}/original`, { token: shop.owner })).status, 409);
   await sweep(w.db, w.storage);
-  // Held out of reach for an hour, then deleted.
-  const [held] = await w.db.query("SELECT deleted_at, hold_until FROM documents WHERE id=$1", [doc.id]);
-  assert.ok(!held.deleted_at && held.hold_until);
-  await w.db.query("UPDATE documents SET hold_until = now() - interval '1 minute' WHERE id=$1", [doc.id]);
-  await sweep(w.db, w.storage);
   const [{ deleted_at }] = await w.db.query("SELECT deleted_at FROM documents WHERE id=$1", [doc.id]);
   assert.ok(deleted_at);
 });

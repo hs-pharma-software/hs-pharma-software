@@ -22,11 +22,19 @@ class ApiError implements Exception {
 
 /// The same API the website uses.
 class Api {
+  /// What one file can weigh. The same number the server and its web front door allow.
+  static const maxUploadBytes = 20 * 1024 * 1024;
+
   Api({http.Client? client, this.base = serverUrl}) : _http = client ?? http.Client();
   final http.Client _http;
   final String base;
 
   Future<dynamic> call(String path, {Object? body, Uint8List? bytes, Map<String, String> headers = const {}, String? method}) async {
+    // The server takes up to 20 MB; a bigger file would only be cut off and look like a lost connection.
+    if (bytes != null && bytes.length > maxUploadBytes) {
+      final mb = (bytes.length / 1048576).toStringAsFixed(0);
+      throw ApiError('This file is $mb MB, and PrintLey takes up to ${maxUploadBytes ~/ 1048576} MB. Make the PDF smaller (compress it or send fewer pages) and try again.', 'too_big', 413);
+    }
     final verb = method ?? (body != null || bytes != null ? 'POST' : 'GET');
     final request = http.Request(verb, Uri.parse('$base/api$path'))..headers.addAll(headers);
     if (body != null) {

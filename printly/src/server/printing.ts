@@ -252,9 +252,8 @@ export async function deleteIfDone(db: Db, storage: Storage, documentId: string)
     [documentId],
   );
   if (!doc) return;
-  // Kept out of reach for an hour so Super Admin can bring it back, unless the customer asked for it to go at once.
-  if (doc.delete_after_print) await deleteFiles(db, storage, doc as any);
-  else if (!doc.hold_until) await db.query("UPDATE documents SET hold_until = now() + make_interval(mins => $2) WHERE id=$1", [doc.id, limits.recoverMinutes]);
+  // The server is only a courier: the file goes the moment every page is printed.
+  await deleteFiles(db, storage, doc as any);
 }
 
 /** A person looked at the printer and says what happened. */

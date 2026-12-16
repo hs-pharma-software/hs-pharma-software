@@ -212,6 +212,7 @@ const words = <String, (String, String)>{
   'Saved to your phone.': ('Phone mein save ho gaya.', 'فون میں محفوظ ہو گیا۔'),
   'Saved to your gallery.': ('Gallery mein save ho gaya.', 'گیلری میں محفوظ ہو گیا۔'),
   'Not saved.': ('Save nahi hua.', 'محفوظ نہیں ہوا۔'),
+  'More': ('Aur', 'مزید'),
   'Change password': ('Password badlein', 'پاس ورڈ بدلیں'),
   'Preview': ('Preview', 'پریویو'),
   'Check the preview': ('Preview dekhein', 'پریویو دیکھیں'),

@@ -32,8 +32,8 @@ export default function Privacy() {
 
       <h2>How long files are kept</h2>
       <ul>
-        <li>Once every page of your order has been printed, your file is kept out of reach for one hour, so that PrintLey staff can bring it back for the shop if the printer failed. After that hour it is deleted for good.</li>
-        <li>If you turn on <em>Delete my files as soon as they are printed</em> when you order, the file is deleted at once, with no hour.</li>
+        <li>Once every page of your order has been printed, your file is deleted from PrintLey straight away. PrintLey only carries it to the shop.</li>
+        <li>Your file is never kept for later: it is deleted when it has been printed, or when your order expires without being printed.</li>
         <li>A file that is never ordered is deleted automatically soon after you leave the page.</li>
         <li>PrintLey staff never see your file or its name when they bring a file back. They see only the shop and the order code.</li>
       </ul>
