@@ -40,14 +40,40 @@ export const STAMP_DESIGNS: readonly Design[] = [
   { id: "press", label: "Press Square", shape: "square", border: "dashed", ink: "#4f3246", nameFont: 1, uppercase: true },
 ];
 
+export const STAMP_LIMITS = {
+  box: { min: 60, max: 180 },
+  angle: { min: -45, max: 45 },
+  font: { min: 7, max: 32 },
+};
+
+export const STAMP_TEXT_FIELDS = [
+  ["company", "Company name"],
+  ["address", "Address"],
+  ["details", "Other details"],
+] as const;
+
+export type StampTextField = typeof STAMP_TEXT_FIELDS[number][0];
+
+export interface StampTextStyle {
+  font: number;
+  size: number;
+  color: string | null;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+}
+
 export interface InvoiceStamp {
   design: string;
   company: string;
   address: string;
   details: string;
-  nameFont: number;
-  detailsFont: number;
   ink: string;
+  width: number;
+  height: number;
+  angle: number;
+  fitName: boolean;
+  text: Record<StampTextField, StampTextStyle>;
 }
 
 export function stampDesign(id: string) {
@@ -56,26 +82,59 @@ export function stampDesign(id: string) {
 
 export function newInvoiceStamp(company: string, address = "", details = ""): InvoiceStamp {
   const design = STAMP_DESIGNS[0];
-  return { design: design.id, company: company.slice(0, 80), address: address.slice(0, 120), details: details.slice(0, 80), nameFont: design.nameFont, detailsFont: 6, ink: design.ink };
+  const detailsStyle: StampTextStyle = { font: 6, size: 11, color: null, bold: false, italic: false, underline: false };
+  return {
+    design: design.id, company: company.slice(0, 120), address: address.slice(0, 120), details: details.slice(0, 80),
+    ink: design.ink, width: 100, height: 100, angle: 0, fitName: true,
+    text: {
+      company: { ...detailsStyle, font: design.nameFont, size: 16, bold: true },
+      address: { ...detailsStyle },
+      details: { ...detailsStyle },
+    },
+  };
 }
 
 const KEY = "print_invoice_stamp";
+const validColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+
+function bounded(value: unknown, limit: { min: number; max: number }, fallback: number) {
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(limit.max, Math.max(limit.min, Math.round(value))) : fallback;
+}
+
+function readTextStyle(saved: Partial<StampTextStyle> | undefined, base: StampTextStyle): StampTextStyle {
+  const font = saved?.font;
+  return {
+    font: typeof font === "number" && Number.isInteger(font) && STAMP_FONTS[font] ? font : base.font,
+    size: bounded(saved?.size, STAMP_LIMITS.font, base.size),
+    color: validColor(saved?.color) ? saved.color : base.color,
+    bold: typeof saved?.bold === "boolean" ? saved.bold : base.bold,
+    italic: saved?.italic === true,
+    underline: saved?.underline === true,
+  };
+}
 
 export async function loadInvoiceStamp(tenantId?: string): Promise<InvoiceStamp | null> {
   const raw = await getSetting(KEY, tenantId);
   if (!raw) return null;
   try {
-    const saved = JSON.parse(raw) as InvoiceStamp | null;
+    const saved = JSON.parse(raw) as (Partial<InvoiceStamp> & { nameFont?: number; detailsFont?: number }) | null;
     if (!saved || typeof saved.company !== "string" || !saved.company.trim()) return null;
     const company = saved.company;
     const base = newInvoiceStamp(company, typeof saved.address === "string" ? saved.address : "", typeof saved.details === "string" ? saved.details : "");
-    const design = stampDesign(saved.design);
+    const design = stampDesign(saved.design ?? base.design);
     return {
       ...base,
       design: design.id,
-      nameFont: STAMP_FONTS[saved.nameFont] ? saved.nameFont : design.nameFont,
-      detailsFont: STAMP_FONTS[saved.detailsFont] ? saved.detailsFont : base.detailsFont,
-      ink: /^#[0-9a-f]{6}$/i.test(saved.ink) ? saved.ink : design.ink,
+      ink: validColor(saved.ink) ? saved.ink : design.ink,
+      width: bounded(saved.width, STAMP_LIMITS.box, base.width),
+      height: bounded(saved.height, STAMP_LIMITS.box, base.height),
+      angle: bounded(saved.angle, STAMP_LIMITS.angle, base.angle),
+      fitName: saved.fitName !== false,
+      text: {
+        company: readTextStyle(saved.text?.company ?? { font: saved.nameFont }, { ...base.text.company, font: design.nameFont }),
+        address: readTextStyle(saved.text?.address ?? { font: saved.detailsFont }, base.text.address),
+        details: readTextStyle(saved.text?.details ?? { font: saved.detailsFont }, base.text.details),
+      },
     };
   } catch {
     return null;

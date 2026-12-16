@@ -36,6 +36,7 @@ export interface PrintData {
   deliveryChallan?: boolean;
   printWithoutDate?: boolean;
   stamp?: InvoiceStamp | null;
+  hideFbrBanner?: boolean;
   /** "INVOICE", "RECEIPT", "RETURN"... */
   title: string;
   number: string;
@@ -528,7 +529,7 @@ export function InvoicePrintLayout({
       case "title":
         return (
           <>
-            {data.authority && <AuthorityBand a={data.authority} thermal={thermal} />}
+            {data.authority && !(data.hideFbrBanner && data.authority.kind === "fbr" && !data.authority.confirmed) && <AuthorityBand a={data.authority} thermal={thermal} />}
             {renderTitle(blk)}
           </>
         );

@@ -105,6 +105,7 @@ export function InvoiceViewModal({
   const [printing, setPrinting] = useState(false);
   const [printError, setPrintError] = useState<string | null>(null);
   const [stamp, setStamp] = useState<InvoiceStamp | null>(null);
+  const [hideFbrBanner, setHideFbrBanner] = useState(false);
   const [loadingStamp, setLoadingStamp] = useState(false);
   const areaRef = useRef<HTMLDivElement>(null);
   const autoPrinted = useRef(false);
@@ -243,6 +244,7 @@ export function InvoiceViewModal({
     deliveryChallan,
     printWithoutDate,
     stamp,
+    hideFbrBanner,
     title: deliveryChallan ? "DELIVERY CHALLAN" : inv.is_return ? "RETURN" : template?.paper === "thermal" ? "RECEIPT" : "INVOICE",
     number: inv.invoice_no == null && inv.offline_ref ? inv.offline_ref : `#${inv.invoice_no ?? "-"}`,
     returnOf: inv.is_return && originalInvoiceNo ? `#${originalInvoiceNo}` : null,
@@ -362,6 +364,11 @@ export function InvoiceViewModal({
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <InvoiceShareButtons invoiceId={inv.id} size="sm" />
+          {printData.authority?.kind === "fbr" && !printData.authority.confirmed && (
+            <Button onClick={() => setHideFbrBanner((hidden) => !hidden)}>
+              {hideFbrBanner ? "Show FBR Banner" : "Remove FBR Banner"}
+            </Button>
+          )}
           {fbrSettings && !fbrInvoiceNo && !inv.is_return && !isPra && canFbr && (
             <Button loading={fbrSubmitting}
               variant="secondary"
