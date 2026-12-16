@@ -45,7 +45,8 @@ export default function Privacy() {
       <ul>
         <li>You can use PrintLey without an account: scan the shop&apos;s QR code and send your file.</li>
         <li>You can delete your files from the app&apos;s &ldquo;My files&rdquo; at any time.</li>
-        <li>To see, correct or delete your account and its records, write to us at the address below. We will answer within a reasonable time.</li>
+        <li><strong>Delete your account</strong> in the app (Settings) or at <a href="/delete-account">printley.mavin.pk/delete-account</a>. Your name, number and password are removed. Order and wallet records stay without your name or number, because print shops need them to account for payments.</li>
+        <li>To see or correct your information, write to us at the address below.</li>
       </ul>
 
       <h2>Children</h2>

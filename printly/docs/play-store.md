@@ -41,7 +41,7 @@ English:
 |---|---|
 | Does the app collect or share user data? | Collects: yes. Shares with third parties: **no** (the shop a customer sends to is the service they asked for, not a third party share for Play's purposes; confirm with your adviser if unsure) |
 | Is data encrypted in transit? | Yes (HTTPS) |
-| Can users ask for data to be deleted? | Yes. Files: delete in the app and automatic deletion after printing. Account: on request (see the account deletion note below) |
+| Can users ask for data to be deleted? | Yes. Files: delete in the app and automatic deletion after printing. Account: in the app (Settings) and at https://printley.mavin.pk/delete-account |
 | Personal info: Name | Collected (optional account), required for the account, not shared |
 | Personal info: Phone number | Collected (optional account), used for sign-in and contact, not shared |
 | Financial info: purchase history | Collected (orders and wallet records), not shared. No card numbers, PINs or OTPs are stored |
@@ -60,8 +60,8 @@ English:
 - Target audience: 18 and over (the app handles ID card copies and payments), so it is not a "for children" app.
 
 ## Things Play will ask that need your decision
-1. **Contact email** shown on the listing and the privacy page: set `SUPPORT_EMAIL` in `src/ui/contact.ts`.
-2. **Account deletion web address.** Because the app lets people create an account, Play requires a web page where an account can be deleted and an in-app way to start it. Not built yet.
+1. **Contact email:** `support@mavin.pk` (set in `src/ui/contact.ts`, shown on the privacy page).
+2. **Account deletion web address** (Data safety, "Delete account URL"): `https://printley.mavin.pk/delete-account`. In the app: Settings, Delete my account (from 1.5.0).
 3. **Developer verification** is done; the app package must be added to the verified developer account when creating the app.
 4. **Signing key:** use Play App Signing and upload the current key (`D:\Pharmacy\printley-signing\`) so people who installed from the website can update from Play. Needs Play's `pepk.jar` and the encryption key from Play Console (App integrity, then App signing).
 

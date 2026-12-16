@@ -108,6 +108,7 @@ route("POST", "/webhooks/demo", async (c) => orders.demoWebhook(c.db, Buffer.fro
 const customer = (c: Ctx) => c.header("x-customer-token");
 route("POST", "/customer/signup", async (c) => wallet.signUp(c.db, await c.body(), c.ip));
 route("POST", "/customer/login", async (c) => wallet.signIn(c.db, await c.body(), c.ip));
+route("POST", "/customer/delete-account", async (c) => (await wallet.deleteAccount(c.db, await c.body(), c.ip), ok));
 route("POST", "/customer/logout", async (c) => (await wallet.signOut(c.db, customer(c)), ok));
 route("POST", "/customer/password", async (c) => (await wallet.changePassword(c.db, customer(c), await c.body()), ok));
 route("GET", "/customer/me", (c) => wallet.me(c.db, customer(c)));

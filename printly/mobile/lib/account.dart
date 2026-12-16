@@ -571,3 +571,73 @@ class _FollowCardState extends State<FollowCard> {
         ]),
       );
 }
+
+/// Deletes the customer's account: asks for the password again, warns about money left in the wallet.
+class DeleteAccountScreen extends StatefulWidget {
+  const DeleteAccountScreen({super.key, required this.api, required this.store, required this.phone});
+  final Api api;
+  final Store store;
+  final String phone;
+
+  @override
+  State<DeleteAccountScreen> createState() => _DeleteAccountScreenState();
+}
+
+class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
+  final _password = TextEditingController();
+  bool _busy = false;
+  bool _askLoss = false;
+  bool _lose = false;
+  String _error = '';
+
+  Future<void> _delete() async {
+    setState(() {
+      _busy = true;
+      _error = '';
+    });
+    try {
+      await widget.api.call('/customer/delete-account', body: {'phone': widget.phone, 'password': _password.text, 'confirmBalance': _lose});
+      await widget.store.write('customer', '');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('Your account has been deleted.'))));
+      Navigator.of(context).pop();
+    } on ApiError catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.message;
+          if (e.code == 'balance_left') _askLoss = true;
+          _busy = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = t('That did not work. Please try again.');
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(t('Delete my account'))),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          Text(t('This removes your name, mobile number and password. Order and wallet records stay without them, because print shops need them for their accounts. Money left in your wallet is lost. This cannot be undone.')),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _password,
+            obscureText: true,
+            decoration: InputDecoration(labelText: t('Your password'), prefixIcon: const Icon(Icons.lock_outline), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
+          ),
+          if (_askLoss) CheckboxListTile(contentPadding: EdgeInsets.zero, value: _lose, onChanged: (v) => setState(() => _lose = v == true), title: Text(t('I understand the money left in my wallet will be lost'))),
+          Problem(_error),
+          const SizedBox(height: 8),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            onPressed: _busy || (_askLoss && !_lose) ? null : _delete,
+            child: Text(t('Delete my account')),
+          ),
+        ]),
+      );
+}

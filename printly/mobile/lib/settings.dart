@@ -182,6 +182,7 @@ class _SettingsTabState extends State<SettingsTab> {
             child: Column(children: [
               _row(Icons.lock_reset, 'Change password', () => _visit(PasswordScreen(api: api, store: store))),
               _row(Icons.logout, 'Sign out', _signOut),
+              _row(Icons.person_remove_outlined, 'Delete my account', () => _visit(DeleteAccountScreen(api: api, store: store, phone: '${_me!['phone']}'))),
             ]),
           ),
         Card(

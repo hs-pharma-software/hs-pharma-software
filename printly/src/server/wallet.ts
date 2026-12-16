@@ -96,6 +96,35 @@ export async function changePassword(db: Db, token: string, input: any) {
   await db.query("DELETE FROM customer_sessions WHERE customer_id=$1 AND token_hash<>$2", [c.id, sha256(token)]);
 }
 
+/**
+ * A customer deletes their own account, from the app or from the website. The name, number and
+ * password go; the orders and wallet lines stay without them so the shops' money still adds up.
+ * Files are already gone once printed. Refused while a print or a top-up is still in progress,
+ * and while money is left unless the person says they accept losing it.
+ */
+export async function deleteAccount(db: Db, input: any, ip: string) {
+  const phone = normalPhone(input?.phone);
+  await rateLimit(db, `cdelete:${sha256(`${ip}|${phone}`)}`, 5, 900);
+  const [c] = await db.query("SELECT id, password_hash FROM customers WHERE phone=$1 AND deleted_at IS NULL", [phone]);
+  const ok = await checkPassword(typeof input?.password === "string" ? input.password : "", c?.password_hash ?? `scrypt$00$${"0".repeat(128)}`);
+  if (!c || !ok) throw new AppError(401, "bad_login", "Wrong number or password.");
+  await db.tx(async (q) => {
+    await q.query("SELECT 1 FROM customers WHERE id=$1 FOR UPDATE", [c.id]);
+    if ((await q.query("SELECT 1 FROM topups WHERE customer_id=$1 AND status='pending'", [c.id])).length) throw conflict("A top-up is still being checked. You can delete your account once it is decided.", "topup_pending");
+    const busy = await q.query(
+      `SELECT 1 FROM orders o WHERE o.customer_id=$1 AND o.pay_state IN ('unpaid','awaiting_cash','verifying','paid')
+         AND EXISTS (SELECT 1 FROM print_jobs j WHERE j.order_id=o.id AND j.state NOT IN ('completed','cancelled','expired')) LIMIT 1`,
+      [c.id],
+    );
+    if (busy.length) throw conflict("A print is still in progress. You can delete your account once it is done.", "order_open");
+    const balance = await balanceOf(q, c.id);
+    if (balance > 0 && input?.confirmBalance !== true) throw conflict(`Your wallet still has Rs ${(balance / 100).toLocaleString("en-PK")}. It is lost when the account is deleted. Confirm to delete anyway.`, "balance_left");
+    await q.query("UPDATE customers SET name='Deleted account', phone=$2, password_hash='deleted', suspended_at=NULL, suspended_note=NULL, deleted_at=now() WHERE id=$1", [c.id, `deleted-${c.id}`]);
+    await q.query("DELETE FROM customer_sessions WHERE customer_id=$1", [c.id]);
+    await q.query("UPDATE topups SET reference='removed-' || id WHERE customer_id=$1 AND status<>'pending'", [c.id]);
+  });
+}
+
 const suspended = () => new AppError(403, "suspended", "This account is suspended. Please contact PrintLey support.");
 
 export async function customerFor(q: Q, token: string) {
