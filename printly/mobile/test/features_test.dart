@@ -9,6 +9,7 @@ import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:printly/api.dart';
 import 'package:printly/customer.dart';
+import 'package:printly/editor.dart';
 import 'package:printly/enhance.dart';
 import 'package:printly/main.dart';
 import 'package:printly/owner.dart';
@@ -148,6 +149,20 @@ void main() {
       expect(renderPicture((bytes, PictureEdit(filter: filter))), isNotEmpty);
     }
     expect(pagesIn(await picturesPdf([bytes, bytes])), 2);
+  });
+
+  test('a page can be turned and cropped before it is saved', () {
+    final bytes = img.encodeJpg(img.Image(width: 200, height: 100), quality: 90);
+    final turned = img.decodeImage(turnPicture((bytes, 1)))!;
+    expect((turned.width, turned.height), (100, 200));
+    final back = img.decodeImage(turnPicture((bytes, 3)))!;
+    expect((back.width, back.height), (100, 200));
+    final cut = img.decodeImage(cropPicture((bytes, 0.25, 0.1, 0.75, 0.6)))!;
+    expect((cut.width, cut.height), (100, 50));
+    expect(pictureRatio(bytes), 2);
+    // A box dragged past the edge stays inside the picture.
+    final edge = img.decodeImage(cropPicture((bytes, 0.9, 0.9, 1.5, 1.5)))!;
+    expect(edge.width, 20);
   });
 
   test('the shop can tell a card copy and a photo sheet from the file name', () {

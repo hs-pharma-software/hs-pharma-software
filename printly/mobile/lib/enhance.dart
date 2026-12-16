@@ -23,6 +23,8 @@ enum PictureFilter {
   auto('Auto enhance'),
   cleanPaper('White paper'),
   clearText('Clear text'),
+  magic('Magic colour'),
+  sharpen('Sharpen'),
   grey('Grey');
 
   const PictureFilter(this.label);
@@ -75,7 +77,7 @@ Uint8List renderPicture((Uint8List, PictureEdit) job) {
   if (edit.turns % 4 != 0) photo = img.copyRotate(photo, angle: 90 * (edit.turns % 4));
 
   final filter = edit.filter;
-  if (filter == PictureFilter.cleanPaper || filter == PictureFilter.clearText) {
+  if (filter == PictureFilter.cleanPaper || filter == PictureFilter.clearText || filter == PictureFilter.magic) {
     final paper = _paper(photo);
     for (final p in photo) {
       final x = (p.x + 0.5) / photo.width, y = (p.y + 0.5) / photo.height;
@@ -85,9 +87,10 @@ Uint8List renderPicture((Uint8List, PictureEdit) job) {
         r = g = b = (0.299 * r + 0.587 * g + 0.114 * b - 100) * 255 / 105;
       } else {
         // A touch of contrast, so faint print stands out from the paper.
-        r = (r - 35) * 255 / 195;
-        g = (g - 35) * 255 / 195;
-        b = (b - 35) * 255 / 195;
+        final low = filter == PictureFilter.magic ? 55 : 35, span = filter == PictureFilter.magic ? 165 : 195;
+        r = (r - low) * 255 / span;
+        g = (g - low) * 255 / span;
+        b = (b - low) * 255 / span;
       }
       p
         ..r = r.round().clamp(0, 255)
@@ -101,7 +104,7 @@ Uint8List renderPicture((Uint8List, PictureEdit) job) {
   photo = adjustPhoto(
     photo,
     null,
-    PhotoEdit(auto: filter == PictureFilter.auto || filter == PictureFilter.grey, sharpen: filter == PictureFilter.auto || filter == PictureFilter.clearText, brightness: edit.brightness, contrast: edit.contrast),
+    PhotoEdit(auto: filter == PictureFilter.auto || filter == PictureFilter.grey, sharpen: filter == PictureFilter.auto || filter == PictureFilter.clearText || filter == PictureFilter.magic || filter == PictureFilter.sharpen, brightness: edit.brightness, contrast: edit.contrast),
   );
   return img.encodeJpg(photo, quality: 90);
 }

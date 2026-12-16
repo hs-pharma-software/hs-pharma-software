@@ -10,6 +10,7 @@ import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'api.dart';
+import 'editor.dart';
 import 'files.dart';
 import 'main.dart';
 import 'pages.dart';
@@ -101,6 +102,31 @@ class _ReadyScreenState extends State<ReadyScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
+  /// Opens the full-view editor on a page and saves the file again with what comes back.
+  Future<void> _edit(int index) async {
+    final pages = _pages;
+    if (pages == null || _busy) return;
+    final edited = await Navigator.push<List<Uint8List>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PageEditorScreen(
+          pages: pages,
+          start: index,
+          retake: (c) async => (await widget.scan(c))?.firstOrNull,
+        ),
+      ),
+    );
+    if (edited == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await file.writeAsBytes(await scanPdf(edited), flush: true);
+      if (mounted) setState(() => _pages = edited);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('That did not work. Please try again.'))));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(t('Ready'))),
@@ -120,9 +146,17 @@ class _ReadyScreenState extends State<ReadyScreen> {
                 scrollDirection: Axis.horizontal,
                 itemCount: pages.length,
                 separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, i) => Image.memory(pages[i], height: 120, cacheHeight: 360, semanticLabel: '${t('Page')} ${i + 1}'),
+                itemBuilder: (_, i) => InkWell(
+                  onTap: () => _edit(i),
+                  child: Stack(children: [
+                    Image.memory(pages[i], height: 120, cacheHeight: 360, semanticLabel: '${t('Page')} ${i + 1}'),
+                    Positioned(left: 4, bottom: 4, child: CircleAvatar(radius: 11, child: Text('${i + 1}', style: const TextStyle(fontSize: 12)))),
+                  ]),
+                ),
               ),
             ),
+            const SizedBox(height: 4),
+            Text(t('Tap a page to edit it'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: _busy ? null : _addPages,
