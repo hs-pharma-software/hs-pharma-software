@@ -181,7 +181,8 @@ async function sourcePages(storage: Storage, doc: Row) {
 
 /** The pages exactly as they will print. */
 async function printedPages(storage: Storage, doc: Row, options: PrintOptions) {
-  return needsCompose(options) ? compose(await sourcePages(storage, doc), options) : storage.get(doc.print_key);
+  // Not rearranged: sent straight from disk, so a big file never sits in memory.
+  return needsCompose(options) ? compose(await sourcePages(storage, doc), options) : storage.open(doc.print_key);
 }
 
 export async function jobDocument(db: Db, storage: Storage, agent: Agent, jobId: string, attemptId: string) {

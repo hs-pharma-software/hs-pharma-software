@@ -12,6 +12,8 @@ export const brand = {
 
 export const limits = {
   maxFileBytes: num("PRINTLY_MAX_FILE_MB", 50) * 1024 * 1024,
+  /** A PDF may be bigger than other files: it goes straight to disk and is never held in memory. */
+  maxBigPdfBytes: num("PRINTLY_MAX_PDF_MB", 120) * 1024 * 1024,
   maxFiles: num("PRINTLY_MAX_FILES", 10),
   maxPages: num("PRINTLY_MAX_PAGES", 200),
   maxCopies: num("PRINTLY_MAX_COPIES", 50),

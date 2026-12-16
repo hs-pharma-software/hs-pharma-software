@@ -6,7 +6,7 @@ import { api, Powered, Problem, rupees, useAction, useLoad } from "../../../ui/c
 import { ANDROID } from "../../../ui/downloads.ts";
 import { CnicCopy } from "../../../ui/cnic.tsx";
 import { Preview } from "../../../ui/preview.tsx";
-import { COMPRESS_ABOVE, MAX_UPLOAD, compressPdf } from "../../../ui/compress-pdf.ts";
+import { COMPRESS_ABOVE, MAX_PDF_UPLOAD, MAX_UPLOAD, compressPdf } from "../../../ui/compress-pdf.ts";
 import { WORDS } from "../../../ui/words.ts";
 import type { Lang } from "../../../ui/words.ts";
 
@@ -101,8 +101,9 @@ export default function Kiosk({ params }: { params: Promise<{ slug: string }> })
         setNote("");
       }
     }
-    // The server takes up to 50 MB; a bigger file would only be cut off and look like a lost connection.
-    if (file.size > MAX_UPLOAD) throw new Error(`${file.name} is ${Math.round(file.size / 1048576)} MB, and PrintLey takes up to ${MAX_UPLOAD / 1048576} MB. Send fewer pages or ask the shop to print it from their computer.`);
+    // The server takes a PDF up to 120 MB and anything else up to 50 MB; a bigger file would only be cut off and look like a lost connection.
+    const most = file.name.toLowerCase().endsWith(".pdf") ? MAX_PDF_UPLOAD : MAX_UPLOAD;
+    if (file.size > most) throw new Error(`${file.name} is ${Math.round(file.size / 1048576)} MB, and PrintLey takes up to ${most / 1048576} MB. Send fewer pages or ask the shop to print it from their computer.`);
     const tk = await getToken();
     const doc = await api<Doc>("/public/documents", { raw: file, headers: { "x-upload-token": tk, "x-file-name": encodeURIComponent(file.name), ...(tag ? { "x-product": tag } : {}) } });
     setDocs((d) => [...d, doc]);

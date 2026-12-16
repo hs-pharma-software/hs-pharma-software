@@ -6,8 +6,8 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
-/// A PDF this big or bigger is made smaller before it is sent.
-const compressAbove = 15 * 1024 * 1024;
+/// A PDF up to the server's big-PDF limit is sent as it is; only a bigger one is made smaller.
+const compressAbove = 120 * 1024 * 1024;
 
 /// How hard to squeeze, gentlest first: picture sharpness in dots per inch and JPG quality.
 /// 200 dpi is still crisp on an A4 sheet; the later steps only run when the file is still too big.

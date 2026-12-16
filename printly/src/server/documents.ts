@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -104,13 +104,74 @@ function readProduct(tag: string, kind: Kind, pages: number | null) {
   return { product: null, count: null };
 }
 
+async function checkRoom(db: Db, session: any) {
+  const [{ n }] = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM documents WHERE session_id=$1 AND deleted_at IS NULL", [session.id]);
+  if (n >= limits.maxFiles) throw bad(`You can add up to ${limits.maxFiles} files at a time.`, "too_many");
+  if ((await db.query("SELECT 1 FROM orders WHERE session_id=$1", [session.id])).length) throw conflict("This order is already placed. Start a new one to add files.");
+}
+
+/** Only one big PDF is opened at a time: the server has little memory. */
+let pageCounting: Promise<unknown> = Promise.resolve();
+
+/** Pages of a PDF on disk, counted in a separate process with its own memory cap. */
+export function countPagesOfFile(path: string): Promise<number> {
+  const run = async () => {
+    const script = join(process.cwd(), "src", "server", "pdf-pages.ts");
+    const out = await new Promise<string>((resolve, reject) =>
+      execFile(process.execPath, ["--max-old-space-size=450", script, path], { timeout: 120_000, killSignal: "SIGKILL", maxBuffer: 4096 }, (e, stdout) => (e ? reject(e) : resolve(stdout))),
+    ).catch(() => "");
+    let answer: { pages?: number; error?: string } = {};
+    try {
+      answer = JSON.parse(out);
+    } catch {
+      throw bad("This PDF is too complex to read. Try the smaller-file option in the app, or save it again with less in it.", "too_complex");
+    }
+    if (answer.error === "encrypted") throw bad("This PDF is password protected. Remove the password and upload it again.", "encrypted");
+    if (!answer.pages || answer.pages < 1) throw bad("This PDF is damaged and can't be read.", "damaged");
+    if (answer.pages > limits.maxPages) throw bad(`A file can have at most ${limits.maxPages} pages.`, "too_long");
+    return answer.pages;
+  };
+  const next = pageCounting.then(run, run);
+  pageCounting = next.catch(() => undefined);
+  return next;
+}
+
+/**
+ * A PDF too big to keep in memory. It was written to a file while it arrived;
+ * only its first bytes are looked at here, and the page count is read by a child process.
+ */
+export async function addBigPdf(db: Db, storage: Storage, token: string, fileName: string, file: string, size: number, tag = "") {
+  const session = await uploadSession(db, token);
+  if (!size) throw bad("That file is empty.");
+  if (size > limits.maxBigPdfBytes) throw bad(`A PDF can be at most ${Math.round(limits.maxBigPdfBytes / 1048576)} MB.`, "too_big");
+  const fh = await open(file, "r");
+  const head = Buffer.alloc(5);
+  try {
+    await fh.read(head, 0, 5, 0);
+  } finally {
+    await fh.close();
+  }
+  if (head.toString() !== "%PDF-") throw bad(`A file can be at most ${Math.round(limits.maxFileBytes / 1048576)} MB. Only a PDF can be bigger.`, "too_big");
+  await checkRoom(db, session);
+  const pages = await countPagesOfFile(file);
+  const id = randomUUID();
+  const key = `docs/${id}/original.pdf`;
+  await storage.putFile(key, file);
+  const name = (fileName || "document").replace(/[\u0000-\u001f\\/]/g, "").slice(-120) || "document";
+  const { product, count } = readProduct(tag, "pdf", pages);
+  const [row] = await db.query(
+    `INSERT INTO documents (id, session_id, branch_id, file_name, kind, size_bytes, status, pages, original_key, print_key, expires_at, product, product_count)
+     VALUES ($1,$2,$3,$4,'pdf',$5,'ready',$6,$7,$7, now() + make_interval(mins => $8), $9, $10) RETURNING *`,
+    [id, session.id, session.branch_id, name, size, pages, key, limits.unpaidMinutes, product, count],
+  );
+  return publicDocument(row);
+}
+
 export async function addDocument(db: Db, storage: Storage, token: string, fileName: string, bytes: Uint8Array, tag = "") {
   const session = await uploadSession(db, token);
   if (!bytes.length) throw bad("That file is empty.");
   if (bytes.length > limits.maxFileBytes) throw bad(`A file can be at most ${Math.round(limits.maxFileBytes / 1048576)} MB.`, "too_big");
-  const [{ n }] = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM documents WHERE session_id=$1 AND deleted_at IS NULL", [session.id]);
-  if (n >= limits.maxFiles) throw bad(`You can add up to ${limits.maxFiles} files at a time.`, "too_many");
-  if ((await db.query("SELECT 1 FROM orders WHERE session_id=$1", [session.id])).length) throw conflict("This order is already placed. Start a new one to add files.");
+  await checkRoom(db, session);
 
   const kind = detectKind(bytes);
   const id = randomUUID();
@@ -158,7 +219,7 @@ export async function listDocuments(db: Db, token: string) {
 export async function previewDocument(db: Db, storage: Storage, token: string, documentId: string) {
   const doc = await sessionDocument(db, token, documentId);
   if (doc.status !== "ready") throw conflict("This file isn't ready yet.");
-  return storage.get(doc.print_key);
+  return storage.open(doc.print_key);
 }
 
 /**

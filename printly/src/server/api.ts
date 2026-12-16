@@ -1,4 +1,10 @@
 /** One router for every API call: takes a web Request, returns a Response. */
+import { randomUUID } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { mkdir, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import * as customersAdmin from "./customers-admin.ts";
 import * as admin from "./admin.ts";
 import * as auth from "./auth.ts";
@@ -39,8 +45,10 @@ function route(method: string, path: string, handler: Handler) {
 }
 
 const ok = { ok: true };
-const pdf = (bytes: Uint8Array) =>
-  new Response(new Uint8Array(bytes), { headers: { "Content-Type": "application/pdf", "Content-Disposition": "inline", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+const pdf = (file: Uint8Array | { stream: ReadableStream<Uint8Array>; size: number }) =>
+  new Response(file instanceof Uint8Array ? new Uint8Array(file) : file.stream, {
+    headers: { "Content-Type": "application/pdf", "Content-Disposition": "inline", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...(file instanceof Uint8Array ? {} : { "Content-Length": String(file.size) }) },
+  });
 
 async function readBytes(req: Request, max: number) {
   if (Number(req.headers.get("content-length") ?? 0) > max) throw bad("That file is too big.", "too_big");
@@ -52,6 +60,28 @@ async function readBytes(req: Request, max: number) {
     chunks.push(chunk);
   }
   return new Uint8Array(Buffer.concat(chunks));
+}
+
+/** A big upload goes to a file as it arrives, so it is never held in memory. */
+async function readToFile(req: Request, max: number) {
+  if (Number(req.headers.get("content-length") ?? 0) > max) throw bad("That file is too big.", "too_big");
+  const dir = join(process.env.PRINTLY_STORAGE_DIR || join(process.cwd(), "data", "files"), ".incoming");
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, randomUUID());
+  let size = 0;
+  const counter = new Transform({
+    transform(chunk, _enc, done) {
+      size += chunk.length;
+      done(size > max ? bad("That file is too big.", "too_big") : null, chunk);
+    },
+  });
+  try {
+    await pipeline(Readable.fromWeb((req.body ?? new Blob([]).stream()) as never), counter, createWriteStream(path, { mode: 0o600 }));
+  } catch (e) {
+    await rm(path, { force: true });
+    throw e;
+  }
+  return { path, size };
 }
 
 // Customers
@@ -90,7 +120,19 @@ route("POST", "/public/documents", async (c) => {
   } catch {
     /* keep it as sent */
   }
-  return documents.addDocument(c.db, c.storage, token, name, await readBytes(c.req, limits.maxFileBytes), c.header("x-product"));
+  const length = c.req.headers.get("content-length");
+  if (length !== null && Number(length) <= limits.maxFileBytes) {
+    return documents.addDocument(c.db, c.storage, token, name, await readBytes(c.req, limits.maxFileBytes), c.header("x-product"));
+  }
+  // Possibly a big PDF: written to disk while it arrives.
+  const file = await readToFile(c.req, limits.maxBigPdfBytes);
+  try {
+    // The length wasn't announced and it turned out small: the ordinary way.
+    if (file.size <= limits.maxFileBytes) return await documents.addDocument(c.db, c.storage, token, name, new Uint8Array(await readFile(file.path)), c.header("x-product"));
+    return await documents.addBigPdf(c.db, c.storage, token, name, file.path, file.size, c.header("x-product"));
+  } finally {
+    await rm(file.path, { force: true });
+  }
 });
 route("GET", "/public/documents/:id/preview", async (c) => pdf(await documents.previewDocument(c.db, c.storage, c.header("x-upload-token"), c.params[0])));
 route("POST", "/public/documents/:id/shop-print", async (c) => documents.setShopPrints(c.db, c.header("x-upload-token"), c.params[0], (await c.body()).on === true));

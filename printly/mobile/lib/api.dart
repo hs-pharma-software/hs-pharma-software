@@ -25,15 +25,20 @@ class Api {
   /// What one file can weigh. The same number the server and its web front door allow.
   static const maxUploadBytes = 50 * 1024 * 1024;
 
+  /// A PDF may be bigger: the server writes it straight to disk.
+  static const maxPdfBytes = 120 * 1024 * 1024;
+
   Api({http.Client? client, this.base = serverUrl}) : _http = client ?? http.Client();
   final http.Client _http;
   final String base;
 
   Future<dynamic> call(String path, {Object? body, Uint8List? bytes, Map<String, String> headers = const {}, String? method}) async {
-    // The server takes up to 50 MB; a bigger file would only be cut off and look like a lost connection.
-    if (bytes != null && bytes.length > maxUploadBytes) {
+    // The server takes a PDF up to 120 MB and anything else up to 50 MB; a bigger file would only be cut off and look like a lost connection.
+    final isPdf = bytes != null && bytes.length > 4 && bytes[0] == 0x25 && bytes[1] == 0x50 && bytes[2] == 0x44 && bytes[3] == 0x46;
+    final most = isPdf ? maxPdfBytes : maxUploadBytes;
+    if (bytes != null && bytes.length > most) {
       final mb = (bytes.length / 1048576).toStringAsFixed(0);
-      throw ApiError('This file is $mb MB, and PrintLey takes up to ${maxUploadBytes ~/ 1048576} MB. Make the PDF smaller (compress it or send fewer pages) and try again.', 'too_big', 413);
+      throw ApiError('This file is $mb MB, and PrintLey takes up to ${most ~/ 1048576} MB. Make the PDF smaller (compress it or send fewer pages) and try again.', 'too_big', 413);
     }
     final verb = method ?? (body != null || bytes != null ? 'POST' : 'GET');
     final request = http.Request(verb, Uri.parse('$base/api$path'))..headers.addAll(headers);

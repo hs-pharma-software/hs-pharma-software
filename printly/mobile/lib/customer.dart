@@ -298,7 +298,7 @@ class _ShopScreenState extends State<ShopScreen> {
     if (name.toLowerCase().endsWith('.pdf') && bytes.length >= compressAbove) {
       if (mounted) setState(() => _note = t('Making the file smaller…'));
       try {
-        final smaller = await compressPdf(bytes, target: Api.maxUploadBytes * 9 ~/ 10, onPage: (n) {
+        final smaller = await compressPdf(bytes, target: Api.maxPdfBytes * 9 ~/ 10, onPage: (n) {
           if (mounted) setState(() => _note = '${t('Making the file smaller…')} $n');
         });
         if (smaller != null) bytes = smaller;
