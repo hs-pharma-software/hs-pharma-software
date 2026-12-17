@@ -1,4 +1,4 @@
-import { ArrowRight, Banknote, BellRing, Check, ChevronDown, Download, FileUp, Languages, Monitor, PackageCheck, Printer, QrCode, ReceiptText, ShieldCheck, SlidersHorizontal, Smartphone, Trash2, Wallet, Zap } from "lucide-react";
+import { ArrowRight, Banknote, BellRing, Check, ChevronDown, Download, FileUp, FileText, Image as ImageIcon, Languages, MessageCircle, Monitor, PackageCheck, Printer, QrCode, ReceiptText, ScanLine, ShieldCheck, SlidersHorizontal, Smartphone, Trash2, Wallet, Wifi, WifiOff, Zap } from "lucide-react";
 import { Header } from "../ui/client.tsx";
 import { ANDROID, WINDOWS } from "../ui/downloads.ts";
 import { Plans } from "../ui/plans.tsx";
@@ -23,6 +23,49 @@ const FEATURES = [
   { title: "English and Urdu", text: "Customers choose the language they are comfortable with.", Icon: Languages },
 ];
 
+const OFFLINE = [
+  { title: "Same Wi-Fi, no internet needed", text: "Send a file from the phone straight to the shop computer over the shop's own Wi-Fi. Pair once by scanning a code.", Icon: WifiOff },
+  { title: "Files up to 500 MB", text: "Big PDFs go across in small pieces, so a long file does not have to arrive in one go.", Icon: FileUp },
+  { title: "Cut off? Carry on", text: "If the Wi-Fi drops, the transfer pauses and resumes from where it stopped. You can also cancel or start again.", Icon: Wifi },
+  { title: "Counted later", text: "Jobs printed without internet are reported to your dashboard when the shop is back online.", Icon: ReceiptText },
+];
+
+const TOOLS = [
+  { group: "Print a file", Icon: Printer, items: ["Open a PDF, picture or Word file", "Turn, crop and add text", "Page thumbnails load as you scroll", "Print on the paper you choose"] },
+  { group: "Photos", Icon: ImageIcon, items: ["Passport, ID and visa photo sheets", "Collages and photo sheets up to A4", "Enhance, crop and rotate pictures", "Compress or convert JPG"] },
+  { group: "PDF tools", Icon: FileText, items: ["Merge, split, organize and crop", "Compress, protect and unlock", "Sign, watermark and number pages", "Fill in forms, convert to Word or pictures"] },
+  { group: "Scan & read", Icon: ScanLine, items: ["Scan from the shop scanner", "Clean up, crop and save as PDF", "OCR: read the words in a scan", "Save a web page as PDF"] },
+];
+
+/** A drawn picture of the Shop computer's live queue, with made-up jobs. */
+function Workspace() {
+  const rows = [
+    { name: "Assignment.pdf", from: "Phone · nearby Wi-Fi", state: "Waiting", cls: "warn", act: "Release to Print" },
+    { name: "Order K7P2", from: "Online order · paid", state: "Ready", cls: "good", act: "Release to Print" },
+    { name: "Photos 4x6.pdf", from: "Phone · receiving 62%", state: "Receiving", cls: "", act: "" },
+  ];
+  return (
+    <div className="ws-demo" role="img" aria-label="The PrintLey Shop window: a left menu, quick actions and a live print queue">
+      <div className="wsd-bar"><strong>PrintLey Shop</strong><span className="tag good dot">Printer ready</span></div>
+      <div className="wsd-body">
+        <ul className="wsd-menu" aria-hidden>
+          <li className="on">Overview</li><li>Print queue</li><li>Print a file</li><li>Tools</li><li>Printers</li>
+        </ul>
+        <div className="wsd-main" aria-hidden>
+          <div className="wsd-quick"><span>Open File</span><span>Receive from Mobile</span><span>Scan</span><span>Passport Photos</span></div>
+          {rows.map((r) => (
+            <div className="wsd-row" key={r.name}>
+              <span><strong>{r.name}</strong><small>{r.from}</small></span>
+              <span className={`tag ${r.cls}`}>{r.state}</span>
+              {r.act ? <span className="wsd-act">{r.act}</span> : <span className="wsd-bar2"><i /></span>}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const WHO = [
   { name: "The customer", before: "Waits for the shopkeeper, sends files on WhatsApp or hands over a USB, then explains the settings twice.", after: "Scans, uploads, chooses, pays and collects. The price is known before paying." },
   { name: "The shop owner", before: "Downloads files from chats, counts pages, works out prices and looks for change.", after: "Sets prices once, taps Paid & Print, and reads the day's total on one screen." },
@@ -33,6 +76,7 @@ const FAQ = [
   { q: "Do customers have to install the app?", a: "No. Scanning the shop's QR with the phone camera opens the page in the browser. The Android app is there for people who print often, and for shop owners who want to confirm payments on the move." },
   { q: "What does a shop need?", a: "A Windows computer, the printer you already own, internet, and the free PrintLey Shop program. Everything it needs to print is included." },
   { q: "How does the money reach me?", a: "Cash is paid at your counter. For online transfers, customers pay your own JazzCash, Easypaisa or bank account and you confirm it before printing." },
+  { q: "Can customers print if the internet is down?", a: "Yes, with the Android app. The phone and the shop computer must be on the same Wi-Fi. Files up to 500 MB are sent in pieces and carry on if the connection drops. The job is added to your dashboard when the shop is online again." },
   { q: "What happens to a customer's file?", a: "It is deleted as soon as it has printed. Uploads that are never paid for are deleted after 30 minutes." },
   { q: "What if the printer or the computer is off?", a: "The paid job waits in the queue and your dashboard shows the printer is offline. A job that cannot be printed within 24 hours is marked for refund." },
 ];
@@ -58,7 +102,7 @@ function Downloads() {
 export default function Home() {
   return (
     <>
-      <Header right={<><a className="nav-link hide-sm" href="#how">How it works</a><a className="nav-link hide-sm" href="#download">Download</a><a className="nav-link hide-sm" href="#pricing">Pricing</a><a className="nav-link" href="/login">Sign in</a><a className="button hide-sm" href="/signup">Register your shop</a></>} />
+      <Header right={<><a className="nav-link hide-sm" href="#how">How it works</a><a className="nav-link hide-sm" href="#shop">The Shop app</a><a className="nav-link hide-sm" href="#offline">Offline</a><a className="nav-link hide-sm" href="#download">Download</a><a className="nav-link hide-sm" href="#pricing">Pricing</a><a className="nav-link" href="/login">Sign in</a><a className="button hide-sm" href="/signup">Register your shop</a></>} />
       <main>
         <div className="hero-band">
           <section className="wrap hero">
@@ -121,6 +165,60 @@ export default function Home() {
           </div>
         </section>
 
+        <section className="wrap section" id="shop">
+          <div className="split">
+            <div>
+              <span className="pill"><Monitor size={16} aria-hidden /> PrintLey Shop for Windows</span>
+              <h2 className="left">One window for the whole counter</h2>
+              <p className="muted lead2">A menu on the left that folds away on small screens, four quick actions at the top, and a live queue where every job waits for your tap.</p>
+              <ul className="ticks col">
+                <li><Check size={18} aria-hidden /> Open File, Receive from Mobile, Scan and Passport Photos in one tap</li>
+                <li><Check size={18} aria-hidden /> Online orders, phone transfers and nearby files in the same queue</li>
+                <li><Check size={18} aria-hidden /> Release to Print starts the printer you chose</li>
+                <li><Check size={18} aria-hidden /> Fits a 1366 x 768 laptop, even at 125% scaling</li>
+              </ul>
+            </div>
+            <Workspace />
+          </div>
+        </section>
+
+        <section className="band" id="offline">
+          <div className="wrap section">
+            <h2>Print even when the internet is down</h2>
+            <p className="sub">Customers with the Android app can send files to the shop computer over the shop's Wi-Fi.</p>
+            <div className="grid features">
+              {OFFLINE.map(({ title, text, Icon }) => (
+                <div className="card" key={title}>
+                  <span className="icon-chip solid"><Icon size={22} aria-hidden /></span>
+                  <h3>{title}</h3>
+                  <p className="muted">{text}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="wrap section" id="tools">
+          <h2>Tools the counter uses every day</h2>
+          <p className="sub">Built into PrintLey Shop, so there is nothing else to install.</p>
+          <div className="grid tools">
+            {TOOLS.map(({ group, Icon, items }) => (
+              <div className="card" key={group}>
+                <span className="icon-chip"><Icon size={22} aria-hidden /></span>
+                <h3>{group}</h3>
+                <ul className="mini">{items.map((i) => <li key={i}><Check size={15} aria-hidden /> {i}</li>)}</ul>
+              </div>
+            ))}
+          </div>
+          <div className="card wa">
+            <span className="icon-chip good"><MessageCircle size={22} aria-hidden /></span>
+            <div>
+              <h3>WhatsApp beside your queue</h3>
+              <p className="muted">Link your own WhatsApp by scanning its QR inside the Shop window. A file saved from a chat opens straight in the right tool, ready to print.</p>
+            </div>
+          </div>
+        </section>
+
         <section className="wrap section">
           <h2>Less waiting for everyone</h2>
           <div className="grid who">
@@ -142,14 +240,14 @@ export default function Home() {
             <div className="card">
               <span className="icon-chip solid"><Smartphone size={22} aria-hidden /></span>
               <h3>PrintLey for Android</h3>
-              <p className="muted">Scan a shop, send files and follow your print. Shop owners confirm payments and start prints from anywhere.</p>
+              <p className="muted">Scan a shop, send files and follow your print, also over the shop Wi-Fi without internet. Shop owners confirm payments and start prints from anywhere.</p>
               <a className="button wide" href={ANDROID.file} download><Download size={18} aria-hidden /> Download APK</a>
               <p className="fine">Version {ANDROID.version}{ANDROID.size && ` · ${ANDROID.size}`} · {ANDROID.needs}. Your phone will ask you to allow installing from your browser.</p>
             </div>
             <div className="card">
               <span className="icon-chip solid"><Monitor size={22} aria-hidden /></span>
               <h3>PrintLey Shop for Windows</h3>
-              <p className="muted">Sits on the shop computer, finds your printers and prints paid jobs. Choose which printer does black and white and which does colour.</p>
+              <p className="muted">Sits on the shop computer, finds your printers and prints paid jobs, with a live queue, scan, photo and PDF tools. Choose which printer does black and white and which does colour.</p>
               <a className="button wide" href={WINDOWS.file} download><Download size={18} aria-hidden /> Download for Windows</a>
               <p className="fine">Version {WINDOWS.version} · {WINDOWS.size} · {WINDOWS.needs}. Windows may warn about a new publisher: choose More info, then Run anyway.</p>
             </div>
@@ -185,6 +283,7 @@ export default function Home() {
         <div className="wrap">
           <img src="/brand/logo.png" alt="PrintLey by Mavin. Scan, Pay, Print" width={150} height={154} />
           <div className="row">
+            <a className="nav-link" href="#shop">The Shop app</a>
             <a className="nav-link" href="#download">Download</a>
             <a className="nav-link" href="/pricing">Pricing</a>
             <a className="nav-link" href="/signup">Register</a>
