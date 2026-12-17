@@ -155,6 +155,7 @@ export function studio(root: HTMLElement) {
   // ── Showing ──
 
   let shown = 0;
+  let stageReady = true;
   function show(list = false) {
     intro.hidden = project.pages.length > 0;
     editor.hidden = !project.pages.length;
@@ -171,8 +172,9 @@ export function studio(root: HTMLElement) {
 
   async function drawStage() {
     const mine = ++shown;
+    stageReady = false;
     const p = project.pages[at];
-    if (!p) return;
+    if (!p) { stageReady = true; return; }
     const layer = h("div", { className: "layer" });
     let canvas: HTMLCanvasElement;
     if (view === "page") {
@@ -188,6 +190,7 @@ export function studio(root: HTMLElement) {
       paperLayer(layer, p, canvas);
     }
     sheet.replaceChildren(canvas, layer);
+    stageReady = true;
   }
 
   // The page on the paper chosen for printing.
@@ -379,18 +382,45 @@ export function studio(root: HTMLElement) {
 
   // ── The list of pages ──
 
+  // Thumbnails are drawn one at a time, the page on screen first, so the editor stays responsive on big files.
+  const thumbQueue: HTMLElement[] = [];
+  let thumbBusy = false;
+  const idle = () => new Promise<void>((r) => setTimeout(r, 16));
+  async function thumbNext() {
+    if (thumbBusy) return;
+    thumbBusy = true;
+    try {
+      let waited = 0;
+      while (thumbQueue.length) {
+        // Wait (at most about 3 s) for the open page to be drawn first.
+        if (!stageReady && waited++ < 180) { await idle(); continue; }
+        waited = 0;
+        // The one nearest the open page goes first.
+        thumbQueue.sort((a, b) => Math.abs(Number(a.dataset.n) - at) - Math.abs(Number(b.dataset.n) - at));
+        const el = thumbQueue.shift()!;
+        const p = project.pages[Number(el.dataset.n)];
+        if (!p || !el.isConnected) continue;
+        const frame = el.querySelector(".frame");
+        if (!frame) continue;
+        try { frame.replaceChildren(await compose(project, p, 260, 260)); } catch { /* the page stays as a dot until it is drawn again */ }
+        await idle();
+      }
+    } finally { thumbBusy = false; }
+  }
   const watching = new IntersectionObserver((entries) => {
     for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      watching.unobserve(entry.target);
       const el = entry.target as HTMLElement;
-      const p = project.pages[Number(el.dataset.n)];
-      if (p) void compose(project, p, 260, 260).then((c) => el.querySelector(".frame")!.replaceChildren(c));
+      if (entry.isIntersecting) {
+        watching.unobserve(el);
+        thumbQueue.push(el);
+      }
     }
-  });
+    void thumbNext();
+  }, { rootMargin: "200px" });
 
   function drawList() {
     watching.disconnect();
+    thumbQueue.length = 0;
     let dragging = -1;
     thumbs.replaceChildren(
       ...project.pages.map((p, n) => {

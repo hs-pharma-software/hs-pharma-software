@@ -96,10 +96,17 @@ export async function pagesOf(source: Source, id: number): Promise<PageState[]> 
     const fit = Math.min(72 / 150, Math.max(A4[0], A4[1]) / Math.max(width, height));
     return [fresh(0, width * fit, height * fit)];
   }
+  // Sizes are read in groups, so a long file opens without waiting for each page in turn.
   const pages: PageState[] = [];
-  for (let i = 1; i <= source.doc.numPages; i++) {
-    const { width, height } = (await source.doc.getPage(i)).getViewport({ scale: 1 });
-    pages.push(fresh(i - 1, width, height));
+  const total = source.doc.numPages;
+  for (let from = 1; from <= total; from += 24) {
+    const group = await Promise.all(Array.from({ length: Math.min(24, total - from + 1) }, async (_, k) => {
+      const page = await source.doc.getPage(from + k);
+      const { width, height } = page.getViewport({ scale: 1 });
+      page.cleanup?.();
+      return fresh(from + k - 1, width, height);
+    }));
+    pages.push(...group);
   }
   return pages;
 }
