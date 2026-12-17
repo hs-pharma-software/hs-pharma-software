@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +8,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'lan.dart';
 import 'lan_net.dart';
 import 'lan_store.dart';
+import 'lan_upload.dart';
 import 'main.dart';
 import 'store.dart';
 import 'words.dart';
@@ -60,7 +60,7 @@ class _LanScreenState extends State<LanScreen> {
   /// Asks each computer about the jobs it has, without waking Wi-Fi more than needed.
   Future<void> _refresh() async {
     if (_busy || !mounted) return;
-    final open = _jobs.where((j) => !lanStateFinal(j.state) && j.state != 'sending').toList();
+    final open = _jobs.where((j) => !lanStateFinal(j.state) && !const {'sending', 'paused', 'restart'}.contains(j.state)).toList();
     if (open.isEmpty) return;
     _busy = true;
     try {
@@ -164,6 +164,8 @@ class _LanScreenState extends State<LanScreen> {
   }
 
   // ── Sending ──
+  final Set<String> _stop = {};
+
   Future<void> _sendFile() async {
     final station = _chosen;
     if (station == null) return;
@@ -171,55 +173,142 @@ class _LanScreenState extends State<LanScreen> {
     final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf']);
     if (picked.isEmpty) return;
     final file = picked.first;
-    final Uint8List bytes = await file.readAsBytes();
-    if (bytes.length > lanMaxBytes) return _say('That file is bigger than ${lanMaxBytes ~/ 1024 ~/ 1024} MB. Send a smaller one.');
-    if (bytes.length < 8 || String.fromCharCodes(bytes.take(5)) != '%PDF-') return _say('Only PDF files can be sent this way.');
+    final size = file.lengthSync() ?? await file.length() ?? 0;
+    if (size > lanMaxBytes) return _say('That file is bigger than ${lanMaxBytes ~/ 1000000} MB (${lanBytes(size)}). Send a smaller one.');
+    if (size < 8) return _say('That file is empty.');
+    final head = <int>[];
+    await for (final c in file.readAsByteStream()) {
+      head.addAll(c);
+      if (head.length >= 5) break;
+    }
+    if (String.fromCharCodes(head.take(5)) != '%PDF-') return _say('Only PDF files can be sent this way.');
     if (!mounted) return;
     final options = await showModalBottomSheet<Map<String, String>>(context: context, isScrollControlled: true, builder: (_) => _Options(name: file.name));
     if (options == null) return;
     final id = newJobId();
-    final job = LanJob(id: id, stationId: station.id, name: file.name, options: options, path: await _lan.keepFile(id, bytes));
-    setState(() => _jobs = [job, ..._jobs]);
+    final job = LanJob(id: id, stationId: station.id, name: file.name, options: options, path: '', detail: 'Getting the file ready…', size: size);
+    job.running = true;
+    setState(() { _jobs = [job, ..._jobs]; _message = ''; });
+    try {
+      // The file is copied (and its checksum worked out) a piece at a time, so a big file needs no more memory than a small one.
+      final kept = await keepStreamed(_lan, id, file.readAsByteStream());
+      final copy = LanJob(id: id, stationId: station.id, name: file.name, options: options, path: kept.path, size: kept.size, sha: kept.sha);
+      _jobs = [copy, ..._jobs.where((j) => j.id != id)];
+    } on LanError catch (e) {
+      _jobs = _jobs.where((j) => j.id != id).toList();
+      if (mounted) setState(() {});
+      return _say(e.message);
+    }
     await _lan.saveJobs(_jobs);
-    await _transmit(job);
+    await _transmit(_jobs.firstWhere((j) => j.id == id));
   }
 
-  /// Sends (or sends again) a job under its own number. The computer returns what it already has for a number it has seen.
-  Future<void> _transmit(LanJob job) async {
+  /// Sends (or carries on sending) a job under its own number. The computer says where it has got to, so only what is missing travels.
+  Future<void> _transmit(LanJob job, {bool restart = false}) async {
     final s = _station(job.stationId);
-    if (s == null) return;
-    setState(() { _busy = true; _message = ''; });
+    if (s == null || job.running) return;
+    _stop.remove(job.id);
+    job.running = true;
+    job.state = 'sending';
+    job.detail = 'Connecting…';
+    if (restart) job.sent = 0;
+    if (mounted) setState(() => _message = '');
+    var attempt = 0;
     try {
-      final bytes = await File(job.path).readAsBytes();
-      await LanNet.onWifi(() async {
-        final link = await connectTo(s);
-        final r = await link.send(s, job.id, bytes, job.name, job.options);
-        job.state = r['state'] as String;
-        job.detail = (r['detail'] as String?) ?? '';
-      });
+      while (true) {
+        try {
+          await LanNet.onWifi(() async {
+            final link = await connectTo(s);
+            Map<String, dynamic> r;
+            if (link.version >= 2) {
+              var last = DateTime.now();
+              r = await uploadJob(link, s, job, restart: restart && attempt == 0, cancelled: () => _stop.contains(job.id), onProgress: (p) {
+                job.speed = p.bytesPerSecond;
+                job.sent = p.sent;
+                job.detail = '';
+                final now = DateTime.now();
+                if (mounted && now.difference(last).inMilliseconds > 250) { last = now; setState(() {}); }
+              });
+            } else {
+              if (job.size > lanLegacyMaxBytes) throw LanError("This computer's PrintLey Shop is an older one and takes files up to ${lanLegacyMaxBytes ~/ 1024 ~/ 1024} MB. Update PrintLey Shop on it to send bigger files.");
+              final bytes = await File(job.path).readAsBytes();
+              r = await link.send(s, job.id, bytes, job.name, job.options);
+            }
+            job.state = r['state'] as String;
+            job.detail = (r['detail'] as String?) ?? '';
+            job.sent = job.size;
+          });
+          break;
+        } on LanError catch (e) {
+          if (e.unreachable && attempt < 2 && !_stop.contains(job.id)) {
+            attempt++;
+            job.detail = 'Wi-Fi was interrupted. Trying again…';
+            if (mounted) setState(() {});
+            await Future<void>.delayed(const Duration(seconds: 3));
+            continue;
+          }
+          rethrow;
+        }
+      }
+    } on LanCancelled {
+      await _finishCancel(job, s);
+    } on LanRestart catch (e) {
+      job.state = 'restart';
+      job.detail = e.message;
+      job.sent = 0;
     } on LanError catch (e) {
-      job.state = 'sending';
-      job.detail = e.unreachable ? "Waiting for the computer. Tap Send again when you're on its Wi-Fi." : e.message;
-      if (!e.unreachable) { job.state = 'needs_attention'; }
+      if (e.unreachable) {
+        job.state = 'paused';
+        job.detail = job.size > 0 ? 'Stopped at ${(job.sent * 100 / job.size).floor()}%. Tap Resume when you are on the shop\'s Wi-Fi.' : "Waiting for the computer. Tap Resume when you're on its Wi-Fi.";
+      } else {
+        job.state = 'needs_attention';
+        job.detail = e.message;
+      }
       _say(e.message);
     } finally {
+      job.running = false;
+      job.speed = 0;
+      _stop.remove(job.id);
       await _lan.saveJobs(_jobs);
       await _lan.saveStations(_stations);
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() {});
     }
+  }
+
+  /// Stops a send and asks the computer to throw away what it received.
+  Future<void> _finishCancel(LanJob job, Station s) async {
+    try {
+      await LanNet.onWifi(() async {
+        final link = await connectTo(s);
+        await link.dropUpload(s, job.id);
+      });
+    } on LanError {
+      // It tidies forgotten partial files by itself.
+    }
+    job.state = 'cancelled';
+    job.detail = 'Cancelled';
+    await _lan.dropFile(job);
   }
 
   Future<void> _cancel(LanJob job) async {
     final s = _station(job.stationId);
     if (s == null) return;
-    try {
-      await LanNet.onWifi(() async {
-        final link = await connectTo(s);
-        final r = await link.cancel(s, job.id);
-        job.state = r['state'] as String;
-      });
-    } on LanError catch (e) {
-      _say(e.message);
+    if (job.running) {
+      setState(() => _stop.add(job.id)); // the sending loop stops at the next piece and tidies up
+      return;
+    }
+    if (const {'paused', 'restart', 'sending'}.contains(job.state)) {
+      await _finishCancel(job, s);
+    } else {
+      try {
+        await LanNet.onWifi(() async {
+          final link = await connectTo(s);
+          final r = await link.cancel(s, job.id);
+          job.state = r['state'] as String;
+        });
+      } on LanError catch (e) {
+        _say(e.message);
+      }
     }
     await _lan.saveJobs(_jobs);
     if (mounted) setState(() {});
@@ -278,11 +367,19 @@ class _LanScreenState extends State<LanScreen> {
               Chip(label: Text(lanStateLabel(j.state)), backgroundColor: j.state == 'printed' ? Colors.green.shade100 : j.state == 'needs_attention' ? Colors.orange.shade100 : null),
             ]),
             Text('${_station(j.stationId)?.name ?? 'Computer'} · ${j.options['copies']} ${j.options['copies'] == '1' ? 'copy' : 'copies'}${j.options['colour'] == '1' ? ' · colour' : ''}${j.options['pay'] == 'online' ? ' · online payment' : ''}'),
+            if (j.running && j.size > 0 && j.state == 'sending') ...[
+              const SizedBox(height: 6),
+              LinearProgressIndicator(value: j.sent == 0 ? null : j.sent / j.size, semanticsLabel: 'Sending ${j.name}'),
+              Text('${lanBytes(j.sent)} of ${lanBytes(j.size)} · ${(j.sent * 100 / j.size).floor()}%${j.speed > 0 ? ' · ${lanSpeed(j.speed)}' : ''}', style: Theme.of(context).textTheme.bodySmall),
+            ] else if (const {'paused', 'restart'}.contains(j.state) && j.size > 0)
+              Text('${lanBytes(j.sent)} of ${lanBytes(j.size)} · ${(j.sent * 100 / j.size).floor()}%', style: Theme.of(context).textTheme.bodySmall),
             if (j.detail.isNotEmpty) Text(j.detail, style: Theme.of(context).textTheme.bodySmall),
             Wrap(spacing: 8, children: [
-              if (j.state == 'sending' || j.state == 'needs_attention' && j.detail.startsWith("Can't")) TextButton(onPressed: _busy ? null : () => _transmit(j), child: Text(t('Send again'))),
-              if (const {'awaiting_approval', 'queued', 'on_hold_payment'}.contains(j.state)) TextButton(onPressed: () => _cancel(j), child: Text(t('Cancel'))),
-              if (lanStateFinal(j.state) || j.state == 'sending') TextButton(onPressed: () => _forget(j), child: Text(t('Remove'))),
+              if (!j.running && (j.state == 'paused' || j.state == 'sending')) TextButton(onPressed: () => _transmit(j), child: Text(t('Resume'))),
+              if (!j.running && j.state == 'restart') TextButton(onPressed: () => _transmit(j, restart: true), child: Text(t('Restart'))),
+              if (!j.running && j.state == 'needs_attention' && j.path.isNotEmpty && j.detail.startsWith("Can't")) TextButton(onPressed: () => _transmit(j), child: Text(t('Send again'))),
+              if ((j.running && j.path.isNotEmpty) || const {'awaiting_approval', 'queued', 'on_hold_payment', 'paused', 'restart'}.contains(j.state)) TextButton(onPressed: _stop.contains(j.id) ? null : () => _cancel(j), child: Text(_stop.contains(j.id) ? t('Cancelling…') : t('Cancel'))),
+              if (!j.running && (lanStateFinal(j.state) || const {'sending', 'paused', 'restart'}.contains(j.state))) TextButton(onPressed: () => _forget(j), child: Text(t('Remove'))),
             ]),
           ]))),
       ]),

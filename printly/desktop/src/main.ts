@@ -181,7 +181,7 @@ const handlers: Record<string, (value: any) => Promise<unknown>> = {
     const printers = await windowsDriver.listPrinters().catch(() => []);
     return {
       enabled: c.enabled, running: lan.running(), printer: c.printer, mode: c.mode, station: c.stationName, port: LAN_PORT, addresses: lanAddresses(), firewall: await firewallOpen(),
-      printers: printers.map((p) => ({ name: p.systemName, health: p.health })), devices: lan.devices(), fingerprint: c.fingerprint?.slice(0, 16) ?? "",
+      printers: printers.map((p) => ({ name: p.systemName, health: p.health })), devices: lan.devices(), uploads: lan.uploads(), fingerprint: c.fingerprint?.slice(0, 16) ?? "",
       jobs: lan.jobs().slice(0, 60).map((j) => ({ id: j.id, state: j.state, detail: j.detail, name: j.fileName, from: j.deviceName, copies: j.options.copies, colour: j.options.colour, duplex: j.options.duplex, pay: j.pay, cash: j.cash, at: j.at })),
     };
   },

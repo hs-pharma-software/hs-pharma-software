@@ -108,6 +108,10 @@ async function lanRefresh() {
   $("lan-state").textContent = !s.running ? "Not running." : !s.printer ? "Choose a printer to be ready." : `Ready on ${s.addresses.join(", ") || "no network found"} · printing to ${s.printer}${printer && printer.health !== "ready" ? ` (${HEALTH[printer.health] ?? printer.health})` : ""}`;
   if (pairUntil && Date.now() > pairUntil) { pairUntil = 0; $("lan-qr").hidden = true; }
   else if (pairUntil) $("lan-left").textContent = `${Math.max(0, Math.ceil((pairUntil - Date.now()) / 1000))} seconds`;
+  const mb = (n) => `${(n / 1e6).toFixed(n >= 1e8 ? 0 : 1)} MB`;
+  const arriving = s.uploads ?? [];
+  $("lan-uploads-box").hidden = !arriving.length;
+  $("lan-uploads").replaceChildren(...arriving.map((u) => el("li", {}, el("div", {}, el("strong", { textContent: u.name || "PDF" }), el("small", { textContent: `${u.from} · ${mb(u.received)} of ${mb(u.size)} · ${Math.floor((u.received * 100) / u.size)}% · ${u.live ? "receiving" : "waiting for the phone to carry on"}` }), el("progress", { max: u.size, value: u.received, style: "width:100%" })), el("span", { className: `tag ${u.live ? "good" : "warn"}`, textContent: u.live ? "Receiving" : "Paused" }))));
   const key = JSON.stringify([s.devices, s.jobs]);
   if (key === lanDrawn || document.activeElement?.closest?.("#lan-jobs")) return;
   lanDrawn = key;

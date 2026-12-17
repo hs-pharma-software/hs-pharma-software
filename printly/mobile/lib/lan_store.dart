@@ -8,13 +8,21 @@ import 'store.dart';
 
 /// A job this phone sent (or is sending) to a computer.
 class LanJob {
-  LanJob({required this.id, required this.stationId, required this.name, required this.options, required this.path, this.state = 'sending', this.detail = '', DateTime? at}) : at = at ?? DateTime.now();
+  LanJob({required this.id, required this.stationId, required this.name, required this.options, required this.path, this.state = 'sending', this.detail = '', DateTime? at, this.size = 0, this.sha = '', this.sent = 0}) : at = at ?? DateTime.now();
   final String id, stationId, name, path;
   final Map<String, String> options;
   String state, detail;
   final DateTime at;
 
-  Map<String, dynamic> toJson() => {'id': id, 'station': stationId, 'name': name, 'options': options, 'path': path, 'state': state, 'detail': detail, 'at': at.toIso8601String()};
+  /// Size and checksum of the kept file, and how much of it the computer has confirmed, so a send can carry on where it stopped.
+  int size, sent;
+  String sha;
+
+  /// Only while a send is running on this screen.
+  double speed = 0;
+  bool running = false;
+
+  Map<String, dynamic> toJson() => {'id': id, 'station': stationId, 'name': name, 'options': options, 'path': path, 'state': state, 'detail': detail, 'at': at.toIso8601String(), 'size': size, 'sha': sha, 'sent': sent};
   factory LanJob.fromJson(Map<String, dynamic> j) => LanJob(
         id: j['id'] as String,
         stationId: j['station'] as String,
@@ -24,6 +32,9 @@ class LanJob {
         state: j['state'] as String,
         detail: (j['detail'] as String?) ?? '',
         at: DateTime.parse(j['at'] as String),
+        size: (j['size'] as num?)?.toInt() ?? 0,
+        sha: (j['sha'] as String?) ?? '',
+        sent: (j['sent'] as num?)?.toInt() ?? 0,
       );
 }
 
@@ -69,6 +80,9 @@ class LanStore {
     await temp.writeAsString(jsonEncode([for (final j in jobs.take(50)) j.toJson()]), flush: true);
     await temp.rename(file.path);
   }
+
+  /// Where this job's private copy of the file goes.
+  Future<File> fileFor(String id) async => File('${(await _dir()).path}/$id.pdf');
 
   /// Keeps a private copy of the file for this job.
   Future<String> keepFile(String id, List<int> bytes) async {

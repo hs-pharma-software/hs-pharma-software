@@ -13,7 +13,15 @@ import 'package:crypto/crypto.dart';
 /// certificate's fingerprint and the phone accepts that certificate and no other.
 
 const lanBeaconPort = 47651;
-const lanMaxBytes = 300 * 1024 * 1024;
+/// The most one file may weigh over the shop's Wi-Fi: exactly 500,000,000 bytes is accepted, one byte more is not.
+/// Cloud and WhatsApp files have their own limits.
+const lanMaxBytes = 500000000;
+
+/// What a computer running an older PrintLey Shop (before 0.3.16) takes, in one piece.
+const lanLegacyMaxBytes = 300 * 1024 * 1024;
+
+/// The size of each piece sent to the computer. Only one piece is ever in memory.
+const lanPiece = 2 * 1024 * 1024;
 
 /// A computer this phone is paired with.
 class Station {
@@ -80,9 +88,12 @@ bool isLocalAddress(String ip) {
 }
 
 class LanError implements Exception {
-  LanError(this.message, {this.status = 0, this.unreachable = false});
+  LanError(this.message, {this.status = 0, this.unreachable = false, this.data = const {}});
   final String message;
   final int status;
+
+  /// What the computer answered, for example the place it wants the next piece from.
+  final Map<String, dynamic> data;
 
   /// The computer couldn't be reached at all, so it is worth trying again.
   final bool unreachable;
@@ -93,6 +104,8 @@ class LanError implements Exception {
 /// What the computer says about a job, in the words the customer sees.
 String lanStateLabel(String state) => switch (state) {
       'receiving' || 'sending' => 'Sending',
+      'paused' => 'Paused',
+      'restart' => 'Needs restart',
       'queued' => 'Queued on Desktop',
       'awaiting_approval' => 'Awaiting Approval',
       'on_hold_payment' => 'Awaiting Approval',
@@ -132,8 +145,11 @@ class LanLink {
   final int port;
   final String fingerprint;
 
-  Future<Map<String, dynamic>> _call(String method, String path, {Map<String, String> headers = const {}, Object? json, Uint8List? bytes, Duration timeout = const Duration(seconds: 15)}) async {
-    final client = pinnedClient(fingerprint);
+  /// 2 when the computer takes files in resumable pieces (Shop 0.3.16 and newer), otherwise 1.
+  int version = 1;
+
+  Future<Map<String, dynamic>> _call(String method, String path, {Map<String, String> headers = const {}, Object? json, Uint8List? bytes, Duration timeout = const Duration(seconds: 15), HttpClient? shared, String binaryType = 'application/pdf'}) async {
+    final client = shared ?? pinnedClient(fingerprint);
     try {
       final request = await client.openUrl(method, Uri(scheme: 'https', host: host, port: port, path: path.split('?').first, query: path.contains('?') ? path.split('?').skip(1).join('?') : null)).timeout(const Duration(seconds: 6));
       headers.forEach(request.headers.set);
@@ -143,7 +159,7 @@ class LanLink {
         request.contentLength = body.length;
         request.add(body);
       } else if (bytes != null) {
-        request.headers.contentType = ContentType('application', 'pdf');
+        request.headers.contentType = ContentType.parse(binaryType);
         request.contentLength = bytes.length;
         // In pieces, so a slow Wi-Fi shows progress and a cut shows at once.
         for (var i = 0; i < bytes.length; i += 64 * 1024) {
@@ -156,7 +172,7 @@ class LanLink {
       try {
         data = jsonDecode(text) as Map<String, dynamic>;
       } catch (_) {}
-      if (response.statusCode >= 400) throw LanError(data['error']?.toString() ?? 'The computer refused this (${response.statusCode}).', status: response.statusCode);
+      if (response.statusCode >= 400) throw LanError(data['error']?.toString() ?? 'The computer refused this (${response.statusCode}).', status: response.statusCode, data: data);
       return data;
     } on LanError {
       rethrow;
@@ -165,17 +181,52 @@ class LanLink {
     } catch (_) {
       throw LanError("Can't reach the computer on this Wi-Fi.", unreachable: true);
     } finally {
-      client.close(force: true);
+      if (shared == null) client.close(force: true);
     }
   }
 
-  Future<Map<String, dynamic>> hello() => _call('GET', '/v1/hello');
+  Future<Map<String, dynamic>> hello() async {
+    final r = await _call('GET', '/v1/hello');
+    version = (r['v'] as num?)?.toInt() ?? 1;
+    return r;
+  }
 
   Future<Map<String, dynamic>> pair(String token, String deviceId, String deviceName) => _call('POST', '/v1/pair', json: {'token': token, 'deviceId': deviceId, 'deviceName': deviceName});
 
   Future<Map<String, dynamic>> send(Station s, String jobId, Uint8List pdf, String name, Map<String, String> options) {
     final query = Uri(queryParameters: {'name': name, ...options}).query;
     return _call('PUT', '/v1/jobs/$jobId?$query', headers: {'authorization': 'Device ${s.deviceId}.${s.secret}', 'x-sha256': sha256.convert(pdf).toString()}, bytes: pdf, timeout: const Duration(minutes: 3));
+  }
+
+  Map<String, String> _auth(Station s) => {'authorization': 'Device ${s.deviceId}.${s.secret}'};
+
+  /// Tells the computer about a file before its pieces come. Returns where to start, or the job when it already has the whole file.
+  Future<Map<String, dynamic>> beginUpload(Station s, String id, int size, String sha, String name, Map<String, String> options, HttpClient client) =>
+      _call('POST', '/v1/uploads/$id', headers: _auth(s), json: {'size': size, 'sha256': sha, 'name': name, 'options': options}, shared: client);
+
+  /// Where the computer says it has got to. A 404 means it no longer has the part it received.
+  Future<Map<String, dynamic>?> uploadPlace(Station s, String id, HttpClient client) async {
+    try {
+      return await _call('GET', '/v1/uploads/$id', headers: _auth(s), shared: client);
+    } on LanError catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>> sendPiece(Station s, String id, int offset, Uint8List piece, HttpClient client) =>
+      _call('PATCH', '/v1/uploads/$id', headers: {..._auth(s), 'x-offset': '$offset'}, bytes: piece, binaryType: 'application/octet-stream', timeout: const Duration(seconds: 60), shared: client);
+
+  /// The computer checks the whole file (a few seconds for a big one), then makes the one queue entry.
+  Future<Map<String, dynamic>> finishUpload(Station s, String id, HttpClient client) =>
+      _call('POST', '/v1/uploads/$id/complete', headers: _auth(s), json: const {}, timeout: const Duration(minutes: 3), shared: client);
+
+  Future<void> dropUpload(Station s, String id) async {
+    try {
+      await _call('DELETE', '/v1/uploads/$id', headers: _auth(s));
+    } on LanError {
+      // The computer removes forgotten partial files by itself.
+    }
   }
 
   Future<Map<String, dynamic>> status(Station s, String jobId) => _call('GET', '/v1/jobs/$jobId', headers: {'authorization': 'Device ${s.deviceId}.${s.secret}'});
