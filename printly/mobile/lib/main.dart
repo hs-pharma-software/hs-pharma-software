@@ -40,26 +40,66 @@ ThemeData appTheme({required bool dark, required bool urdu}) {
     surface: dark ? const Color(0xFF1E1829) : Colors.white,
   );
   final line = dark ? const Color(0xFF352C45) : const Color(0xFFEAE3F4);
+  final field = dark ? const Color(0xFF2A2238) : const Color(0xFFF4EEFA);
+  RoundedRectangleBorder round(double r) => RoundedRectangleBorder(borderRadius: BorderRadius.circular(r));
+  OutlineInputBorder edge(Color c, [double w = 1]) => OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: c, width: w));
   return ThemeData(
     colorScheme: scheme,
     useMaterial3: true,
     fontFamily: urdu ? 'Nastaliq' : 'Jakarta',
     // Urdu words inside an English screen still come out in Nastaliq.
     fontFamilyFallback: const ['Nastaliq'],
-    scaffoldBackgroundColor: dark ? const Color(0xFF14101C) : const Color(0xFFF8F6FC),
-    appBarTheme: AppBarTheme(backgroundColor: scheme.surface, foregroundColor: scheme.onSurface, surfaceTintColor: Colors.transparent),
+    scaffoldBackgroundColor: dark ? const Color(0xFF14101C) : const Color(0xFFFAF8FD),
+    dividerColor: line,
+    appBarTheme: AppBarTheme(
+      backgroundColor: scheme.surface,
+      foregroundColor: scheme.onSurface,
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
+      titleTextStyle: TextStyle(fontFamily: urdu ? 'Nastaliq' : 'Jakarta', fontSize: 19, fontWeight: FontWeight.w800, color: scheme.onSurface),
+    ),
+    // A soft violet shadow lifts each card off the page, as on the website.
     cardTheme: CardThemeData(
       color: scheme.surface,
-      elevation: 0,
+      elevation: dark ? 0 : 1.5,
+      shadowColor: dark ? Colors.transparent : const Color(0x2E4B0487),
+      surfaceTintColor: Colors.transparent,
       margin: const EdgeInsets.symmetric(vertical: 6),
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: line)),
     ),
-    navigationBarTheme: NavigationBarThemeData(backgroundColor: scheme.surface, indicatorColor: dark ? const Color(0xFF432A5E) : const Color(0xFFEFE0FA)),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: field,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      border: edge(line),
+      enabledBorder: edge(line),
+      focusedBorder: edge(scheme.primary, 2),
+      errorBorder: edge(const Color(0xFFB42318)),
+      focusedErrorBorder: edge(const Color(0xFFB42318), 2),
+    ),
+    chipTheme: ChipThemeData(shape: const StadiumBorder(), side: BorderSide(color: line), backgroundColor: scheme.surface),
+    snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, shape: round(14)),
+    dialogTheme: DialogThemeData(backgroundColor: scheme.surface, surfaceTintColor: Colors.transparent, shape: round(22)),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    ),
+    listTileTheme: ListTileThemeData(shape: round(14)),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 8,
+      shadowColor: const Color(0x334B0487),
+      indicatorColor: dark ? const Color(0xFF432A5E) : const Color(0xFFEFE0FA),
+      labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(fontSize: 12, fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w600)),
+    ),
     filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)))),
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5), shape: round(14))),
     outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)))),
+        style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48), side: BorderSide(color: scheme.primary.withValues(alpha: 0.45)), textStyle: const TextStyle(fontWeight: FontWeight.w700), shape: round(14))),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(minimumSize: const Size(48, 48), textStyle: const TextStyle(fontWeight: FontWeight.w700))),
   );
 }
 
@@ -217,9 +257,12 @@ class Problem extends StatelessWidget {
 
 /// A soft square with an icon in it, used for lists and tool buttons.
 class IconChip extends StatelessWidget {
-  const IconChip(this.icon, {super.key, this.size = 44});
+  const IconChip(this.icon, {super.key, this.size = 44, this.solid = false});
   final IconData icon;
   final double size;
+
+  /// A violet gradient square with a white icon, for the main actions.
+  final bool solid;
 
   @override
   Widget build(BuildContext context) {
@@ -227,8 +270,12 @@ class IconChip extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(size * 0.3)),
-      child: Icon(icon, color: scheme.primary, size: size * 0.52),
+      decoration: BoxDecoration(
+        color: solid ? null : scheme.primary.withValues(alpha: 0.12),
+        gradient: solid ? brandGradient : null,
+        borderRadius: BorderRadius.circular(size * 0.3),
+      ),
+      child: Icon(icon, color: solid ? Colors.white : scheme.primary, size: size * 0.52),
     );
   }
 }

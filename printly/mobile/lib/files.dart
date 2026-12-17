@@ -147,7 +147,7 @@ class _FilesTabState extends State<FilesTab> {
           Text(t('These stay on this phone. Nothing is uploaded until you print.'), style: const TextStyle(color: Colors.white)),
           const SizedBox(height: 14),
           Row(children: [
-            Expanded(child: OutlinedButton.icon(style: white, onPressed: _add, icon: const Icon(Icons.add), label: Text(t('Add files')))),
+            Expanded(child: OutlinedButton.icon(style: white, onPressed: _add, icon: const Icon(Icons.add), label: FittedBox(fit: BoxFit.scaleDown, child: Text(t('Add files'))))),
             const SizedBox(width: 8),
             Expanded(
               child: OutlinedButton.icon(
@@ -157,7 +157,7 @@ class _FilesTabState extends State<FilesTab> {
                   await _load();
                 },
                 icon: const Icon(Icons.document_scanner_outlined),
-                label: Text(t('Scan')),
+                label: FittedBox(fit: BoxFit.scaleDown, child: Text(t('Scan'))),
               ),
             ),
           ]),
