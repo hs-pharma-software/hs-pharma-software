@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageCircle, ChevronDown, X, AlertTriangle, Banknote, CheckCircle2, Combine, Crop, Download, Eye, FileArchive, FilePen, FileInput, FileLock, FileOutput, Files, Globe, Briefcase, Hash, Image, ImageDown, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Move, Pause, Play, Printer, PrinterCheck, QrCode, ScanLine, ScanText, Scissors, Settings as Cog, Signature, SquarePen, Stamp, Tags, Unlock, WandSparkles, Users, Wallet } from "lucide-react";
+import { MessageCircle, ChevronDown, X, AlertTriangle, Banknote, CheckCircle2, Combine, Crop, Download, Eye, FileArchive, FilePen, FileInput, FileLock, FileOutput, Files, Globe, Briefcase, Hash, Image, ImageDown, Inbox, LayoutDashboard, ListOrdered, LogOut, Monitor, Move, Pause, Play, Printer, PrinterCheck, QrCode, ScanLine, ScanText, Scissors, Settings as Cog, Signature, SquarePen, Stamp, Tags, Unlock, WandSparkles, Users, Wallet, Wrench } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { PHOTO_SIZES } from "../../layout.ts";
@@ -9,62 +9,21 @@ import { SHOP_TOOLS } from "../../shop-tools.ts";
 import { Adjust } from "../../ui/adjust.tsx";
 import { api, Header, Problem, rupees, useAction, useLoad } from "../../ui/client.tsx";
 import { Passport } from "../../ui/passport.tsx";
+import { LiveQueue, QuickActions, SideNav, TopBar, useLan } from "../../ui/portal-workspace.tsx";
 import { MIME, OPENS, realKind } from "../../ui/filekind.ts";
 
-type Tab = "overview" | "queue" | "studio" | "office" | "printers" | "rates" | "qr" | "staff" | "settings";
+type Tab = "overview" | "queue" | "studio" | "tools" | "printers" | "rates" | "qr" | "staff" | "settings";
 const TABS: [Tab, string, string[], typeof Printer][] = [
   ["overview", "Overview", ["owner", "manager", "counter"], LayoutDashboard],
   ["queue", "Queue", ["owner", "manager", "counter"], ListOrdered],
-  ["studio", "Print a file", ["owner", "manager", "counter"], FilePen],
-  ["office", "Mavin Office", ["owner", "manager", "counter"], Briefcase],
+  ["studio", "Print a File", ["owner", "manager", "counter"], FilePen],
+  ["tools", "Tools", ["owner", "manager", "counter"], Wrench],
   ["printers", "Printers", ["owner", "manager"], Printer],
   ["rates", "Prices", ["owner", "manager"], Tags],
-  ["qr", "QR standee", ["owner", "manager"], QrCode],
+  ["qr", "QR Standee", ["owner", "manager"], QrCode],
   ["staff", "Staff", ["owner"], Users],
   ["settings", "Settings", ["owner", "manager"], Cog],
 ];
-
-/** The section tabs. What doesn't fit goes into a "More" menu, and the chosen section is always shown. */
-function Tabs({ tabs, active, onPick }: { tabs: [Tab, string, typeof Printer][]; active: Tab; onPick: (t: Tab) => void }) {
-  const box = useRef<HTMLElement>(null);
-  const ruler = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState(tabs.length);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const fit = () => {
-      const b = box.current, r = ruler.current;
-      if (!b || !r) return;
-      const widths = [...r.children].map((c) => (c as HTMLElement).offsetWidth + 6);
-      const avail = b.clientWidth - 24;
-      if (widths.reduce((a, w) => a + w, 0) <= avail) { setRoom(widths.length); return; }
-      const more = 120; // room kept for the "More" button
-      let used = 0, n = 0;
-      for (const w of widths) { if (used + w + more > avail) break; used += w; n++; }
-      setRoom(Math.max(n, 1));
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    if (box.current) ro.observe(box.current);
-    return () => ro.disconnect();
-  }, [tabs.length]);
-  let shown = tabs.slice(0, room);
-  // The chosen section stays visible: it takes the place of the last one that fits.
-  if (room < tabs.length && !shown.some((t) => t[0] === active)) { const cur = tabs.find((t) => t[0] === active); if (cur && shown.length) shown = [...shown.slice(0, -1), cur]; }
-  const hidden = tabs.filter((t) => !shown.includes(t));
-  useEffect(() => { if (!open) return; const close = () => setOpen(false); document.addEventListener("click", close); return () => document.removeEventListener("click", close); }, [open]);
-  return (
-    <nav className="tabs" aria-label="Sections" ref={box}>
-      <div className="tabs-ruler" ref={ruler} aria-hidden>{tabs.map(([id, label, Icon]) => <button key={id} tabIndex={-1}><Icon size={18} />{label}</button>)}</div>
-      {shown.map(([id, label, Icon]) => <button key={id} aria-current={active === id ? "page" : undefined} onClick={() => onPick(id)}><Icon size={18} aria-hidden />{label}</button>)}
-      {hidden.length > 0 && (
-        <div className="tabs-more">
-          <button aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>More <ChevronDown size={16} aria-hidden /></button>
-          {open && <div role="menu">{hidden.map(([id, label, Icon]) => <button role="menuitem" key={id} onClick={() => { onPick(id); setOpen(false); }}><Icon size={18} aria-hidden />{label}</button>)}</div>}
-        </div>
-      )}
-    </nav>
-  );
-}
 
 const TOOL_ICONS: Record<string, typeof Printer> = {
   studio: FilePen, scan: ScanLine, pictures: WandSparkles, "compress-jpg": ImageDown, "convert-jpg": Image, merge: Combine, split: Scissors,
@@ -72,35 +31,57 @@ const TOOL_ICONS: Record<string, typeof Printer> = {
   watermark: Stamp, numbers: Hash, forms: SquarePen, html: Globe, protect: FileLock, unlock: Unlock,
 };
 
-/** Every scan and PDF tool the shop has, one tile each. Inside the Windows app a
- * tile opens the app's own tools, which can reach the scanner. */
-function ToolTiles({ off }: { off: string[] }) {
-  const tools = SHOP_TOOLS.filter((t) => !off.includes(t.id));
-  if (!tools.length) return null;
+/** Every secondary tool the shop has, in groups. Inside the Windows app a tile opens the app's own tools, which can reach the scanner. */
+const GROUPS: [string, string[]][] = [
+  ["Scan & OCR", ["scan", "ocr"]],
+  ["Photo tools", ["pictures", "compress-jpg", "convert-jpg"]],
+  ["PDF tools", ["merge", "split", "organize", "compress", "convert", "crop", "sign", "watermark", "numbers", "forms", "html", "protect", "unlock"]],
+];
+
+function ToolTiles({ off, offices, onPassport }: { off: string[]; offices: string[]; onPassport: () => void }) {
+  const tools = SHOP_TOOLS.filter((t) => !off.includes(t.id) && t.id !== "studio");
+  const open = (e: React.MouseEvent, id: string) => {
+    const app = (window as any).printleyShop;
+    if (!app) return;
+    e.preventDefault();
+    void app.openTool(id);
+  };
+  const tile = (t: { id: string; title: string; about: string }) => {
+    const Icon = TOOL_ICONS[t.id] ?? FileInput;
+    return (
+      <a key={t.id} href={`/tools/index.html#${t.id}`} onClick={(e) => open(e, t.id)}>
+        <span className="icon-chip"><Icon size={22} aria-hidden /></span>
+        <span><strong>{t.title}</strong><span className="muted">{t.about}</span></span>
+      </a>
+    );
+  };
+  const apps = OFFICE_APPS.filter((a) => offices.includes(a.id));
   return (
-    <section aria-labelledby="tools-title">
-      <h2 id="tools-title">Scan &amp; PDF tools</h2>
-      <div className="tiles menu">
-        {tools.map((t) => {
-          const Icon = TOOL_ICONS[t.id] ?? FileInput;
-          return (
-            <a
-              key={t.id}
-              href={`/tools/index.html#${t.id}`}
-              onClick={(e) => {
-                const app = (window as any).printleyShop;
-                if (!app) return;
-                e.preventDefault();
-                void app.openTool(t.id);
-              }}
-            >
-              <span className="icon-chip"><Icon size={22} aria-hidden /></span>
-              <span><strong>{t.title}</strong><span className="muted">{t.about}</span></span>
-            </a>
-          );
-        })}
-      </div>
-    </section>
+    <>
+      {apps.length > 0 && (
+        <section aria-labelledby="tools-office">
+          <h2 id="tools-office">Mavin Office</h2>
+          <div className="tiles menu">
+            {apps.map((a) => (OFFICE_READY.includes(a.id)
+              ? <a key={a.id} href={`/office/${a.id}`}><span className="icon-chip"><Briefcase size={22} aria-hidden /></span><span><strong>{a.title}</strong><span className="muted">{a.about}. Opens and saves {a.stands} files.</span></span></a>
+              : <span key={a.id} className="tag warn">{a.title}: coming soon</span>))}
+          </div>
+        </section>
+      )}
+      {GROUPS.map(([title, ids]) => {
+        const list = ids.map((id) => tools.find((t) => t.id === id)).filter((t): t is { id: string; title: string; about: string } => !!t);
+        if (title === "Photo tools") list.push({ id: "passport", title: "Passport photos", about: "Photo sheets at the right size" });
+        if (!list.length) return null;
+        return (
+          <section key={title} aria-label={title}>
+            <h2>{title}</h2>
+            <div className="tiles menu">{list.map((t) => (t.id === "passport"
+              ? <a key="passport" href="#passport" onClick={(e) => { e.preventDefault(); onPassport(); }}><span className="icon-chip"><Image size={22} aria-hidden /></span><span><strong>{t.title}</strong><span className="muted">{t.about}</span></span></a>
+              : tile(t)))}</div>
+          </section>
+        );
+      })}
+    </>
   );
 }
 
@@ -170,25 +151,6 @@ function JobSettings({ job, presets, printing, busy, change, resize }: { job: an
 
 /** "Print a file": the shop's own tool for a file from this computer. It is a page of its own inside the portal, which the portal answers when it
  * needs this computer's printers (the Windows app only) or a Word file turned into a PDF. */
-/** Mavin Office: the apps Super Admin has switched on for this shop. */
-function Office({ apps }: { apps: string[] }) {
-  return (
-    <section className="card">
-      <h2>Mavin Office</h2>
-      <p className="muted">Write documents, work with tables and make presentations, right inside PrintLey.</p>
-      <div className="grid">
-        {OFFICE_APPS.filter((a) => apps.includes(a.id)).map((a) => (
-          <div className="card" key={a.id}>
-            <h3>{a.title}</h3>
-            <p className="muted">{a.about}. Opens and saves {a.stands} files.</p>
-            {OFFICE_READY.includes(a.id) ? <a className="button" href={`/office/${a.id}`}>Open {a.title}</a> : <span className="tag warn">Coming soon</span>}
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 function Studio({ file, onPrinted }: { file?: { name: string; type: string; bytes: Uint8Array } | null; onPrinted?: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const pending = useRef(file);
@@ -725,8 +687,24 @@ export default function Portal() {
   const [bridge, setBridge] = useState<WaBridge | null>(null);
   const [wa, setWa] = useState<WaState>({ open: false, width: 0, files: 0 });
   const [waFiles, setWaFiles] = useState<WaFile[]>([]);
-  const [viewer, setViewer] = useState<null | { id: string; name: string; mode: "office" | "studio" | "passport" | "choose"; opens: string; file?: { name: string; type: string; bytes: Uint8Array }; note?: string; printed?: boolean }>(null);
+  const [viewer, setViewer] = useState<null | { id: string; name: string; mode: "office" | "studio" | "passport" | "choose"; opens: string; file?: { name: string; type: string; bytes: Uint8Array }; note?: string; printed?: boolean; local?: boolean }>(null);
   const [waError, setWaError] = useState("");
+  const lan = useLan();
+  // The menu folds to icons by itself on a narrow window (a 1366 x 768 screen at 125% is about 1090 wide); the person's own choice wins.
+  const [fold, setFold] = useState<"" | "open" | "folded">("");
+  const [narrow, setNarrow] = useState(false);
+  const pickFile = useRef<HTMLInputElement>(null);
+  const pickPhoto = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    try { const v = localStorage.getItem("printley-menu"); if (v === "open" || v === "folded") setFold(v); } catch { /* private window */ }
+    const q = window.matchMedia("(max-width: 1100px)");
+    const on = () => setNarrow(q.matches);
+    on();
+    q.addEventListener("change", on);
+    return () => q.removeEventListener("change", on);
+  }, []);
+  const folded = fold ? fold === "folded" : narrow;
+  const toggleMenu = () => { const next = folded ? "open" : "folded"; setFold(next); try { localStorage.setItem("printley-menu", next); } catch { /* private window */ } };
 
   useEffect(() => {
     const b = (window as unknown as { printleyShop?: { whatsapp?: WaBridge } }).printleyShop?.whatsapp;
@@ -743,24 +721,43 @@ export default function Portal() {
     return () => { document.body.style.paddingInlineEnd = ""; };
   }, [wa.width]);
 
-  /** A file saved from WhatsApp: what it really is decides which Mavin app opens it. */
+  /** A file from WhatsApp or from this computer: what it really is decides which Mavin app opens it. */
+  const route = (id: string, name: string, bytes: Uint8Array, printed: boolean, local = false) => {
+    const kind = realKind(bytes, name);
+    const opens = OPENS[kind];
+    const file = { name, type: MIME[kind], bytes };
+    if (opens === "download") { setViewer({ id, name, mode: "choose", opens, file, note: "This kind of file can't be opened here.", printed, local }); return; }
+    setViewer({ id, name, mode: opens === "photo" ? "choose" : "office", opens, file, printed, local });
+  };
   const openFile = async (f: WaFile) => {
     if (!bridge) return;
     setWaError("");
     try {
       const { name, bytes } = await bridge.read(f.id);
-      const kind = realKind(bytes, name);
-      const opens = OPENS[kind];
-      const printed = !!f.printedAt;
-      const file = { name, type: MIME[kind], bytes };
-      if (opens === "download") { setViewer({ id: f.id, name, mode: "choose", opens, file, note: "This kind of file can't be opened here.", printed }); return; }
-      setViewer({ id: f.id, name, mode: opens === "photo" ? "choose" : "office", opens, file, printed });
+      route(f.id, name, bytes, !!f.printedAt);
+    } catch (e) {
+      setWaError((e as Error).message);
+    }
+  };
+  /** "Open File" and "Passport Photos": a file from this computer. */
+  const openLocal = async (list: FileList | null, as: "route" | "passport") => {
+    const f = list?.[0];
+    if (!f) return;
+    setWaError("");
+    try {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      setTab("overview");
+      if (as === "passport") {
+        const kind = realKind(bytes, f.name);
+        if (OPENS[kind] !== "photo") { setWaError("Passport photos need a picture (JPG or PNG)."); return; }
+        setViewer({ id: "local", name: f.name, mode: "passport", opens: "photo", file: { name: f.name, type: MIME[kind], bytes }, local: true });
+      } else route("local", f.name, bytes, false, true);
     } catch (e) {
       setWaError((e as Error).message);
     }
   };
   const markPrinted = async (id: string) => {
-    if (!bridge) return;
+    if (!bridge || id === "local") return;
     try {
       let r = await bridge.printed(id);
       if (r.already && confirm(`This file was already printed at ${new Date(r.at).toLocaleTimeString("en-PK", { hour: "2-digit", minute: "2-digit" })}. Mark it printed again?`)) r = await bridge.printed(id, true);
@@ -804,34 +801,35 @@ export default function Portal() {
   };
   const sum = (filter: (kind: string) => boolean) => (d?.money ?? []).filter((m: any) => filter(m.kind)).reduce((n: number, m: any) => n + Number(m.paisa), 0);
 
+  const sections = TABS.filter((t) => t[2].includes(role)).map(([id, label, , Icon]) => ({ id, label, Icon, badge: id === "queue" ? (d?.jobs.waiting ?? 0) + (d?.jobs.attention ?? 0) : undefined }));
+  const app = typeof window === "undefined" ? undefined : (window as any).printleyShop;
+  const toggleWa = () => bridge && void bridge.toggle().then(setWa);
+  const pause = () => action.run(async () => { await api("/shop/branch", { body: { branchId: d.branch.id, paused: !d.branch.paused } }); await overview.reload(); });
+  const go = (t: string) => { setViewer(null); setTab(t as Tab); };
+
   return (
     <>
-      <Header right={<><span className="muted hide-sm">{me.data?.name}</span><button className="ghost" onClick={signOut}><LogOut size={18} aria-hidden />Sign out</button></>} />
-      <main className="wrap wide">
-        <Problem text={overview.error?.message ?? action.error} />
-        {!d ? (
-          <div aria-busy="true"><div className="skeleton" /><div className="skeleton" /></div>
-        ) : (
-          <div className="portal-shell">
-          <div className="portal-main">
-            <div className="page-head">
-              <h1>{d.branch.name}</h1>
-              <div className="row">
-                {d.branches.length > 1 && (
-                  <select value={d.branch.id} onChange={(e) => setBranch(e.target.value)} aria-label="Branch">
-                    {d.branches.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                  </select>
-                )}
-                {bridge && <button className={wa.open ? "" : "ghost"} onClick={() => void bridge.toggle().then(setWa)} aria-pressed={wa.open}><MessageCircle size={18} aria-hidden />WhatsApp{waFiles.length > 0 && <b className="badge">{waFiles.length}</b>}</button>}
-                <span className={`tag dot ${d.kiosk.open ? "good" : "warn"}`}>{d.kiosk.open ? "Taking prints" : "Not taking prints"}</span>
-                {role !== "counter" && (
-                  <button className="ghost" onClick={() => action.run(async () => { await api("/shop/branch", { body: { branchId: d.branch.id, paused: !d.branch.paused } }); await overview.reload(); })}>
-                    {d.branch.paused ? <><Play size={18} aria-hidden />Resume</> : <><Pause size={18} aria-hidden />Pause</>}
-                  </button>
-                )}
-              </div>
-            </div>
-            <Tabs tabs={TABS.filter((t) => t[2].includes(role) && (t[0] !== "office" || d.tenant.office_apps?.length)).map(([id, label, , Icon]) => [id, label, Icon])} active={tab} onPick={(t) => { setViewer(null); setTab(t); }} />
+      <input ref={pickFile} type="file" hidden accept=".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png,application/pdf,image/*" onChange={(e) => { void openLocal(e.target.files, "route"); e.target.value = ""; }} />
+      <input ref={pickPhoto} type="file" hidden accept="image/png,image/jpeg" onChange={(e) => { void openLocal(e.target.files, "passport"); e.target.value = ""; }} />
+      {!d ? (
+        <>
+          <Header right={<><span className="muted hide-sm">{me.data?.name}</span><button className="ghost" onClick={signOut}><LogOut size={18} aria-hidden />Sign out</button></>} />
+          <main className="wrap wide">
+            <Problem text={overview.error?.message ?? action.error} />
+            <div aria-busy="true"><div className="skeleton" /><div className="skeleton" /></div>
+          </main>
+        </>
+      ) : (
+        <div className="ws">
+          <TopBar
+            name={d.branch.name} open={d.kiosk.open} paused={!!d.branch.paused} canPause={role !== "counter"} printer={lan.state?.printer ?? ""} lan={lan.state}
+            waBridge={!!bridge} waOpen={wa.open} waCount={waFiles.length} onWa={toggleWa}
+            branches={d.branches} branchId={d.branch.id} onBranch={setBranch} onPause={pause} user={me.data?.name} onSignOut={signOut}
+          />
+          <div className="ws-body">
+            <SideNav items={sections} active={tab} onPick={go} collapsed={folded} onToggle={toggleMenu} />
+            <main className="ws-main" id="main">
+            <Problem text={overview.error?.message ?? action.error} />
             <Problem text={waError} />
             {bridge && !viewer && (waFiles.length > 0 || wa.open) && (
               <section className="card wa-files" aria-label="Files saved from WhatsApp">
@@ -848,12 +846,12 @@ export default function Portal() {
               </section>
             )}
             {viewer && (
-              <section className="card wa-viewer" aria-label="WhatsApp file">
+              <section className="card wa-viewer" aria-label={viewer.local ? "Your file" : "WhatsApp file"}>
                 <div className="row between">
-                  <div><strong dir="auto">{viewer.name}</strong> <span className="muted">from WhatsApp</span></div>
+                  <div><strong dir="auto">{viewer.name}</strong> <span className="muted">{viewer.local ? "from this computer" : "from WhatsApp"}</span></div>
                   <div className="row">
-                    {viewer.printed && <span className="tag warn">Already printed</span>}
-                    <button className="ghost" onClick={() => markPrinted(viewer.id)}>Mark as printed</button>
+                    {!viewer.local && viewer.printed && <span className="tag warn">Already printed</span>}
+                    {!viewer.local && <button className="ghost" onClick={() => markPrinted(viewer.id)}>Mark as printed</button>}
                     {viewer.file && <button className="ghost" onClick={() => saveFile(viewer.file!)}><Download size={18} aria-hidden /> Save a copy</button>}
                     <button className="ghost" onClick={() => setViewer(null)}><X size={18} aria-hidden /> Close</button>
                   </div>
@@ -883,7 +881,6 @@ export default function Portal() {
             {!viewer && <>
             {tab === "overview" && (
               <>
-                <OfflinePrints key={d.branch.id} branch={d.branch.id} role={role} />
                 {d.kiosk.checks.some((c: any) => !c.ok) && (
                   <section className="card">
                     <h2>Before customers can print</h2>
@@ -893,7 +890,13 @@ export default function Portal() {
                     {d.tenant.approval_note && <div className="note warn">{d.tenant.approval_note}</div>}
                   </section>
                 )}
-                <ToolTiles off={d.tenant.tools_off} />
+                <QuickActions
+                  onOpenFile={() => pickFile.current?.click()} onPassport={() => pickPhoto.current?.click()}
+                  onReceive={() => void lan.bridge?.pairing()} canReceive={!!lan.bridge}
+                  onScan={() => void app?.openTool("scan")} canScan={!!app?.openTool && !d.tenant.tools_off.includes("scan")}
+                />
+                <LiveQueue key={d.branch.id} branch={d.branch.id} role={role} lan={lan.state} bridge={lan.bridge} refreshLan={() => void lan.refresh()} onOpenQueue={() => go("queue")} />
+                <OfflinePrints key={`off-${d.branch.id}`} branch={d.branch.id} role={role} />
                 <div className="grid">
                   {d.money && (
                     <div className="card stat">
@@ -926,7 +929,7 @@ export default function Portal() {
             )}
             {tab === "studio" && !d.tenant.tools_off.includes("studio") && <Studio />}
             {tab === "studio" && d.tenant.tools_off.includes("studio") && <section className="card"><h2>Print a file</h2><p className="muted">PrintLey has switched this off for your shop. Contact PrintLey support to turn it on.</p></section>}
-            {tab === "office" && <Office apps={d.tenant.office_apps ?? []} />}
+            {tab === "tools" && <ToolTiles off={d.tenant.tools_off} offices={d.tenant.office_apps ?? []} onPassport={() => pickPhoto.current?.click()} />}
             {tab === "queue" && <Queue branch={d.branch.id} role={role} presets={d.branch.presets} printing={d.branch.printing} />}
             {tab === "printers" && <Printers key={d.branch.id} shop={d.branch} reload={overview.reload} />}
             {tab === "rates" && <Rates key={d.branch.id} branch={d.branch.id} rates={d.rates} extra={d.extraPrices ?? {}} reload={overview.reload} />}
@@ -934,10 +937,10 @@ export default function Portal() {
             {tab === "staff" && <Staff />}
             {tab === "settings" && <Settings key={d.branch.id} data={d} role={role} reload={overview.reload} />}
             </>}
+            </main>
           </div>
-          </div>
-        )}
-      </main>
+        </div>
+      )}
     </>
   );
 }

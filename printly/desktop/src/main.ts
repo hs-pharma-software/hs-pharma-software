@@ -295,6 +295,27 @@ else {
         default: throw new Error("Not allowed");
       }
     });
+    // The workspace's queue and top bar: phones sending over the shop's Wi-Fi. Only the shop's own portal may ask.
+    ipcMain.handle("portal:lan", async (event, name, value) => {
+      if (!connection || event.sender !== orders?.webContents || new URL(event.senderFrame?.url ?? "about:blank").origin !== new URL(connection.server).origin) throw new Error("Not allowed");
+      switch (name) {
+        case "state": {
+          const c = lan.config();
+          return {
+            enabled: c.enabled, running: lan.running(), printer: c.printer, mode: c.mode, station: c.stationName, devices: lan.devices().length,
+            uploads: lan.uploads(),
+            jobs: lan.jobs().slice(0, 60).map((j) => ({ id: j.id, state: j.state, detail: j.detail, name: j.fileName, from: j.deviceName, bytes: j.bytes, copies: j.options.copies, colour: j.options.colour, duplex: j.options.duplex, pay: j.pay, cash: j.cash, printer: j.printer ?? c.printer, at: j.at })),
+          };
+        }
+        case "release": return handlers.lanRelease({ id: String(value?.id), cash: value?.cash });
+        case "paidCash": return handlers.lanPaidCash({ id: String(value?.id), cash: Number(value?.cash) });
+        case "reject": return handlers.lanReject(String(value));
+        case "markPrinted": return handlers.lanMarkPrinted(String(value));
+        // "Receive from Mobile" needs the pairing screen, which lives in the app's own window.
+        case "pairing": return show();
+        default: throw new Error("Not allowed");
+      }
+    });
     ipcMain.handle("wa:head", (event, name) => {
       if (!whatsapp.isHead(event.sender)) throw new Error("Not allowed");
       if (name === "close") whatsapp.toggle(false);

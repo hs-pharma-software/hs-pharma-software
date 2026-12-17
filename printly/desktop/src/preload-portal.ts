@@ -15,6 +15,14 @@ contextBridge.exposeInMainWorld("printleyShop", {
   writeFile: (job: unknown) => ipcRenderer.invoke("portal:file", "write", job),
   readFile: (job: unknown) => ipcRenderer.invoke("portal:file", "read", job),
   htmlPages: (job: unknown) => ipcRenderer.invoke("portal:studio", "htmlPages", job),
+  lan: {
+    state: () => ipcRenderer.invoke("portal:lan", "state"),
+    release: (id: string, cash?: number) => ipcRenderer.invoke("portal:lan", "release", { id, cash }),
+    paidCash: (id: string, cash: number) => ipcRenderer.invoke("portal:lan", "paidCash", { id, cash }),
+    reject: (id: string) => ipcRenderer.invoke("portal:lan", "reject", id),
+    markPrinted: (id: string) => ipcRenderer.invoke("portal:lan", "markPrinted", id),
+    pairing: () => ipcRenderer.invoke("portal:lan", "pairing"),
+  },
   whatsapp: {
     state: (): Promise<WaState> => ipcRenderer.invoke("portal:whatsapp", "state"),
     toggle: (want?: boolean): Promise<WaState> => ipcRenderer.invoke("portal:whatsapp", "toggle", want),

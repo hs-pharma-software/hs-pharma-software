@@ -143,10 +143,6 @@ input[type="checkbox"], input[type="radio"] { display: inline-block; width: 22px
 .note.warn { background: var(--warn-soft); color: var(--warn); }
 .note.bad { background: var(--bad-soft); color: var(--bad); }
 
-.tabs { display: flex; gap: .3rem; overflow-x: auto; margin: .4rem 0 1.1rem; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: .3rem; box-shadow: var(--shadow-sm); scrollbar-width: thin; }
-.tabs button { background: transparent; color: var(--muted); white-space: nowrap; box-shadow: none; min-height: 44px; flex: 1 0 auto; }
-.tabs button:hover:not(:disabled) { background: var(--soft); color: var(--deep); filter: none; box-shadow: none; }
-.tabs button[aria-current="page"] { background: var(--gradient); color: #fff; }
 
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: .93rem; }
@@ -628,13 +624,6 @@ textarea.pdf-field { resize: none; padding-top: 2px; }
 .passport-grid { display: grid; gap: 1.2rem; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); align-items: start; }
 .passport-frame { width: 260px; max-width: 100%; border: 2px solid var(--brand); border-radius: 6px; display: block; margin-bottom: .5rem; background: #ddd; }
 .passport-sheet { width: 100%; max-width: 320px; border: 1px solid var(--line); box-shadow: var(--shadow-sm); background: #fff; }
-/* Section tabs: what doesn't fit goes into "More", so the row never scrolls sideways. */
-.tabs { position: relative; overflow: visible; }
-.tabs-ruler { position: absolute; visibility: hidden; pointer-events: none; display: flex; gap: .3rem; white-space: nowrap; height: 0; overflow: hidden; }
-.tabs-more { position: relative; margin-inline-start: auto; }
-.tabs-more > div { position: absolute; inset-inline-end: 0; top: calc(100% + .3rem); z-index: 30; min-width: 12rem; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: .3rem; display: flex; flex-direction: column; }
-.tabs-more > div button { justify-content: flex-start; flex: none; }
-
 .wa-files h2 { display: flex; gap: .4rem; align-items: center; margin: 0 0 .5rem; }
 .wa-files ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
 .wa-files li { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
@@ -658,3 +647,79 @@ textarea.pdf-field { resize: none; padding-top: 2px; }
 .cnic .field-label { display: block; margin-top: 1rem; }
 .cnic-side { display: flex; flex-direction: column; gap: .5rem; }
 .cnic-frame { width: 280px; max-width: 100%; aspect-ratio: 85.6 / 53.98; border: 2px solid var(--brand); border-radius: 8px; background: #ddd; }
+
+.tabs { display: flex; gap: .3rem; overflow-x: auto; margin: .4rem 0 1.1rem; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: .3rem; box-shadow: var(--shadow-sm); scrollbar-width: thin; }
+.tabs button { background: transparent; color: var(--muted); white-space: nowrap; box-shadow: none; min-height: 44px; flex: 1 0 auto; }
+.tabs button:hover:not(:disabled) { background: var(--soft); color: var(--deep); filter: none; box-shadow: none; }
+.tabs button[aria-current="page"] { background: var(--gradient); color: #fff; }
+
+/* ── The shop workspace: top bar, folding left menu, quick actions, live queue ── */
+.ws { --ws-top: 56px; min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); }
+.ws-top { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: .55rem; min-height: var(--ws-top); padding: .35rem .9rem; background: #fff; border-bottom: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+.ws-top .logo { flex: none; }
+.ws-top h1 { margin: 0; font-size: 1.05rem; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.ws-top select { width: auto; margin: 0; min-height: 38px; padding: .3rem .6rem; }
+.ws-top button { min-height: 38px; padding: .35rem .7rem; flex: none; }
+.ws-top .tag { flex: none; white-space: nowrap; }
+.ws-grow { flex: 1 1 0; min-width: 0; }
+.ws-chip { display: inline-flex; align-items: center; gap: .35rem; min-width: 0; max-width: 24ch; font-size: .82rem; font-weight: 600; padding: .22rem .65rem; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--muted); }
+.ws-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-chip svg { flex: none; }
+.ws-chip.ok { color: var(--good); background: var(--good-soft); border-color: transparent; }
+.ws-chip.off { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+.ws-body { display: flex; flex: 1; align-items: flex-start; min-height: 0; }
+.ws-side { position: sticky; top: var(--ws-top); height: calc(100vh - var(--ws-top)); width: 224px; flex: none; display: flex; flex-direction: column; justify-content: space-between; gap: .6rem; padding: .6rem; background: #fff; border-inline-end: 1px solid var(--line); overflow-y: auto; transition: width .16s ease; }
+.ws-side.folded { width: 66px; }
+.ws-side nav { display: flex; flex-direction: column; gap: .2rem; }
+.ws-side button { position: relative; width: 100%; justify-content: flex-start; gap: .75rem; min-height: 44px; padding: .5rem .75rem; background: transparent; color: var(--muted); box-shadow: none; text-align: start; }
+.ws-side button:hover:not(:disabled) { background: var(--soft); color: var(--deep); filter: none; box-shadow: none; }
+.ws-side button[aria-current="page"] { background: var(--gradient); color: #fff; }
+.ws-side .ws-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-side.folded button { justify-content: center; padding: .5rem; }
+.ws-side.folded .ws-label { display: none; }
+.ws-badge { margin-inline-start: auto; min-width: 1.4rem; padding: 0 .4rem; border-radius: 999px; background: var(--brand); color: #fff; font-size: .75rem; line-height: 1.4rem; text-align: center; }
+.ws-side button[aria-current="page"] .ws-badge { background: #fff; color: var(--brand); }
+.ws-side.folded .ws-badge { position: absolute; top: 2px; inset-inline-end: 2px; min-width: 1.1rem; line-height: 1.1rem; font-size: .65rem; padding: 0 .25rem; }
+.ws-fold { border-top: 1px solid var(--line) !important; border-radius: 0 !important; }
+.ws-main { flex: 1; min-width: 0; padding: 1rem 1.2rem 2rem; display: block; }
+.ws-main > * + * { margin-top: .9rem; }
+.ws-main > .card, .ws-main > section { margin-bottom: 0; }
+.ws button:focus-visible, .ws a:focus-visible, .ws select:focus-visible, .ws-scroll:focus-visible, .ws input:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+
+.ws-quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .7rem; }
+.ws-tile { display: flex; align-items: center; justify-content: flex-start; gap: .8rem; min-height: 88px; padding: .8rem .9rem; text-align: start; background: #fff; color: var(--ink); border: 2px solid var(--line); box-shadow: none; }
+.ws-tile:hover:not(:disabled) { border-color: var(--brand); background: var(--soft); filter: none; box-shadow: var(--shadow-sm); }
+.ws-tile:disabled { opacity: .6; }
+.ws-tile strong { display: block; font-size: 1rem; line-height: 1.25; }
+.ws-tile small { display: block; margin-top: .15rem; font-weight: 500; font-size: .8rem; line-height: 1.3; color: var(--muted); }
+.ws-tile .icon-chip { flex: none; }
+
+.ws-queue h2 { margin: 0; display: flex; align-items: center; gap: .5rem; }
+.ws-count { background: var(--soft); color: var(--deep); border-radius: 999px; padding: 0 .55rem; font-size: .85rem; line-height: 1.5rem; }
+.ws-scroll { max-height: min(46vh, 460px); overflow: auto; margin-top: .6rem; border: 1px solid var(--line); border-radius: 12px; }
+.ws-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.ws-table th { position: sticky; top: 0; z-index: 1; background: #f8f4fd; text-align: start; font-size: .78rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); padding: .5rem .7rem; white-space: nowrap; }
+.ws-table td { padding: .5rem .7rem; border-top: 1px solid var(--line); vertical-align: middle; }
+.ws-table tr.urgent td { background: #fffaf0; }
+.ws-name { max-width: 30ch; }
+.ws-name strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-name progress { display: block; width: 100%; height: .5rem; margin-top: .3rem; accent-color: var(--brand); }
+.ws-num { text-align: end; white-space: nowrap; }
+.ws-source { max-width: 20ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-printer { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-actions { white-space: nowrap; text-align: end; }
+.ws-actions > button:not(.icon) { min-height: 38px; padding: .35rem .9rem; font-weight: 700; }
+.ws-empty { display: flex; align-items: center; gap: .5rem; margin: .8rem 0 0; }
+.ws-menu { position: relative; display: inline-block; vertical-align: middle; margin-inline-start: .2rem; }
+.ws-menu > div { position: fixed; z-index: 80; min-width: 13rem; display: flex; flex-direction: column; padding: .3rem; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+.ws-menu > div button, .ws-menu > div a { display: block; width: 100%; text-align: start; background: transparent; color: var(--ink); box-shadow: none; border-radius: 8px; padding: .5rem .7rem; min-height: 40px; font-weight: 600; font-size: .9rem; text-decoration: none; }
+.ws-menu > div button:hover, .ws-menu > div a:hover { background: var(--soft); filter: none; }
+.ws-menu .danger-text { color: var(--bad); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.ws-main .tiles.menu { justify-content: start; }
+
+/* A smaller or scaled window (1366 x 768 at 125% is about 1090 wide): fold what can fold, never scroll the page sideways. */
+@media (max-width: 1250px) { .ws-hide-sm { display: none; } .ws-top .logo .words { display: none; } .ws-chip { max-width: 18ch; } }
+@media (max-width: 1100px) { .ws-hide-md { display: none; } .ws-main { padding: .8rem .8rem 1.6rem; } .ws-table th:nth-child(4), .ws-table td:nth-child(4) { display: none; } .ws-top h1 { max-width: 16ch; } }
+@media (max-width: 760px) { .ws-chip span { display: none; } .ws-table th:nth-child(2), .ws-table td:nth-child(2) { display: none; } }
+@media (prefers-reduced-motion: reduce) { .ws-side { transition: none; } }
