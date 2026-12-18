@@ -178,7 +178,8 @@ body.embed .studio .stage .sheet canvas { max-height: calc(100vh - 150px); }
 .pagecard.picked { border: 2px solid var(--brand); background: #f6ecfd; padding: 7px; }
 .pagecard.picked figcaption::before { content: "✓ "; color: var(--brand); font-weight: 700; }
 .pagecard:focus-visible { outline: 3px solid #b974e6; }
-body.phone .pgrid { grid-template-columns: repeat(2, 1fr); }
+body.phone .pgrid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+body.phone .pgrid figure.pagecard { width: auto; min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .pagecard { transition: none; } }
 
 /* Finished files: a small picture, the name, and Open */
@@ -188,3 +189,48 @@ body.phone .pgrid { grid-template-columns: repeat(2, 1fr); }
 /* On the phone the picture itself is the button to open the file */
 body.phone .saved-open { display: none; }
 body.phone .saved-thumb { width: 84px; height: 108px; }
+
+/* Phones and tablets: every tool is one column that flows down the screen. */
+body.phone .pagecard .row { flex-wrap: wrap; justify-content: center; }
+body.phone .pagecard .row button { min-width: 32px; min-height: 40px; padding: 2px 4px; }
+body.phone .pagecard canvas { max-width: 100%; height: auto; }
+body.phone .pgrid { width: 100%; max-width: 100%; }
+body.phone .right, body.phone main { min-width: 0; width: 100%; }
+body.phone .photo-nav { display: none; }
+body.phone .row.wrap, body.phone .chips { flex-wrap: wrap; }
+body.phone img, body.phone canvas { max-width: 100%; }
+body.phone .studio { height: auto; min-height: 0; display: block; }
+body.phone .studio-bar { flex-wrap: wrap; align-items: center; }
+body.phone .studio-body { display: flex; flex-direction: column; gap: 10px; }
+body.phone .studio .pages { width: 100%; flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 0 0 6px; }
+body.phone .studio figure.page { width: 112px; flex: none; }
+body.phone .studio figure.page .frame { height: 92px; }
+body.phone .studio figure.page canvas { max-height: 88px; }
+body.phone .studio .stage { flex: none; width: 100%; padding: 6px; }
+body.phone .studio .stage .sheet canvas, body.embed.phone .studio .stage .sheet canvas { max-height: none; }
+body.phone .studio .side { flex: none; width: 100%; overflow: visible; padding: 0; }
+body.phone .studio .printbox .row.wrap .field { min-width: 140px; }
+body.phone .tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+
+/* Tablets: more room, so keep lines short and buttons natural. */
+@media (min-width: 600px) {
+  body.phone main { max-width: 900px; margin: 0 auto; padding: 16px 24px 48px; }
+  body.phone button.main { width: auto; min-width: 260px; }
+  body.phone .field { max-width: 420px; }
+  body.phone .pgrid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+  body.phone .split .sheet { flex: 1 1 360px; }
+  body.phone .split .side { flex: 1 1 280px; max-width: 360px; }
+  body.phone figure { width: 190px; }
+  body.phone .photo-wrap { flex-wrap: wrap; }
+}
+/* A tablet held sideways has room for the page beside its controls. */
+@media (min-width: 900px) {
+  body.phone main { max-width: 1200px; }
+  body.phone .studio-body { flex-direction: row; align-items: flex-start; }
+  body.phone .studio .pages { width: 130px; flex-direction: column; overflow-y: auto; overflow-x: hidden; max-height: 80vh; }
+  body.phone .studio figure.page { width: 100%; }
+  body.phone .studio .stage { flex: 1; width: auto; min-width: 0; }
+  body.phone .studio .side { flex: 0 0 300px; width: 300px; }
+}
+body.phone .studio figure.page .row { flex-wrap: nowrap; gap: 3px; }
+body.phone .studio figure.page .row button { min-width: 0; flex: 1; padding: 2px 0; }

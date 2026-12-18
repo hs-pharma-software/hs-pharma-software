@@ -39,7 +39,7 @@ if (!(window as any).tools) {
     },
   };
   document.body.classList.add("web");
-  if (matchMedia("(max-width: 700px)").matches) document.body.classList.add("phone");
+  if (matchMedia("(max-width: 900px)").matches) document.body.classList.add("phone");
 }
 // A page within the shop's portal shows the tool and nothing around it.
 if (new URLSearchParams(location.search).has("embed")) document.body.classList.add("embed");
