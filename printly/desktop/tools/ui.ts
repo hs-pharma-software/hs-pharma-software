@@ -75,13 +75,19 @@ export async function run(job: () => Promise<void>) {
 /** The file's own name, without the folders in front of it. */
 export const fileName = (path: string) => path.split(/[\\/›]/).pop()!.trim();
 
+/** Draws a small picture of a finished file (set by the tools page, which has the PDF reader). */
+let thumbnailer: ((name: string, bytes: Uint8Array) => Promise<HTMLCanvasElement | null>) | null = null;
+export const setThumbnailer = (fn: typeof thumbnailer) => void (thumbnailer = fn);
+
 export async function save(name: string, bytes: Uint8Array) {
   const path = await window.tools.save({ name, bytes });
   const shown = fileName(path);
-  const open = button("Open", () => void openSaved(path, shown, bytes), "ghost");
-  $("saved").prepend(h("li", {}, h("span", { title: path }, shown), h("small", {}, size(bytes.length)), open));
+  const picture = h("button", { type: "button", className: "saved-thumb", title: "Open", "aria-label": `Open ${shown}`, onclick: () => void openSaved(path, shown, bytes) }, h("span", {}, "…"));
+  const open = button("Open", () => void openSaved(path, shown, bytes), "ghost saved-open");
+  $("saved").prepend(h("li", {}, picture, h("span", { title: path }, shown), h("small", {}, size(bytes.length)), open));
   $("saved-box").hidden = false;
   say(`Saved: ${shown}`, "good");
+  void thumbnailer?.(shown, bytes).then((c) => c && picture.replaceChildren(c)).catch(() => {});
 }
 
 /** Opens a finished file: in the Windows app through the shop window, in a browser in a new tab. */

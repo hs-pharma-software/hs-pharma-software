@@ -8,7 +8,7 @@ import type { Box, Field, Word } from "./pdf.ts";
 import { draw, encode, FILTERS, untouched } from "./picture.ts";
 import { fitPicture, PDF_STEPS } from "./target.ts";
 import type { Edit, Filter, ImageType } from "./picture.ts";
-import { $, base, busy, button, bytesOf, field, h, range, run, save, say, select, size, text, tick } from "./ui.ts";
+import { $, base, busy, button, setThumbnailer, bytesOf, field, h, range, run, save, say, select, size, text, tick } from "./ui.ts";
 import { studio } from "./studio.ts";
 import { photos } from "./photos.ts";
 import { give, take } from "./handoff.ts";
@@ -74,6 +74,17 @@ async function pageLines(doc: Doc, index: number) {
   if (line) lines.push(line);
   return lines;
 }
+
+// A finished file gets a small picture of itself in the list of saved files.
+setThumbnailer(async (name, bytes) => {
+  if (/\.pdf$/i.test(name)) return (await pageCanvas(await openPdf(bytes), 0, { width: 120 })).canvas;
+  if (!/\.(jpe?g|png|webp|bmp)$/i.test(name)) return null;
+  const bitmap = await createImageBitmap(new Blob([bytes as BlobPart]));
+  const scale = 120 / bitmap.width;
+  const canvas = h("canvas", { width: 120, height: Math.max(1, Math.round(bitmap.height * scale)) });
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas;
+});
 
 /** Drag a rectangle over something on screen; given back as fractions of it. */
 function dragBox(host: HTMLElement, done: (box: Box) => void) {

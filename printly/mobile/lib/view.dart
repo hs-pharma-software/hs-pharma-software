@@ -30,6 +30,10 @@ class _FileViewScreenState extends State<FileViewScreen> {
   bool _busy = false;
   bool _loading = true;
 
+  /// Long press on a page lifts all the pages so they can be moved about; the original order is kept to go back to.
+  bool _arranging = false;
+  List<Uint8List>? _before;
+
   String get _path => widget.file.path.toLowerCase();
   bool get _isPdf => _path.endsWith('.pdf');
   bool get _isPicture => _path.endsWith('.jpg') || _path.endsWith('.jpeg') || _path.endsWith('.png');
@@ -78,37 +82,116 @@ class _FileViewScreenState extends State<FileViewScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
+  void _arrange() {
+    if (_arranging || _pages == null) return;
+    setState(() {
+      _arranging = true;
+      _before = [..._pages!];
+    });
+  }
+
+  void _move(int from, int to) {
+    final pages = _pages;
+    if (pages == null || from == to) return;
+    setState(() => pages.insert(to, pages.removeAt(from)));
+  }
+
+  void _cancelArrange() => setState(() {
+        _pages = _before;
+        _before = null;
+        _arranging = false;
+      });
+
+  /// Keeps the new order (and any removed pages) as a new file; the first one is never lost.
+  Future<void> _saveArranged() async {
+    final pages = _pages;
+    if (pages == null || pages.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final base = fileName(widget.file).replaceFirst(RegExp(r'\.[^.]+$'), '');
+      final saved = await widget.shelf.add('$base (organized).pdf', await scanPdf(pages));
+      if (!mounted) return;
+      await Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => FileViewScreen(api: widget.api, store: widget.store, shelf: widget.shelf, file: saved)));
+      return;
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('That did not work. Please try again.'))));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _tile(int i, Uint8List bytes) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget card({bool over = false}) => AnimatedScale(
+          scale: _arranging ? 1.04 : 1,
+          duration: const Duration(milliseconds: 160),
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: over ? scheme.primary : Colors.black12, width: over ? 3 : 1),
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: _arranging ? 0.28 : 0.10), blurRadius: _arranging ? 12 : 4, offset: Offset(0, _arranging ? 6 : 2))],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(fit: StackFit.expand, children: [
+              Image.memory(bytes, fit: BoxFit.cover, alignment: Alignment.topCenter, cacheWidth: 360, gaplessPlayback: true, semanticLabel: '${t('Page')} ${i + 1}'),
+              Positioned(left: 6, bottom: 6, child: CircleAvatar(radius: 12, backgroundColor: scheme.primary, foregroundColor: Colors.white, child: Text('${i + 1}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)))),
+              if (_arranging)
+                Positioned(
+                  right: 2,
+                  top: 2,
+                  child: IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: t('Remove page'),
+                    icon: const Icon(Icons.close, size: 16),
+                    onPressed: (_pages?.length ?? 0) > 1 ? () => setState(() => _pages!.removeAt(i)) : null,
+                  ),
+                ),
+            ]),
+          ),
+        );
+    return DragTarget<int>(
+      onWillAcceptWithDetails: (d) => d.data != i,
+      onAcceptWithDetails: (d) => _move(d.data, i),
+      builder: (context, candidates, _) => LongPressDraggable<int>(
+        data: i,
+        onDragStarted: _arrange,
+        feedback: Material(color: Colors.transparent, child: SizedBox(width: 110, height: 150, child: Opacity(opacity: 0.92, child: card()))),
+        childWhenDragging: Opacity(opacity: 0.3, child: card()),
+        child: GestureDetector(onTap: _busy || _arranging ? null : () => _edit(i), child: card(over: candidates.isNotEmpty)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = _pages;
     return Scaffold(
       appBar: AppBar(title: Text(fileName(widget.file), overflow: TextOverflow.ellipsis)),
       body: Column(children: [
+        if (pages != null && pages.length > 1 && !_arranging) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: Text(t('Tap a page to edit it. Hold a page to move pages.'), style: Theme.of(context).textTheme.bodySmall)),
         Expanded(
           child: _loading && (pages == null || pages.isEmpty) && (_isPdf || _isPicture)
               ? const Center(child: CircularProgressIndicator())
               : pages == null || pages.isEmpty
                   ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_failed ? t('That did not work. Please try again.') : t('This kind of file has no preview here. You can still print or share it.'), textAlign: TextAlign.center)))
-                  : ListView.separated(
+                  : GridView.builder(
                       padding: const EdgeInsets.all(12),
                       itemCount: pages.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (_, i) => Card(
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: _busy ? null : () => _edit(i),
-                          child: Stack(children: [
-                            Image.memory(pages[i], fit: BoxFit.fitWidth, width: double.infinity, semanticLabel: '${t('Page')} ${i + 1}'),
-                            Positioned(left: 8, bottom: 8, child: CircleAvatar(radius: 12, child: Text('${i + 1}', style: const TextStyle(fontSize: 12)))),
-                          ]),
-                        ),
-                      ),
+                      // Three to a row, so at least six pages show at once.
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.7),
+                      itemBuilder: (_, i) => _tile(i, pages[i]),
                     ),
         ),
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(12),
-            child: Row(children: [
+            child: _arranging
+                ? Row(children: [
+                    Expanded(child: OutlinedButton(onPressed: _busy ? null : _cancelArrange, child: Text(t('Cancel')))),
+                    const SizedBox(width: 8),
+                    Expanded(child: FilledButton.icon(onPressed: _busy ? null : _saveArranged, icon: const Icon(Icons.check), label: Text(t('Save this order')))),
+                  ])
+                : Row(children: [
               if (pages != null && pages.isNotEmpty) ...[
                 Expanded(child: OutlinedButton.icon(onPressed: _busy ? null : () => _edit(0), icon: const Icon(Icons.edit_outlined), label: Text(t('Edit')))),
                 const SizedBox(width: 8),

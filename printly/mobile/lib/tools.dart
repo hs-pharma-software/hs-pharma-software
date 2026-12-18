@@ -400,6 +400,7 @@ class _PassportScreenState extends State<PassportScreen> {
   double _brightness = 0;
   double _contrast = 0;
   PhotoSize _size = PhotoSize.passport;
+  PhotoPaper _paper = PhotoPaper.a4;
   int _count = 8;
   bool _busy = false;
   bool _editing = false;
@@ -465,10 +466,10 @@ class _PassportScreenState extends State<PassportScreen> {
 
   Future<void> _make(int count) async {
     setState(() => _busy = true);
-    final bytes = await passportPdf(_photo!, _size, count);
+    final bytes = await passportPdf(_photo!, _size, count, paper: _paper);
     if (!mounted) return;
     setState(() => _busy = false);
-    await finishFile(context, widget.api, widget.store, widget.shelf, '${stamp(photoSheetName(count))}.pdf', bytes, shop: widget.shop);
+    await finishFile(context, widget.api, widget.store, widget.shelf, '${stamp(photoSheetName(count, _paper))}.pdf', bytes, shop: widget.shop);
   }
 
   Widget _slider(String label, double value, ValueChanged<double> move) => Row(children: [
@@ -531,7 +532,7 @@ class _PassportScreenState extends State<PassportScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final counts = photoCounts(_size);
+    final counts = photoCounts(_size, _paper);
     final count = counts.contains(_count) ? _count : counts.last;
     return Scaffold(
       appBar: AppBar(title: Text(t('Passport photos'))),
@@ -559,12 +560,72 @@ class _PassportScreenState extends State<PassportScreen> {
         Text(t('Photo size')),
         Wrap(spacing: 8, children: [for (final s in PhotoSize.values) ChoiceChip(label: Text(s.label), selected: _size == s, onSelected: (_) => setState(() => _size = s))]),
         const SizedBox(height: 8),
+        Text(t('Print on paper')),
+        Wrap(spacing: 8, children: [for (final p in PhotoPaper.values) ChoiceChip(label: Text(p.label), selected: _paper == p, onSelected: (_) => setState(() => _paper = p))]),
+        const SizedBox(height: 8),
         Text(t('Photos on one page')),
         Wrap(spacing: 8, children: [for (final n in counts) ChoiceChip(label: Text('$n'), selected: count == n, onSelected: (_) => setState(() => _count = n))]),
+        const SizedBox(height: 12),
+        SheetPreview(sheet: photoSheet(_paper, _size, count), photo: _photo),
         const SizedBox(height: 16),
         FilledButton.icon(onPressed: _photo == null || _busy || _editing ? null : () => _make(count), icon: const Icon(Icons.check), label: Text(t('Make PDF'))),
       ]),
     );
+  }
+}
+
+/// How the sheet will come out: the paper, with the photos in their rows and columns.
+class SheetPreview extends StatelessWidget {
+  const SheetPreview({super.key, required this.sheet, this.photo});
+  final PhotoSheet sheet;
+  final Uint8List? photo;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(children: [
+      Text(t('Preview of the printed page'), style: const TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      LayoutBuilder(builder: (context, box) {
+        // The paper is drawn to scale, as large as the screen allows (never taller than 300).
+        final scale = [box.maxWidth / sheet.paperWidth, 300 / sheet.paperHeight].reduce((a, b) => a < b ? a : b);
+        final w = sheet.paperWidth * scale, h = sheet.paperHeight * scale;
+        final mm = scale;
+        var placed = 0;
+        return Semantics(
+          label: '${sheet.paper.label}, ${sheet.rows} ${t('rows')}, ${sheet.cols} ${t('columns')}',
+          child: Container(
+            width: w,
+            height: h,
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(4), border: Border.all(color: Colors.black26), boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 10, offset: Offset(0, 4))]),
+            child: Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                for (var r = 0; r < sheet.rows; r++) ...[
+                  if (r > 0) SizedBox(height: sheet.paper.gapMm * mm),
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    for (var c = 0; c < sheet.cols; c++) ...[
+                      if (c > 0) SizedBox(width: sheet.paper.gapMm * mm),
+                      () {
+                        final filled = placed++ < sheet.count;
+                        return Container(
+                          width: sheet.size.width * mm,
+                          height: sheet.size.height * mm,
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(color: filled ? scheme.primary.withValues(alpha: 0.10) : null, border: Border.all(color: filled ? Colors.black38 : Colors.transparent, width: 0.6)),
+                          child: filled && photo != null ? Image.memory(photo!, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: 160) : (filled ? Icon(Icons.portrait_outlined, size: sheet.size.width * mm * 0.5, color: scheme.primary) : null),
+                        );
+                      }(),
+                    ],
+                  ]),
+                ],
+              ]),
+            ),
+          ),
+        );
+      }),
+      const SizedBox(height: 8),
+      Text('${sheet.paper.label} · ${sheet.rows} ${t(sheet.rows == 1 ? 'row' : 'rows')} × ${sheet.cols} ${t(sheet.cols == 1 ? 'column' : 'columns')} · ${sheet.count} ${t('photos')}', style: Theme.of(context).textTheme.bodySmall),
+    ]);
   }
 }
 

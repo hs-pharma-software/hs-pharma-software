@@ -39,6 +39,12 @@ if (app) {
       chosen.set(file.name, file);
       return file.name;
     },
+    fetchUrl: async (address: string) => {
+      const got = await ask("fetchUrl", { url: address });
+      return { bytes: toBytes(got.data), type: String(got.type ?? "") };
+    },
+    // A finished file opens in the app's own viewer. The name is the last part of "My files › name".
+    showFile: async (path: string) => void (await ask("showFile", { name: path.split("›").pop()!.trim() })),
     htmlToPdf: async ({ url, file }: { url?: string; file?: string }) => toBytes(await ask("htmlToPdf", url ? { url } : { html: await chosen.get(file!)!.text() })),
   };
   document.body.classList.add("phone");

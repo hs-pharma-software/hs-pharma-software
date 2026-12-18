@@ -16,6 +16,7 @@ import 'files.dart';
 import 'main.dart';
 import 'shelf.dart';
 import 'store.dart';
+import 'view.dart';
 import 'words.dart';
 
 /// The PDF and picture tools of PrintLey Shop, running on the phone. The screens
@@ -35,6 +36,7 @@ const pdfTools = <(String, String, IconData)>[
   ('forms', 'PDF forms', Icons.checklist),
   ('protect', 'Protect PDF', Icons.lock_outline),
   ('unlock', 'Unlock PDF', Icons.lock_open),
+  ('link', 'PDF from a link', Icons.link),
   ('html', 'HTML to PDF', Icons.language),
   ('pictures', 'Enhance pictures', Icons.auto_fix_high),
   ('compress-jpg', 'Compress JPG', Icons.photo_size_select_small),
@@ -52,11 +54,15 @@ Future<bool> isPaidCustomer(Api api, Store store) async {
   return paid;
 }
 
-/// From the home screen: the tools for a paying customer, otherwise how to get them.
+/// The PDF tools are free for everyone. To make them paid again later, set this to false:
+/// the paid-customer check and its "how to unlock" screen below are kept ready.
+const pdfToolsFree = true;
+
+/// From the home screen: the tools (free for everyone), or, if they are ever paid, how to get them.
 Future<void> openPdfTools(BuildContext context, Api api, Store store, Shelf shelf) async {
-  final paid = await isPaidCustomer(api, store);
+  final paid = pdfToolsFree || await isPaidCustomer(api, store);
   if (!context.mounted) return;
-  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => paid ? PdfToolsScreen(shelf: shelf) : PdfToolsLocked(api: api, store: store, shelf: shelf)));
+  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => paid ? PdfToolsScreen(shelf: shelf, api: api, store: store) : PdfToolsLocked(api: api, store: store, shelf: shelf)));
 }
 
 class PdfToolsLocked extends StatefulWidget {
@@ -78,7 +84,7 @@ class _PdfToolsLockedState extends State<PdfToolsLocked> {
     if (!mounted) return;
     setState(() => _checking = false);
     if (paid) {
-      await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => PdfToolsScreen(shelf: widget.shelf)));
+      await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => PdfToolsScreen(shelf: widget.shelf, api: widget.api, store: widget.store)));
     } else {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('No payment found yet. Sign in with the account you paid with.'))));
     }
@@ -116,30 +122,51 @@ class _PdfToolsLockedState extends State<PdfToolsLocked> {
 }
 
 class PdfToolsScreen extends StatelessWidget {
-  const PdfToolsScreen({super.key, required this.shelf, this.off = const []});
+  const PdfToolsScreen({super.key, required this.shelf, required this.api, required this.store, this.off = const []});
   final Shelf shelf;
+  final Api api;
+  final Store store;
 
   /// Tools PrintLey has switched off for this shop. Customers have them all.
   final List<dynamic> off;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(t('PDF tools'))),
-        body: ListView(padding: const EdgeInsets.all(12), children: [
-          if (pdfTools.every((tool) => off.contains(tool.$1)))
-            Padding(padding: const EdgeInsets.all(12), child: Text(t('PrintLey has switched these tools off for your shop.'))),
-          for (final (id, title, icon) in pdfTools.where((tool) => !off.contains(tool.$1)))
-            Card(
-              child: ListTile(
-                leading: IconChip(icon, size: 40),
-                title: Text(title),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PdfToolScreen(id: id, title: title, shelf: shelf))),
+  Widget build(BuildContext context) {
+    final tools = [for (final tool in pdfTools) if (!off.contains(tool.$1)) tool];
+    return Scaffold(
+      appBar: AppBar(title: Text(t('PDF tools'))),
+      body: ListView(padding: const EdgeInsets.all(12), children: [
+        if (tools.isEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(t('PrintLey has switched these tools off for your shop.'))),
+        // Every tool is a tile, three to a row.
+        LayoutBuilder(builder: (context, box) {
+          final width = (box.maxWidth - 16) / 3;
+          return Wrap(spacing: 8, children: [
+            for (final (id, title, icon) in tools)
+              SizedBox(
+                width: width,
+                child: Card(
+                  child: InkWell(
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PdfToolScreen(id: id, title: t(title), shelf: shelf, api: api, store: store))),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 108),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+                        child: Column(children: [
+                          IconChip(icon),
+                          const SizedBox(height: 8),
+                          Text(t(title), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          Padding(padding: const EdgeInsets.all(12), child: Text(t('Finished files are saved in My files. Everything happens on this phone.'))),
-        ]),
-      );
+          ]);
+        }),
+        Padding(padding: const EdgeInsets.all(12), child: Text(t('Finished files are saved in My files. Everything happens on this phone.'))),
+      ]),
+    );
+  }
 }
 
 HttpServer? _server;
@@ -171,10 +198,12 @@ Future<void> _serve(HttpRequest request) async {
 }
 
 class PdfToolScreen extends StatefulWidget {
-  const PdfToolScreen({super.key, required this.id, required this.title, required this.shelf});
+  const PdfToolScreen({super.key, required this.id, required this.title, required this.shelf, required this.api, required this.store});
   final String id;
   final String title;
   final Shelf shelf;
+  final Api api;
+  final Store store;
 
   @override
   State<PdfToolScreen> createState() => _PdfToolScreenState();
@@ -246,11 +275,39 @@ class _PdfToolScreenState extends State<PdfToolScreen> {
         }
       } else if (ask['method'] == 'htmlToPdf') {
         answer = base64Encode(await _htmlToPdf(ask['url'] as String?, ask['html'] as String?));
+      } else if (ask['method'] == 'fetchUrl') {
+        answer = await _fetchUrl('${ask['url']}');
+      } else if (ask['method'] == 'showFile') {
+        await _showFile('${ask['name']}');
+        answer = true;
       }
     } catch (_) {
-      problem = ask['method'] == 'save' ? 'The file could not be saved. Check the space on the phone.' : 'That page could not be turned into a PDF. Check the address and the internet.';
+      problem = switch (ask['method']) {
+        'save' => 'The file could not be saved. Check the space on the phone.',
+        'fetchUrl' => 'That link could not be opened. Check the link and the internet. Pages that need a login cannot be saved.',
+        'showFile' => 'That file is not in My files any more.',
+        _ => 'That page could not be turned into a PDF. Check the address and the internet.',
+      };
     }
     await _web?.runJavaScript('window.plReply(${ask['id']}, ${jsonEncode(answer)}, ${jsonEncode(problem)})');
+  }
+
+  /// A link's file or page, fetched by the app because the tool page itself may not reach other sites.
+  Future<Map<String, String>> _fetchUrl(String address) async {
+    final uri = Uri.parse(address.contains('://') ? address : 'https://$address');
+    if (!uri.isScheme('http') && !uri.isScheme('https')) throw const FormatException('not a web address');
+    final response = await http.get(uri).timeout(const Duration(seconds: 45));
+    if (response.statusCode >= 400) throw const HttpException('not found');
+    if (response.bodyBytes.length > 120 * 1024 * 1024) throw const FormatException('too big');
+    return {'data': base64Encode(response.bodyBytes), 'type': response.headers['content-type'] ?? ''};
+  }
+
+  /// A file a tool has just saved, opened in the app's own viewer (pages, edit, print, share).
+  Future<void> _showFile(String name) async {
+    final wanted = safeName(name);
+    final file = (await widget.shelf.list()).where((f) => fileName(f) == wanted).firstOrNull;
+    if (file == null || !mounted) throw const FileSystemException('missing');
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => FileViewScreen(api: widget.api, store: widget.store, shelf: widget.shelf, file: file)));
   }
 
   Future<List<int>> _htmlToPdf(String? url, String? html) async {

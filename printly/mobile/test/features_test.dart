@@ -56,6 +56,7 @@ final onePixel = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAD
 int pagesIn(List<int> pdf) => RegExp(r'/Type\s*/Page[^s]').allMatches(String.fromCharCodes(pdf)).length;
 
 void main() {
+  photoSheetTests();
   tearDown(() {
     language.value = Lang.en;
     darkMode.value = false;
@@ -311,5 +312,24 @@ void main() {
     expect(find.text('Campus Copy Centre'), findsOneWidget);
     expect(find.text('From Rs 10 per page'), findsOneWidget);
     expect(find.text('Print here'), findsOneWidget);
+  });
+}
+
+void photoSheetTests() {
+  test('photos on a 4 x 6 inch sheet go in rows and columns', () {
+    // Four passport photos sit two by two; eight sit in two rows of four, with the paper turned.
+    final four = photoSheet(PhotoPaper.p4x6, PhotoSize.passport, 4);
+    expect((four.rows, four.cols), (2, 2));
+    final eight = photoSheet(PhotoPaper.p4x6, PhotoSize.passport, 8);
+    expect((eight.rows, eight.cols, eight.landscape), (2, 4, true));
+    expect(photosPerPage(PhotoSize.passport, PhotoPaper.p4x6), 8);
+    expect(photoCounts(PhotoSize.passport, PhotoPaper.p4x6), [2, 4, 6, 8]);
+    // Never more than fit.
+    expect(photoSheet(PhotoPaper.p4x6, PhotoSize.passport, 25).count, 8);
+  });
+
+  test('a sheet of photos on 4 x 6 comes out as one PDF page', () async {
+    final bytes = await passportPdf(onePixel, PhotoSize.passport, 8, paper: PhotoPaper.p4x6);
+    expect(pagesIn(bytes), 1);
   });
 }

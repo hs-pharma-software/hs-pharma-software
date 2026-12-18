@@ -109,7 +109,7 @@ List<int> cardCopyCounts(bool doubleSided) => doubleSided ? const [2, 4, 6, 8] :
 /// sheet prices are found by them, also when the file is printed another day.
 const cardCopyName = 'CNIC copy';
 const cardCopyTwoSidedName = 'CNIC 2-sided';
-String photoSheetName(int count) => 'Photos x$count';
+String photoSheetName(int count, [PhotoPaper paper = PhotoPaper.a4]) => paper == PhotoPaper.a4 ? 'Photos x$count' : 'Photos x$count ${paper.label.replaceAll(' ', '').replaceAll('×', 'x').replaceAll('inch', 'in')}';
 String cardCopyFileName(bool doubleSided, int copies) => '${doubleSided ? cardCopyTwoSidedName : cardCopyName}${copies > 1 ? ' x$copies' : ''}';
 
 /// What to tell the server a file is: `cnic`, `cnic:4`, `photos:8`, or nothing.
@@ -131,38 +131,112 @@ enum PhotoSize {
   final double height;
 }
 
-const _gapMm = 3.0;
 const _marginMm = 8.0;
 
+/// The paper a sheet of photos is printed on.
+enum PhotoPaper {
+  a4('A4', 210, 297, 8, 3),
+  p4x6('4 × 6 inch', 101.6, 152.4, 3, 2),
+  p5x7('5 × 7 inch', 127, 177.8, 4, 2);
+
+  const PhotoPaper(this.label, this.width, this.height, this.marginMm, this.gapMm);
+  final String label;
+
+  /// Upright, in millimetres.
+  final double width;
+  final double height;
+  final double marginMm;
+  final double gapMm;
+}
+
+/// How [count] photos sit on a sheet: the paper turned or not, in rows and columns.
+class PhotoSheet {
+  const PhotoSheet(this.paper, this.size, this.landscape, this.cols, this.rows, this.count);
+  final PhotoPaper paper;
+  final PhotoSize size;
+  final bool landscape;
+  final int cols;
+  final int rows;
+
+  /// Photos actually placed (never more than fit).
+  final int count;
+
+  double get paperWidth => landscape ? paper.height : paper.width;
+  double get paperHeight => landscape ? paper.width : paper.height;
+}
+
+int _fit(double room, double piece, PhotoPaper paper) => ((room - 2 * paper.marginMm + paper.gapMm) / (piece + paper.gapMm)).floor();
+
+/// The most photos of this size one sheet of this paper holds, whichever way round it is held.
+int photosPerPage(PhotoSize size, [PhotoPaper paper = PhotoPaper.a4]) {
+  final upright = _fit(paper.width, size.width, paper) * _fit(paper.height, size.height, paper);
+  // A4 stays upright, as shops price it; the small papers may be turned to fit more.
+  if (paper == PhotoPaper.a4) return upright;
+  final turned = _fit(paper.height, size.width, paper) * _fit(paper.width, size.height, paper);
+  return upright > turned ? upright : turned;
+}
+
+/// Rows and columns for [count] photos: the fewest empty places, then the squarest block.
+PhotoSheet photoSheet(PhotoPaper paper, PhotoSize size, int count) {
+  final most = photosPerPage(size, paper);
+  final wanted = count.clamp(1, most < 1 ? 1 : most);
+  PhotoSheet? best;
+  for (final landscape in paper == PhotoPaper.a4 ? const [false] : const [false, true]) {
+    final w = landscape ? paper.height : paper.width, h = landscape ? paper.width : paper.height;
+    final across = _fit(w, size.width, paper), down = _fit(h, size.height, paper);
+    for (var rows = 1; rows <= down; rows++) {
+      final cols = (wanted / rows).ceil();
+      if (cols > across) continue;
+      final candidate = PhotoSheet(paper, size, landscape, cols, rows, wanted);
+      if (best == null) {
+        best = candidate;
+        continue;
+      }
+      final slots = cols * rows, bestSlots = best.cols * best.rows;
+      if (slots < bestSlots || (slots == bestSlots && (cols - rows).abs() < (best.cols - best.rows).abs())) best = candidate;
+    }
+  }
+  return best ?? PhotoSheet(paper, size, false, 1, 1, 1);
+}
+
 /// The sheet sizes shops usually price, plus a full page of this size.
-List<int> photoCounts(PhotoSize size) {
-  final full = photosPerPage(size);
-  return [...const [4, 8, 16, 25].where((n) => n < full), full];
+List<int> photoCounts(PhotoSize size, [PhotoPaper paper = PhotoPaper.a4]) {
+  final full = photosPerPage(size, paper);
+  return [...const [2, 4, 6, 8, 12, 16, 25].where((n) => n < full && (paper != PhotoPaper.a4 || const [4, 8, 16, 25].contains(n))), full];
 }
 
-/// How many of this size fit on one A4 page.
-int photosPerPage(PhotoSize size) {
-  final across = ((210 - 2 * _marginMm + _gapMm) / (size.width + _gapMm)).floor();
-  final down = ((297 - 2 * _marginMm + _gapMm) / (size.height + _gapMm)).floor();
-  return across * down;
-}
-
-/// One photo repeated at real size, with a thin line to cut along.
-Future<Uint8List> passportPdf(Uint8List photo, PhotoSize size, int count) {
+/// One photo repeated at real size, with a thin line to cut along, laid out in rows and columns.
+Future<Uint8List> passportPdf(Uint8List photo, PhotoSize size, int count, {PhotoPaper paper = PhotoPaper.a4}) {
   final image = pw.MemoryImage(photo);
+  final sheet = photoSheet(paper, size, count);
   final doc = pw.Document();
+  final format = PdfPageFormat(sheet.paperWidth * mm, sheet.paperHeight * mm);
+  var placed = 0;
   doc.addPage(pw.Page(
-    pageFormat: PdfPageFormat.a4,
-    margin: pw.EdgeInsets.all(_marginMm * mm),
-    build: (_) => pw.Wrap(spacing: _gapMm * mm, runSpacing: _gapMm * mm, children: [
-      for (var i = 0; i < count.clamp(1, photosPerPage(size)); i++)
-        pw.Container(
-          width: size.width * mm,
-          height: size.height * mm,
-          foregroundDecoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey500, width: 0.4)),
-          child: pw.ClipRect(child: pw.Image(image, fit: pw.BoxFit.cover, width: size.width * mm, height: size.height * mm)),
-        ),
-    ]),
+    pageFormat: format,
+    margin: pw.EdgeInsets.all(paper.marginMm * mm),
+    build: (_) => pw.Align(
+      alignment: paper == PhotoPaper.a4 ? pw.Alignment.topLeft : pw.Alignment.center,
+      child: pw.Column(mainAxisSize: pw.MainAxisSize.min, children: [
+        for (var r = 0; r < sheet.rows; r++) ...[
+          if (r > 0) pw.SizedBox(height: paper.gapMm * mm),
+          pw.Row(mainAxisSize: pw.MainAxisSize.min, children: [
+            for (var c = 0; c < sheet.cols && placed < sheet.count; c++) ...[
+              if (c > 0) pw.SizedBox(width: paper.gapMm * mm),
+              () {
+                placed++;
+                return pw.Container(
+                  width: size.width * mm,
+                  height: size.height * mm,
+                  foregroundDecoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey500, width: 0.4)),
+                  child: pw.ClipRect(child: pw.Image(image, fit: pw.BoxFit.cover, width: size.width * mm, height: size.height * mm)),
+                );
+              }(),
+            ],
+          ]),
+        ],
+      ]),
+    ),
   ));
   return doc.save();
 }

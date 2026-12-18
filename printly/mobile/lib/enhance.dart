@@ -32,8 +32,11 @@ enum PictureFilter {
 }
 
 class PictureEdit {
-  const PictureEdit({this.filter = PictureFilter.auto, this.turns = 0, this.brightness = 0, this.contrast = 0});
+  const PictureEdit({this.filter = PictureFilter.auto, this.turns = 0, this.brightness = 0, this.contrast = 0, this.intensity = 1});
   final PictureFilter filter;
+
+  /// How strongly the filter is put on: 0 leaves the picture as it was, 1 is the full filter.
+  final double intensity;
 
   /// Quarter turns to the right.
   final int turns;
@@ -101,11 +104,22 @@ Uint8List renderPicture((Uint8List, PictureEdit) job) {
     photo = img.grayscale(photo);
   }
 
-  photo = adjustPhoto(
-    photo,
-    null,
-    PhotoEdit(auto: filter == PictureFilter.auto || filter == PictureFilter.grey, sharpen: filter == PictureFilter.auto || filter == PictureFilter.clearText || filter == PictureFilter.magic || filter == PictureFilter.sharpen, brightness: edit.brightness, contrast: edit.contrast),
-  );
+  final adjust = PhotoEdit(auto: filter == PictureFilter.auto || filter == PictureFilter.grey, sharpen: filter == PictureFilter.auto || filter == PictureFilter.clearText || filter == PictureFilter.magic || filter == PictureFilter.sharpen, brightness: edit.brightness, contrast: edit.contrast);
+  photo = adjustPhoto(photo, null, adjust);
+  // A lighter filter: mix the filtered picture with the same picture before the filter (brightness and contrast stay as set).
+  final amount = edit.intensity.clamp(0.0, 1.0);
+  if (amount < 1 && filter != PictureFilter.original) {
+    var plain = img.decodeImage(bytes)!.convert(format: img.Format.uint8, numChannels: 3);
+    if (edit.turns % 4 != 0) plain = img.copyRotate(plain, angle: 90 * (edit.turns % 4));
+    plain = adjustPhoto(plain, null, PhotoEdit(brightness: edit.brightness, contrast: edit.contrast));
+    for (final p in photo) {
+      final q = plain.getPixel(p.x, p.y);
+      p
+        ..r = (q.r + (p.r - q.r) * amount).round().clamp(0, 255)
+        ..g = (q.g + (p.g - q.g) * amount).round().clamp(0, 255)
+        ..b = (q.b + (p.b - q.b) * amount).round().clamp(0, 255);
+    }
+  }
   return img.encodeJpg(photo, quality: 90);
 }
 
@@ -138,6 +152,7 @@ class _EnhanceScreenState extends State<EnhanceScreen> {
   PictureFilter _filter = PictureFilter.auto;
   double _brightness = 0;
   double _contrast = 0;
+  double _intensity = 1;
   Uint8List? _shown;
   bool _editing = false;
   bool _busy = false;
@@ -147,7 +162,7 @@ class _EnhanceScreenState extends State<EnhanceScreen> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t(message))));
   }
 
-  PictureEdit _edit(_Picture p) => PictureEdit(filter: _filter, turns: p.turns, brightness: _brightness, contrast: _contrast);
+  PictureEdit _edit(_Picture p) => PictureEdit(filter: _filter, turns: p.turns, brightness: _brightness, contrast: _contrast, intensity: _intensity);
 
   Future<void> _add(ImageSource source) async {
     try {
@@ -218,6 +233,12 @@ class _EnhanceScreenState extends State<EnhanceScreen> {
         Expanded(child: Slider(value: value, min: -1, max: 1, divisions: 20, label: '${(value * 100).round()}', onChanged: (v) => setState(() => move(v)), onChangeEnd: (_) => _redraw())),
       ]);
 
+  /// How strongly the filter is put on.
+  Widget _strength() => Row(children: [
+        SizedBox(width: 96, child: Text(t('Strength'))),
+        Expanded(child: Slider(value: _intensity, min: 0, max: 1, divisions: 20, label: '${(_intensity * 100).round()}%', onChanged: (v) => setState(() => _intensity = v), onChangeEnd: (_) => _redraw())),
+      ]);
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(t('Enhance & make PDF'))),
@@ -262,6 +283,7 @@ class _EnhanceScreenState extends State<EnhanceScreen> {
             Wrap(spacing: 8, children: [
               for (final f in PictureFilter.values) ChoiceChip(label: Text(t(f.label)), selected: _filter == f, onSelected: (_) => _change(() => _filter = f)),
             ]),
+            if (_filter != PictureFilter.original) _strength(),
             _slider('Brightness', _brightness, (v) => _brightness = v),
             _slider('Contrast', _contrast, (v) => _contrast = v),
             const SizedBox(height: 8),

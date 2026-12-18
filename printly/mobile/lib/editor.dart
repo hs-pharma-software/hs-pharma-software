@@ -45,11 +45,14 @@ class EditPage {
   double brightness = 0;
   double contrast = 0;
 
+  /// How strongly the filter is put on (0 to 1).
+  double intensity = 1;
+
   /// The preview with the filter applied.
   Uint8List? shown;
 
-  bool get plain => filter == PictureFilter.original && brightness == 0 && contrast == 0;
-  PictureEdit get edit => PictureEdit(filter: filter, brightness: brightness, contrast: contrast);
+  bool get plain => (filter == PictureFilter.original || intensity == 0) && brightness == 0 && contrast == 0;
+  PictureEdit get edit => PictureEdit(filter: filter, brightness: brightness, contrast: contrast, intensity: intensity);
 }
 
 enum _Tool { none, crop, filters, adjust }
@@ -292,7 +295,14 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
           FilledButton(onPressed: _applyCrop, child: Text(t('Crop'))),
         ]);
       case _Tool.filters:
-        return SizedBox(
+        return Column(mainAxisSize: MainAxisSize.min, children: [
+          // How strongly the filter is put on. Not needed for Original.
+          if (_page.filter != PictureFilter.original)
+            Row(children: [
+              SizedBox(width: 96, child: Text(t('Strength'))),
+              Expanded(child: Slider(value: _page.intensity, min: 0, max: 1, divisions: 20, label: '${(_page.intensity * 100).round()}%', onChanged: (v) => setState(() => _page.intensity = v), onChangeEnd: (_) => _redraw())),
+            ]),
+          SizedBox(
           height: 44,
           child: ListView(scrollDirection: Axis.horizontal, children: [
             for (final f in PictureFilter.values)
@@ -308,7 +318,8 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
                 ),
               ),
           ]),
-        );
+          ),
+        ]);
       case _Tool.adjust:
         return Column(mainAxisSize: MainAxisSize.min, children: [
           _slider('Brightness', _page.brightness, (v) => _page.brightness = v),

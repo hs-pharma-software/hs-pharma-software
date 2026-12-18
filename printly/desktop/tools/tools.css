@@ -180,3 +180,11 @@ body.embed .studio .stage .sheet canvas { max-height: calc(100vh - 150px); }
 .pagecard:focus-visible { outline: 3px solid #b974e6; }
 body.phone .pgrid { grid-template-columns: repeat(2, 1fr); }
 @media (prefers-reduced-motion: reduce) { .pagecard { transition: none; } }
+
+/* Finished files: a small picture, the name, and Open */
+.saved-thumb { flex: none; width: 64px; height: 84px; padding: 0; display: grid; place-items: center; background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.saved-thumb canvas { max-width: 100%; max-height: 100%; }
+#saved li { align-items: center; }
+/* On the phone the picture itself is the button to open the file */
+body.phone .saved-open { display: none; }
+body.phone .saved-thumb { width: 84px; height: 108px; }
