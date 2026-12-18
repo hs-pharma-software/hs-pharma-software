@@ -316,6 +316,22 @@ void main() {
 }
 
 void photoSheetTests() {
+  test('the PrintLey logo is put on the sheets unless the customer is premium', () async {
+    final logo = Uint8List.fromList(img.encodePng(img.Image(width: 120, height: 30)..clear(img.ColorRgb8(116, 5, 188))));
+    final photo = Uint8List.fromList(img.encodeJpg(img.Image(width: 40, height: 50)));
+    addTearDown(() => printLogo = null);
+    printLogo = null;
+    final plain = (await passportPdf(photo, PhotoSize.passport, 4)).length;
+    final plainScan = (await scanPdf([photo])).length;
+    printLogo = logo;
+    expect((await passportPdf(photo, PhotoSize.passport, 4)).length, greaterThan(plain));
+    expect((await scanPdf([photo])).length, greaterThan(plainScan));
+    // Pages that already carry it (sharing, re-saving) are not stamped twice.
+    expect((await scanPdf([photo], brand: false)).length, plainScan);
+    // A sheet with no room under the pictures leaves the logo off rather than cover a photo.
+    expect(photoSheet(PhotoPaper.p4x6, PhotoSize.passport, 8).rows, 2);
+  });
+
   test('photos on a 4 x 6 inch sheet go in rows and columns', () {
     // Four passport photos sit two by two; eight sit in two rows of four, with the paper turned.
     final four = photoSheet(PhotoPaper.p4x6, PhotoSize.passport, 4);

@@ -7,6 +7,7 @@ import 'api.dart';
 import 'customer.dart';
 import 'files.dart';
 import 'home.dart';
+import 'pdftools.dart';
 import 'settings.dart';
 import 'shelf.dart';
 import 'store.dart';
@@ -21,7 +22,9 @@ Future<void> main() async {
   } catch (_) {
     // A phone that can't read its settings still opens, in English and light.
   }
-  runApp(PrintlyApp(api: Api(), store: store, shelf: Shelf()));
+  final api = Api();
+  runApp(PrintlyApp(api: api, store: store, shelf: Shelf()));
+  unawaited(refreshPrintLogo(api, store));
 }
 
 // The logo's colours.

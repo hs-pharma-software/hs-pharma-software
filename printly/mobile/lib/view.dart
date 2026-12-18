@@ -72,7 +72,7 @@ class _FileViewScreenState extends State<FileViewScreen> {
     setState(() => _busy = true);
     try {
       final base = fileName(widget.file).replaceFirst(RegExp(r'\.[^.]+$'), '');
-      final saved = await widget.shelf.add('$base (edited).pdf', await scanPdf(edited));
+      final saved = await widget.shelf.add('$base (edited).pdf', await scanPdf(edited, brand: false));
       if (!mounted) return;
       await Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => FileViewScreen(api: widget.api, store: widget.store, shelf: widget.shelf, file: saved)));
       return;
@@ -109,7 +109,7 @@ class _FileViewScreenState extends State<FileViewScreen> {
     setState(() => _busy = true);
     try {
       final base = fileName(widget.file).replaceFirst(RegExp(r'\.[^.]+$'), '');
-      final saved = await widget.shelf.add('$base (organized).pdf', await scanPdf(pages));
+      final saved = await widget.shelf.add('$base (organized).pdf', await scanPdf(pages, brand: false));
       if (!mounted) return;
       await Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => FileViewScreen(api: widget.api, store: widget.store, shelf: widget.shelf, file: saved)));
       return;

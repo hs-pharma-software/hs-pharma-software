@@ -12,6 +12,31 @@ const cardWidthMm = 85.6;
 const cardHeightMm = 53.98;
 const mm = PdfPageFormat.mm;
 
+/// The PrintLey wordmark picture put at the foot of every sheet the app lays out.
+/// Null for a premium or paying customer (and when it could not be loaded).
+Uint8List? printLogo;
+
+/// The logo as a small strip at the bottom centre of a page, or nothing.
+/// [room] is the free height (mm) below the content, when the content is centred.
+pw.Widget printFooter({double? room, bool brand = true}) {
+  final bytes = printLogo;
+  if (!brand || bytes == null) return pw.SizedBox();
+  final high = room == null ? 5.0 : math.min(5.0, room - 1.5);
+  if (high < 2.5) return pw.SizedBox();
+  final image = pw.MemoryImage(bytes);
+  return pw.Align(
+    alignment: pw.Alignment.bottomCenter,
+    child: pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 1.5 * mm),
+      child: pw.Container(
+        color: const PdfColor(1, 1, 1, 0.85),
+        padding: const pw.EdgeInsets.symmetric(horizontal: 1.5 * mm, vertical: 0.5 * mm),
+        child: pw.Image(image, height: high * mm),
+      ),
+    ),
+  );
+}
+
 /// One CNIC: its front, its back (optional when printing on one side), and how many copies of it.
 class CardSet {
   CardSet(this.front, [this.back, this.copies = 1]);
@@ -59,8 +84,7 @@ Future<Uint8List> cardSheetPdf(List<CardSet> sets, {String purpose = '', bool do
   // Every page puts its cards in the same places, centred, so the two pages
   // line up back to back when printed double sided.
   void page(List<List<pw.ImageProvider>> rows) => doc.addPage(pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        margin: pw.EdgeInsets.all(12 * mm),
+        pageTheme: pw.PageTheme(pageFormat: PdfPageFormat.a4, margin: pw.EdgeInsets.all(12 * mm), buildForeground: (_) => printFooter()),
         build: (_) => pw.Column(children: [
           pw.SizedBox(height: 10 * mm),
           for (final (r, cards) in rows.indexed) ...[
@@ -212,9 +236,10 @@ Future<Uint8List> passportPdf(Uint8List photo, PhotoSize size, int count, {Photo
   final doc = pw.Document();
   final format = PdfPageFormat(sheet.paperWidth * mm, sheet.paperHeight * mm);
   var placed = 0;
+  final used = sheet.rows * size.height + (sheet.rows - 1) * paper.gapMm;
+  final room = paper == PhotoPaper.a4 ? sheet.paperHeight - paper.marginMm - used : (sheet.paperHeight - used) / 2;
   doc.addPage(pw.Page(
-    pageFormat: format,
-    margin: pw.EdgeInsets.all(paper.marginMm * mm),
+    pageTheme: pw.PageTheme(pageFormat: format, margin: pw.EdgeInsets.all(paper.marginMm * mm), buildForeground: (_) => printFooter(room: room)),
     build: (_) => pw.Align(
       alignment: paper == PhotoPaper.a4 ? pw.Alignment.topLeft : pw.Alignment.center,
       child: pw.Column(mainAxisSize: pw.MainAxisSize.min, children: [
@@ -242,19 +267,18 @@ Future<Uint8List> passportPdf(Uint8List photo, PhotoSize size, int count, {Photo
 }
 
 /// Scanned pages: each on a whole A4 sheet, so a copy comes out the size of the original.
-Future<Uint8List> scanPdf(List<Uint8List> pages) => _picturePages(pages, 0);
+Future<Uint8List> scanPdf(List<Uint8List> pages, {bool brand = true}) => _picturePages(pages, 0, brand);
 
 /// One picture to a page, as large as it fits, the page turned to suit it.
-Future<Uint8List> picturesPdf(List<Uint8List> pictures) => _picturePages(pictures, _marginMm);
+Future<Uint8List> picturesPdf(List<Uint8List> pictures) => _picturePages(pictures, _marginMm, true);
 
-Future<Uint8List> _picturePages(List<Uint8List> pictures, double marginMm) {
+Future<Uint8List> _picturePages(List<Uint8List> pictures, double marginMm, bool brand) {
   final doc = pw.Document();
   for (final bytes in pictures) {
     final image = pw.MemoryImage(bytes);
     final wide = (image.width ?? 0) > (image.height ?? 0);
     doc.addPage(pw.Page(
-      pageFormat: wide ? PdfPageFormat.a4.landscape : PdfPageFormat.a4,
-      margin: pw.EdgeInsets.all(marginMm * mm),
+      pageTheme: pw.PageTheme(pageFormat: wide ? PdfPageFormat.a4.landscape : PdfPageFormat.a4, margin: pw.EdgeInsets.all(marginMm * mm), buildForeground: (_) => printFooter(brand: brand)),
       build: (_) => pw.Center(child: pw.Image(image, fit: pw.BoxFit.contain)),
     ));
   }

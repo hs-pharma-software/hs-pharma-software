@@ -11,7 +11,7 @@ fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(path.join(out, "core"), { recursive: true });
 fs.mkdirSync(path.join(out, "lang"), { recursive: true });
 
-esbuild.buildSync({ entryPoints: [path.join(here, "tools", "main.ts")], bundle: true, platform: "browser", format: "esm", target: "chrome138", minify: true, outfile: path.join(out, "tools.js"), logLevel: "warning" });
+esbuild.buildSync({ entryPoints: [path.join(here, "tools", "main.ts")], bundle: true, platform: "browser", format: "esm", target: "chrome138", minify: true, loader: { ".png": "dataurl" }, outfile: path.join(out, "tools.js"), logLevel: "warning" });
 
 const copy = (from, to) => fs.cpSync(from, path.join(out, to), { recursive: true });
 copy(path.join(here, "tools", "index.html"), "index.html");

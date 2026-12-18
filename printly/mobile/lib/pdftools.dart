@@ -14,6 +14,7 @@ import 'account.dart';
 import 'api.dart';
 import 'files.dart';
 import 'main.dart';
+import 'pages.dart';
 import 'shelf.dart';
 import 'store.dart';
 import 'view.dart';
@@ -49,9 +50,28 @@ Future<bool> isPaidCustomer(Api api, Store store) async {
   final token = await customerToken(store);
   if (token == null) return false;
   if (await store.read('paid') == token) return true;
-  final paid = (await loadMe(api, store))?['paid'] == true;
+  final me = await loadMe(api, store);
+  // A premium customer (marked by the Super Admin) is treated like a paying one: no PrintLey logo on their prints.
+  final paid = me?['paid'] == true || me?['premium'] == true;
   if (paid) await store.write('paid', token);
   return paid;
+}
+
+/// Puts the PrintLey logo on the sheets the app lays out, unless the customer is premium or has paid.
+Future<void> refreshPrintLogo(Api api, Store store) async {
+  try {
+    final bytes = (await rootBundle.load('assets/wordmark.png')).buffer.asUint8List();
+    printLogo = bytes;
+    final token = await customerToken(store);
+    if (token == null) return;
+    final me = await loadMe(api, store);
+    // Online the server decides (so removing premium takes effect); offline the last answer is used.
+    final exempt = me != null ? (me['paid'] == true || me['premium'] == true) : await store.read('exempt') == token;
+    if (me != null) await store.write('exempt', exempt ? token : '');
+    if (exempt) printLogo = null;
+  } catch (_) {
+    // Without the logo or the server the sheets are made the same, just with the logo (or without it, if it could not load).
+  }
 }
 
 /// The PDF tools are free for everyone. To make them paid again later, set this to false:

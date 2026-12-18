@@ -6,6 +6,7 @@
  */
 import { PDFDocument, rgb } from "@cantoo/pdf-lib";
 import * as bridge from "./bridge.ts";
+import logoUrl from "./wordmark.png";
 import { assign, cleanOwn, COLLAGES, COUNTS, crop, equalBoxes, gridBoxes, ownBoxes, PHOTO_SIZES, SHEETS, shareBoxes, sizedBoxes } from "./photos-model.ts";
 import type { Cell, OwnTemplate } from "./photos-model.ts";
 import { base, button, field, h, run, save, say, select, size, tick } from "./ui.ts";
@@ -288,6 +289,10 @@ export function photos(root: HTMLElement) {
     if (!cells.length || !sheets.length) throw new Error("There is nothing to print yet. Add pictures and choose boxes that fit the paper.");
     const { w, h: hh } = sheet();
     const doc = await PDFDocument.create();
+    // The PrintLey logo at the foot of every sheet, as long as it would not cover a picture.
+    const logo = await doc.embedPng(logoUrl.slice(logoUrl.indexOf(",") + 1));
+    const lh = 5, lw = (lh * logo.width) / logo.height, lx = (w - lw) / 2, ly = hh - lh - 1.5;
+    const free = !cells.some((c) => c.x < lx + lw + 1 && c.x + c.w > lx - 1 && c.y < ly + lh + 1 && c.y + c.h > ly - 1);
     for (let s = 0; s < sheets.length; s++) {
       const page = doc.addPage([mmPt(w), mmPt(hh)]);
       for (let i = 0; i < cells.length; i++) {
@@ -299,6 +304,10 @@ export function photos(root: HTMLElement) {
           page.drawImage(jpg, { x: mmPt(box.x), y: mmPt(hh - box.y - box.h), width: mmPt(box.w), height: mmPt(box.h) });
         }
         if (guides) page.drawRectangle({ x: mmPt(box.x), y: mmPt(hh - box.y - box.h), width: mmPt(box.w), height: mmPt(box.h), borderColor: rgb(0.7, 0.7, 0.7), borderWidth: 0.25 });
+      }
+      if (free) {
+        page.drawRectangle({ x: mmPt(lx - 1.5), y: mmPt(1.5 - 0.5), width: mmPt(lw + 3), height: mmPt(lh + 1), color: rgb(1, 1, 1), opacity: 0.85 });
+        page.drawImage(logo, { x: mmPt(lx), y: mmPt(1.5), width: mmPt(lw), height: mmPt(lh) });
       }
       say(`Getting the sheets ready… ${s + 1} of ${sheets.length}`);
     }

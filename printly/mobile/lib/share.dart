@@ -127,7 +127,7 @@ Future<void> shareAs(BuildContext context, Api api, Store store, File file, {Lis
     // A paying customer's PDF goes as it is; otherwise the pages get the logo and go into a new PDF.
     Future<Uint8List> pdfBytes() async {
       if (premium) return file.readAsBytes();
-      return scanPdf(await _stamped(pages ?? await pdfPagesAsJpg(file)));
+      return scanPdf(await _stamped(pages ?? await pdfPagesAsJpg(file)), brand: false);
     }
 
     Future<List<Uint8List>> pictures() async {
