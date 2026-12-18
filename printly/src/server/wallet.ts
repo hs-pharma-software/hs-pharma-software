@@ -184,8 +184,11 @@ export async function me(db: Db, token: string) {
          OR EXISTS (SELECT 1 FROM topups WHERE customer_id=$1 AND status='approved') AS paid`,
     [c.id],
   );
+  const [{ premium }] = await db.query<{ premium: boolean }>("SELECT premium_at IS NOT NULL AS premium FROM customers WHERE id=$1", [c.id]);
   return {
     paid,
+    // Premium customers get no PrintLey logo on the prints they make in the app.
+    premium,
     userId: c.public_id,
     name: c.name,
     phone: c.phone,

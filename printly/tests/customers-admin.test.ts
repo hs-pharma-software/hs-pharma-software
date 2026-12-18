@@ -125,3 +125,16 @@ test("forgot password says so when email isn't set up", async () => {
   assert.equal(res.data.code, "mail_off");
   useMailer(async (m) => void sent.push(m));
 });
+
+test("Super Admin can mark a customer premium, and the customer's app is told", async () => {
+  const { token } = await w.ok("POST", "/customer/signup", { headers: { "x-forwarded-for": "10.7.0.9" }, body: { name: "Sara Ali", phone: "03003330000", password: "secret1" } });
+  const id = (await w.ok("GET", "/admin/customers?q=0300333", { token: w.admin }))[0].id;
+  const me = async () => (await w.ok("GET", "/customer/me", { headers: { "x-customer-token": token } })).premium;
+  assert.equal(await me(), false);
+  assert.equal((await admin("POST", `/admin/customers/${id}/premium`, { premium: true }, "nope")).status, 401);
+  await w.ok("POST", `/admin/customers/${id}/premium`, { token: w.admin, body: { premium: true } });
+  assert.ok((await w.ok("GET", `/admin/customers/${id}`, { token: w.admin })).premium_at);
+  assert.equal(await me(), true);
+  await w.ok("POST", `/admin/customers/${id}/premium`, { token: w.admin, body: { premium: false } });
+  assert.equal(await me(), false);
+});

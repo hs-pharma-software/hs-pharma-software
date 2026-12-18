@@ -27,6 +27,7 @@ export function CustomersAdmin({ role }: { role: string }) {
           <div className="row between">
             <strong>{c.name} · {c.public_id}</strong>
             <span className="row">
+              {c.premium_at && <span className="tag good">Premium</span>}
               {c.paid && <span className="tag good">Paid customer</span>}
               {c.suspended_at && <span className="tag dot bad">Suspended</span>}
             </span>
@@ -61,6 +62,7 @@ function CustomerDetail({ id, role, onBack }: { id: string; role: string; onBack
         <div className="row between">
           <h2 style={{ margin: 0 }}>{c.name}</h2>
           <span className="row">
+            {c.premium_at && <span className="tag good">Premium</span>}
             {c.paid && <span className="tag good">Paid customer</span>}
             <span className={`tag dot ${c.suspended_at ? "bad" : "good"}`}>{c.suspended_at ? "Suspended" : "Active"}</span>
           </span>
@@ -68,6 +70,8 @@ function CustomerDetail({ id, role, onBack }: { id: string; role: string; onBack
         <p className="muted">{c.public_id} · {c.phone} · joined {when(c.created_at)}</p>
         {c.suspended_at && <p className="muted">Suspended {when(c.suspended_at)}: {c.suspended_note}</p>}
         <div className="row">
+          {canEdit && !c.premium_at && <button disabled={action.busy} onClick={() => confirm(`Make ${c.name} a premium customer? The PrintLey logo is left off the prints they make in the app.`) && void send(`/admin/customers/${id}/premium`, { premium: true })}>Mark premium</button>}
+          {canEdit && c.premium_at && <button disabled={action.busy} onClick={() => void send(`/admin/customers/${id}/premium`, { premium: false })}>Remove premium</button>}
           {canEdit && !editing && <button onClick={() => setEditing(true)}><Pencil size={18} aria-hidden />Edit details</button>}
           {canEdit && !c.suspended_at && <button className="danger" disabled={action.busy} onClick={suspend}>Suspend account</button>}
           {canEdit && c.suspended_at && <button disabled={action.busy} onClick={() => void send(`/admin/customers/${id}/decision`, { suspend: false })}>Reactivate account</button>}

@@ -13,7 +13,7 @@ export async function listCustomers(db: Db, s: Session, search: unknown) {
   const q = typeof search === "string" ? search.trim().slice(0, 40) : "";
   const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   return db.query(
-    `SELECT c.id, c.public_id, c.name, c.phone, c.created_at, c.suspended_at, ${PAID} AS paid,
+    `SELECT c.id, c.public_id, c.name, c.phone, c.created_at, c.suspended_at, c.premium_at, ${PAID} AS paid,
        coalesce((SELECT sum(amount_paisa) FROM wallet_entries w WHERE w.customer_id=c.id),0)::bigint AS balance_paisa
      FROM customers c
      WHERE $1 = '' OR c.name ILIKE $2 OR c.phone LIKE $2 OR c.public_id ILIKE $2
@@ -26,7 +26,7 @@ export async function getCustomer(db: Db, s: Session, customerId: string) {
   requirePlatform(s, "operations", "finance", "support");
   const id = uuid(customerId, "Customer");
   const [c] = await db.query(
-    `SELECT c.id, c.public_id, c.name, c.phone, c.created_at, c.suspended_at, c.suspended_note, ${PAID} AS paid,
+    `SELECT c.id, c.public_id, c.name, c.phone, c.created_at, c.suspended_at, c.suspended_note, c.premium_at, ${PAID} AS paid,
        (SELECT name || ' (' || public_id || ')' FROM customers r WHERE r.id=c.referred_by) AS invited_by,
        (SELECT count(*)::int FROM customers r WHERE r.referred_by=c.id) AS invited
      FROM customers c WHERE c.id=$1`,
@@ -60,6 +60,16 @@ export async function editCustomer(db: Db, s: Session, customerId: string, input
     await q.query("UPDATE customers SET name=$2, phone=$3 WHERE id=$1", [id, name, phone]);
     await audit(q, null, s.userId, "customer.edited", id);
   });
+}
+
+/** Premium customers: the app leaves the PrintLey logo off the prints they make. Only operations staff can change it. */
+export async function setPremium(db: Db, s: Session, customerId: string, input: any) {
+  requirePlatform(s, "operations");
+  const id = uuid(customerId, "Customer");
+  const on = input?.premium === true;
+  const rows = await db.query("UPDATE customers SET premium_at = CASE WHEN $2 THEN coalesce(premium_at, now()) END WHERE id=$1 RETURNING id", [id, on]);
+  if (!rows.length) throw missing("That customer");
+  await audit(db, null, s.userId, on ? "customer.premium_on" : "customer.premium_off", id);
 }
 
 /** Suspending signs the customer out everywhere and stops new sign-ins. */

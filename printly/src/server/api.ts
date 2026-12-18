@@ -239,6 +239,7 @@ route("POST", "/admin/customers/reset-password", async (c) => wallet.resetPasswo
 route("GET", "/admin/customers", async (c) => customersAdmin.listCustomers(c.db, await c.session(), c.url.searchParams.get("q")));
 route("GET", "/admin/customers/:id", async (c) => customersAdmin.getCustomer(c.db, await c.session(), c.params[0]));
 route("POST", "/admin/customers/:id", async (c) => (await customersAdmin.editCustomer(c.db, await c.session(), c.params[0], await c.body()), ok));
+route("POST", "/admin/customers/:id/premium", async (c) => (await customersAdmin.setPremium(c.db, await c.session(), c.params[0], await c.body()), ok));
 route("POST", "/admin/customers/:id/decision", async (c) => (await customersAdmin.decideCustomer(c.db, await c.session(), c.params[0], await c.body()), ok));
 route("POST", "/admin/customers/:id/reset-password", async (c) => customersAdmin.resetCustomerPassword(c.db, await c.session(), c.params[0]));
 route("POST", "/admin/shops/:id/reset-password", async (c) => customersAdmin.resetShopPassword(c.db, await c.session(), c.params[0], await c.body()));
