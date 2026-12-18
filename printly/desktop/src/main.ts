@@ -19,7 +19,7 @@ import { lanAddresses, lanReceiver, LAN_PORT } from "./lan.ts";
 import { syncOfflineJobs } from "./offline-sync.ts";
 import { actions as studio } from "./studio.ts";
 import { configureFonts } from "./fonts.ts";
-import { openTools, registerToolsScheme, setupTools } from "./tools.ts";
+import { openTools, registerToolsScheme, setToolsOpener, setupTools } from "./tools.ts";
 import { whatsappPanel } from "./whatsapp.ts";
 
 // The PDF printer that comes inside the installer, used before any copy already on the computer.
@@ -230,6 +230,31 @@ const handlers: Record<string, (value: any) => Promise<unknown>> = {
   },
 };
 
+/** The floating "Receive from Mobile" window: a small always-on-top window beside whatever the shopkeeper is doing. */
+let receiveWin: BrowserWindow | null = null;
+function openReceive() {
+  if (receiveWin && !receiveWin.isDestroyed()) {
+    receiveWin.show();
+    return receiveWin.focus();
+  }
+  receiveWin = new BrowserWindow({
+    width: 470,
+    height: 720,
+    minWidth: 380,
+    minHeight: 480,
+    title: "Receive from Mobile",
+    icon: join(root, "ui", "icon.png"),
+    autoHideMenuBar: true,
+    alwaysOnTop: true,
+    backgroundColor: "#f8f5fc",
+    webPreferences: { preload: join(import.meta.dirname, "preload-receive.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  receiveWin.on("closed", () => (receiveWin = null));
+  receiveWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  receiveWin.webContents.on("will-navigate", (e) => e.preventDefault());
+  void receiveWin.loadFile(join(root, "ui", "receive.html"));
+}
+
 function show() {
   if (window) return window.show();
   window = new BrowserWindow({
@@ -270,6 +295,29 @@ else {
     }
     configureFonts(dir, () => connection?.server, async (name) => (connection ? connection.api.findFont(name) : { found: false }));
     setupTools(dir, async () => ((await connection?.api.settings()) as { toolsOff?: string[] } | undefined)?.toolsOff);
+    // The floating Receive from Mobile window. Only that window may ask.
+    const receiving: Record<string, (value: any) => unknown> = {
+      state: () => handlers.lanState(undefined),
+      enable: (on) => handlers.lanSet({ enabled: !!on }),
+      pair: () => handlers.lanPair(undefined),
+      release: ({ id }) => handlers.lanRelease({ id: String(id) }),
+      reject: (id) => handlers.lanReject(String(id)),
+      revoke: (id) => handlers.lanRevoke(String(id)),
+      close: () => receiveWin?.close(),
+    };
+    for (const [name, fn] of Object.entries(receiving)) {
+      ipcMain.handle(`recv:${name}`, (event, value) => {
+        if (!receiveWin || event.sender !== receiveWin.webContents) throw new Error("Not allowed");
+        return fn(value);
+      });
+    }
+    // A file finished in the Tools window opens in the orders window (Mavin PDF) when that window is open.
+    setToolsOpener((file) => {
+      if (!orders || orders.isDestroyed()) return false;
+      orders.show();
+      orders.webContents.send("portal:open", file);
+      return true;
+    });
     // A tool tile clicked in the orders window. Only the shop's own portal may ask.
     ipcMain.handle("portal:openTool", (event, id) => {
       if (!connection || event.sender !== orders?.webContents || new URL(event.senderFrame?.url ?? "about:blank").origin !== new URL(connection.server).origin) throw new Error("Not allowed");
@@ -312,7 +360,7 @@ else {
         case "reject": return handlers.lanReject(String(value));
         case "markPrinted": return handlers.lanMarkPrinted(String(value));
         // "Receive from Mobile" needs the pairing screen, which lives in the app's own window.
-        case "pairing": return show();
+        case "pairing": return openReceive();
         default: throw new Error("Not allowed");
       }
     });
@@ -320,6 +368,7 @@ else {
       if (!whatsapp.isHead(event.sender)) throw new Error("Not allowed");
       if (name === "close") whatsapp.toggle(false);
       else if (name === "reload") whatsapp.reload();
+      else if (name === "wide") whatsapp.wide();
     });
     // Open and save for Mavin Office (the browser pickers show nothing in this window). Only files the person picked in a Windows dialog can be written again.
     const chosen = new Set<string>();

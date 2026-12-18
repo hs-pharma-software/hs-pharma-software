@@ -5,6 +5,8 @@ type WaFile = { id: string; name: string; size: number; at: number; printedAt: n
 
 /** The shop's portal may open one of the app's tools, print a file it has edited, turn a Word file into a PDF, and work with the WhatsApp panel's saved files. Nothing else. */
 contextBridge.exposeInMainWorld("printleyShop", {
+  /** A file finished in the Tools window, to open in Mavin PDF, Docs, Sheets or Slides. */
+  onOpenFile: (cb: (f: { name: string; bytes: Uint8Array }) => void) => { ipcRenderer.on("portal:open", (_e, f) => cb(f)); },
   openTool: (id: string) => ipcRenderer.invoke("portal:openTool", id),
   printers: () => ipcRenderer.invoke("portal:studio", "printers"),
   print: (job: unknown) => ipcRenderer.invoke("portal:studio", "print", job),

@@ -9,6 +9,8 @@ declare global {
       scan(options: { device: string; dpi: number; mode: number }): Promise<Uint8Array>;
       htmlToPdf(source: { url?: string; file?: string }): Promise<Uint8Array>;
       pathOf(file: File): string;
+      /** Only in the Windows app: open a file saved by a tool (in Mavin PDF when it is open, else the computer's own viewer). */
+      showFile?(path: string): Promise<void>;
       /** Only in the Windows app: this computer's printers, printing, and Word to PDF. */
       printers?(): Promise<PrinterRow[]>;
       print?(job: { pdf: Uint8Array; settings: PrintSettings }): Promise<void>;
@@ -68,11 +70,29 @@ export async function run(job: () => Promise<void>) {
   }
 }
 
+/** The file's own name, without the folders in front of it. */
+export const fileName = (path: string) => path.split(/[\\/›]/).pop()!.trim();
+
 export async function save(name: string, bytes: Uint8Array) {
   const path = await window.tools.save({ name, bytes });
-  $("saved").prepend(h("li", {}, h("span", {}, path), h("small", {}, size(bytes.length))));
+  const shown = fileName(path);
+  const open = button("Open", () => void openSaved(path, shown, bytes), "ghost");
+  $("saved").prepend(h("li", {}, h("span", { title: path }, shown), h("small", {}, size(bytes.length)), open));
   $("saved-box").hidden = false;
-  say(`Saved: ${path}`, "good");
+  say(`Saved: ${shown}`, "good");
+}
+
+/** Opens a finished file: in the Windows app through the shop window, in a browser in a new tab. */
+async function openSaved(path: string, name: string, bytes: Uint8Array) {
+  try {
+    if (window.tools.showFile) return await window.tools.showFile(path);
+    const type = /\.pdf$/i.test(name) ? "application/pdf" : /\.png$/i.test(name) ? "image/png" : /\.jpe?g$/i.test(name) ? "image/jpeg" : "application/octet-stream";
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+    window.open(url, "_blank");
+    setTimeout(() => URL.revokeObjectURL(url), 120_000);
+  } catch (e) {
+    say((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""), "bad");
+  }
 }
 
 export const button = (label: string, onclick: () => void, kind = "") => h("button", { type: "button", className: kind, onclick }, label);

@@ -16,6 +16,9 @@ const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".j
 
 let window: BrowserWindow | null = null;
 let settingsFile = "";
+/** Hands a finished file to the shop window (Mavin PDF); false when that window isn't open. */
+let opener: (file: { name: string; bytes: Uint8Array }) => boolean = () => false;
+export const setToolsOpener = (fn: typeof opener) => void (opener = fn);
 let askShop: () => Promise<string[] | undefined> = async () => undefined;
 
 function settings(): { folder?: unknown; off?: unknown } {
@@ -76,6 +79,13 @@ const handlers: Record<string, (value: any) => unknown> = {
     const picked = await dialog.showOpenDialog(window!, { title: "Where should files be saved?", defaultPath: folder(), properties: ["openDirectory", "createDirectory"] });
     if (!picked.canceled && picked.filePaths[0]) remember({ folder: picked.filePaths[0] });
     return folder();
+  },
+  /** Only a file inside the save folder can be opened. */
+  async showFile(path: string) {
+    const full = normalize(String(path));
+    if (!full.startsWith(normalize(folder() + sep)) || !existsSync(full) || statSync(full).size > 120 * 1024 * 1024) throw new Error("That file isn't in the PrintLey folder any more.");
+    const name = full.slice(full.lastIndexOf(sep) + 1);
+    if (!opener({ name, bytes: new Uint8Array(readFileSync(full)) })) await shell.openPath(full);
   },
   openFolder: async () => void (await shell.openPath(normalize(folder() + sep))),
   save,

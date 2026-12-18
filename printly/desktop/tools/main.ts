@@ -751,7 +751,31 @@ const TOOLS: { group: string; id: string; title: string; about: string; build: (
 let off: string[] = [];
 const allowed = () => TOOLS.filter((t) => !off.includes(t.id));
 
+/** The first page of the Tools window: every tool as a tile, in its group. */
+function showTiles() {
+  say("");
+  for (const b of $("menu").querySelectorAll("button")) b.setAttribute("aria-current", String(b.dataset.id === "all"));
+  const groups = [...new Set(allowed().map((t) => t.group))];
+  $("tool").replaceChildren(
+    h("h1", {}, "All tools"),
+    h("p", { className: "about" }, "Choose what you want to do."),
+    ...groups.map((g) =>
+      h("section", { className: "tile-group" },
+        h("h2", {}, g),
+        h("div", { className: "tiles" },
+          ...allowed().filter((t) => t.group === g).map((t) =>
+            h("button", { type: "button", className: "tile", onclick: () => !busy() && (location.hash = t.id) },
+              h("span", { className: "tile-icon", "aria-hidden": "true" }, t.title.slice(0, 1)),
+              h("strong", {}, t.title),
+              h("small", {}, t.about),
+            )),
+        ),
+      )),
+  );
+}
+
 function openTool(id: string) {
+  if (id === "all" || id === "") return showTiles();
   const tool = allowed().find((t) => t.id === id) ?? allowed()[0];
   say("");
   if (!tool) return $("tool").replaceChildren(h("h1", {}, "Tools are switched off"), h("p", { className: "about" }, "PrintLey has switched these tools off for your shop. Contact PrintLey support to turn them on."));
@@ -763,7 +787,7 @@ function openTool(id: string) {
 
 function buildMenu() {
   let group = "";
-  $("menu").replaceChildren();
+  $("menu").replaceChildren(h("button", { type: "button", "data-id": "all", onclick: () => !busy() && (location.hash = "all") }, "All tools"));
   for (const tool of allowed()) {
     if (tool.group !== group) $("menu").append(h("h2", {}, (group = tool.group)));
     $("menu").append(h("button", { type: "button", "data-id": tool.id, onclick: () => !busy() && openTool(tool.id) }, tool.title));
@@ -781,7 +805,7 @@ window.tools.info().then(
     off = i.off ?? [];
     showFolder(i.folder);
     buildMenu();
-    openTool(location.hash.slice(1) || "scan");
+    openTool(location.hash.slice(1) || "all");
   },
   (e) => say((e as Error).message, "bad"),
 );

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+  <title>Receive from Mobile</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="receive.css">
+</head>
+<body class="recv">
+  <header>
+    <img src="mark.png" alt="" width="32" height="32">
+    <div><strong>Receive from Mobile</strong><small id="where">Phones on this Wi-Fi</small></div>
+    <button type="button" id="close" class="ghost">Close</button>
+  </header>
+  <main>
+    <p id="error" class="note bad" role="alert" hidden></p>
+    <section id="off" class="card" hidden>
+      <h2>Nearby printing is off</h2>
+      <p class="muted">Turn it on so phones on the shop Wi-Fi can send files here, with no internet needed.</p>
+      <button type="button" id="turn-on">Turn on</button>
+    </section>
+    <div id="on" hidden>
+      <section class="card pair">
+        <div id="qr" aria-label="Pairing code"></div>
+        <div>
+          <h2>Pair a phone</h2>
+          <p class="muted">On the phone open PrintLey, choose <b>Send to nearby PrintLey</b>, and scan this code. It stops working after <span id="left">…</span>.</p>
+          <button type="button" id="again" class="ghost">New code</button>
+        </div>
+      </section>
+      <section class="card" id="incoming-box" hidden><h2>Arriving now</h2><ul id="incoming"></ul></section>
+      <section class="card"><h2>Files from phones</h2><ul id="files"></ul></section>
+      <section class="card"><h2>Connected phones</h2><ul id="devices"></ul></section>
+    </div>
+  </main>
+  <script src="receive.js"></script>
+</body>
+</html>

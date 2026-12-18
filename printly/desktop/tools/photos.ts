@@ -390,7 +390,13 @@ export function photos(root: HTMLElement) {
     void drawn;
   }
 
+  // The way out: back to Print a file, or (inside the shop window) to the Tools page.
+  const embedded = document.body.classList.contains("embed");
   root.append(
+    h("div", { className: "row photo-nav" },
+      button("← Print a file", () => (location.hash = "studio"), "ghost"),
+      embedded ? button("All tools", () => window.parent.postMessage({ printley: "studio", id: 0, op: "goto", tab: "tools" }, location.origin), "ghost") : null,
+    ),
     h("div", { className: "photo-wrap" }, controls, h("div", { className: "photo-side" }, canvas, pager, info, printBox)),
   );
   draw();

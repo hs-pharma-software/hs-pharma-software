@@ -151,3 +151,14 @@ body.embed .studio .stage .sheet canvas { max-height: calc(100vh - 150px); }
 .photo-row canvas { border-radius: 6px; }
 .photo-name { flex: 1 1 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photo-row input[type=number] { width: 56px; }
+
+/* Tool tiles on the first page of the Tools window */
+.tile-group h2 { margin: 18px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; max-width: 980px; }
+.tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 12px; min-height: 112px; border-radius: 14px; background: #fff; border: 1px solid var(--line); box-shadow: 0 1px 3px rgb(75 4 135 / 8%); transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+.tile:hover { transform: translateY(-2px); border-color: #c9a8e0; box-shadow: 0 6px 16px -6px rgb(75 4 135 / 25%); }
+.tile strong { font-size: 14px; }
+.tile small { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.tile-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, #8d12da, #4b0487); color: #fff; font-weight: 700; }
+.photo-nav { margin: 0 0 8px; }
+@media (prefers-reduced-motion: reduce) { .tile { transition: none; } }

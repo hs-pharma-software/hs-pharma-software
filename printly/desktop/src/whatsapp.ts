@@ -36,8 +36,8 @@ span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 small{font-weight:400;opacity:.85;margin-inline-start:6px}
 button{font:inherit;font-size:14px;color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.4);border-radius:10px;height:36px;padding:0 12px;cursor:pointer}
 button:hover{background:rgba(255,255,255,.28)}
-</style><body><span>WhatsApp<small>your own login</small></span><button id="r" title="Reload WhatsApp">Reload</button><button id="c" title="Close the panel">Close</button>
-<script>r.onclick=()=>window.waHead.reload();c.onclick=()=>window.waHead.close();</script>`;
+</style><body><span>WhatsApp<small>your own login</small></span><button id="w" title="Make the panel wider or narrower">Wider</button><button id="r" title="Reload WhatsApp">Reload</button><button id="c" title="Close the panel">Close</button>
+<script>r.onclick=()=>window.waHead.reload();w.onclick=()=>window.waHead.wide();window.waHead.onWide((on)=>{w.textContent=on?'Narrower':'Wider'});c.onclick=()=>window.waHead.close();</script>`;
 
 export function whatsappPanel(opts: { dir: string; note: (line: string) => void; preloadHead: string }) {
   const folder = join(opts.dir, "whatsapp-files");
@@ -47,6 +47,7 @@ export function whatsappPanel(opts: { dir: string; note: (line: string) => void;
   let head: WebContentsView | null = null;
   let web: WebContentsView | null = null;
   let open = false;
+  let wide = false;
   let hooked = false;
 
   const save = () => {
@@ -70,10 +71,15 @@ export function whatsappPanel(opts: { dir: string; note: (line: string) => void;
     save();
   };
 
+  // WhatsApp's own page needs about 800 pixels to show the chat list and the open chat together.
+  // In the narrow panel the page is zoomed out to give it that room; "Wider" opens it at full size.
+  const NEEDS = 820;
   const width = () => {
     const w = host?.getContentBounds().width ?? 0;
-    return w < 900 ? w : Math.min(540, Math.max(440, Math.round(w * 0.4)));
+    if (w < 900) return w;
+    return wide ? Math.min(960, Math.round(w * 0.72)) : Math.min(640, Math.max(500, Math.round(w * 0.42)));
   };
+  const zoom = (panel: number) => Math.max(0.5, Math.min(1, panel / NEEDS));
   // On a narrow window the panel covers the page, so the page keeps nothing back for it.
   const state = () => ({ open, width: open && host && host.getContentBounds().width >= 900 ? width() : 0, files: files.length });
   const push = () => host && !host.isDestroyed() && host.webContents.send("whatsapp:state", state());
@@ -90,6 +96,8 @@ export function whatsappPanel(opts: { dir: string; note: (line: string) => void;
       web.setVisible(true);
       head.setBounds({ x, y: 0, width: w, height: HEADER });
       web.setBounds({ x, y: HEADER, width: w, height: b.height - HEADER });
+      web.webContents.setZoomFactor(zoom(w));
+      head.webContents.send("wa:wide", wide);
     }
     push();
   };
@@ -179,6 +187,10 @@ export function whatsappPanel(opts: { dir: string; note: (line: string) => void;
       return state();
     },
     reload: () => void web?.webContents.loadURL(HOME),
+    wide(want?: boolean) {
+      wide = want ?? !wide;
+      layout();
+    },
     read(id: string) {
       const f = files.find((x) => x.id === id);
       if (!f) throw new Error("That file is gone. Save it from WhatsApp again.");

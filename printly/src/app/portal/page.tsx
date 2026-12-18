@@ -183,6 +183,7 @@ function Studio({ file, onPrinted }: { file?: { name: string; type: string; byte
       const app = (window as any).printleyShop;
       const reply = (value?: unknown, error?: string) => frame.current?.contentWindow?.postMessage({ printley: "reply", id: m.id, value, error }, location.origin);
       try {
+        if (m.op === "goto") { window.dispatchEvent(new CustomEvent("printley:goto", { detail: String(m.tab) })); return; }
         if (m.op === "ready") {
           // The Print a file page is ready: hand it the customer's file.
           const f = pending.current;
@@ -756,6 +757,18 @@ export default function Portal() {
       setWaError((e as Error).message);
     }
   };
+  // A page inside the shop window (Photo prints) can send the person to another tab.
+  useEffect(() => {
+    const go = (e: Event) => { const t = (e as CustomEvent<string>).detail; if (t === "tools" || t === "overview" || t === "studio") setTab(t); };
+    window.addEventListener("printley:goto", go);
+    return () => window.removeEventListener("printley:goto", go);
+  }, []);
+  // A file finished in the Tools window arrives here and opens in the right Mavin app.
+  useEffect(() => {
+    const app = (window as unknown as { printleyShop?: { onOpenFile?: (cb: (f: { name: string; bytes: Uint8Array }) => void) => void } }).printleyShop;
+    app?.onOpenFile?.((f) => { setTab("overview"); route("local", f.name, new Uint8Array(f.bytes), false, true); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const markPrinted = async (id: string) => {
     if (!bridge || id === "local") return;
     try {
