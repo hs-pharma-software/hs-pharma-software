@@ -1,4 +1,5 @@
 /** What a shop manages, and the gates that decide whether its kiosk is open. */
+import { shopCodeOf, standing } from "./campaigns.ts";
 import { randomUUID } from "node:crypto";
 import { checkEmail, checkNewPassword, ownBranch, requireShop } from "./auth.ts";
 import type { Session } from "./auth.ts";
@@ -406,8 +407,13 @@ export async function overview(db: Db, s: Session, branchId?: string) {
   const [tenant] = await db.query("SELECT t.name, t.approval, t.approval_note, t.tools_off, t.office_apps, p.name AS plan FROM tenants t JOIN plans p ON p.id=t.plan_id WHERE t.id=$1", [s.tenantId]);
   const invoices = s.role === "owner" ? await db.query("SELECT number, amount_paisa, status, created_at FROM subscription_invoices WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 12", [s.tenantId]) : [];
   const branches = await db.query("SELECT id, name, slug FROM branches WHERE tenant_id=$1 AND ($2::uuid IS NULL OR id=$2::uuid) ORDER BY created_at", [s.tenantId, s.branchId]);
+  const standings = await standing(db, "shop", s.tenantId!);
   return {
     tenant, branches, invoices, jobs, money, kiosk: state,
+    premium: standings.premium,
+    crown: standings.crown,
+    campaign: standings.campaign,
+    shopCode: await shopCodeOf(db, s.tenantId!),
     walletOwedPaisa: s.role === "counter" ? null : await owedTo(db, s.tenantId!),
     qr: await qrKinds(db, branch.id),
     branch: { id: branch.id, name: branch.name, slug: branch.slug, autoPrint: branch.auto_print, bwPrinterId: branch.bw_printer_id, colourPrinterId: branch.colour_printer_id, paused: branch.paused, acceptCash: branch.accept_cash, listed: branch.listed, transferDetails: branch.transfer_details, openingHours: branch.opening_hours, presets: branch.presets, printing: await autoChoices(db, branch.id) },

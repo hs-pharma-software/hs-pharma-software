@@ -762,3 +762,13 @@ textarea.pdf-field { resize: none; padding-top: 2px; }
 .card.wa p { margin: 0; }
 .card.pop:hover, .grid.features > .card:hover, .grid.tools > .card:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
 .grid.features > .card, .grid.tools > .card { transition: transform .2s ease, box-shadow .2s ease; }
+
+/* Premium: gold crown on the first letter of the shop name, and the campaign progress card. */
+.ws-top h1.gold-name { padding-top: .8rem; }
+.crowned { position: relative; display: inline-block; color: #8a6100; }
+.crowned svg { position: absolute; top: -.95em; left: 50%; transform: translateX(-50%); color: #e0a100; fill: #ffc107; }
+.campaign .meter { height: 10px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.campaign .meter i { display: block; height: 100%; background: var(--brand, #7405bc); border-radius: 6px; }
+.campaign.gold { background: linear-gradient(135deg, #fff3c4, #ffd54f); border-color: #e0a100; color: #3b2a00; }
+.campaign.gold .meter { background: rgba(0,0,0,.15); }
+.campaign.gold .meter i { background: #3b2a00; }

@@ -1,7 +1,8 @@
 "use client";
 
-import { Activity, CreditCard, LogOut, RotateCcw, ScrollText, Store, Tags, Type, UsersRound, Wallet } from "lucide-react";
+import { Activity, CreditCard, Crown, LogOut, RotateCcw, ScrollText, Store, Tags, Type, UsersRound, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
+import { CampaignsAdmin } from "../../ui/admin-campaigns.tsx";
 import { CustomersAdmin } from "../../ui/admin-customers.tsx";
 import { FontsAdmin } from "../../ui/admin-fonts.tsx";
 import { AdminShop } from "../../ui/admin-shop.tsx";
@@ -10,7 +11,7 @@ import { api, Header, Problem, rupees, useAction, useLoad } from "../../ui/clien
 
 export default function Admin() {
   const me = useLoad<any>("/auth/me");
-  const [tab, setTab] = useState<"shops" | "customers" | "wallet" | "gateways" | "fonts" | "plans" | "recover" | "health" | "audit">("shops");
+  const [tab, setTab] = useState<"shops" | "customers" | "campaigns" | "wallet" | "gateways" | "fonts" | "plans" | "recover" | "health" | "audit">("shops");
   const shops = useLoad<any[]>(me.data?.platformRole && tab === "shops" ? "/admin/shops" : null, 20_000);
   const plans = useLoad<any[]>(tab === "plans" ? "/public/plans" : null);
   const health = useLoad<any>(me.data?.platformRole && tab === "health" ? "/admin/health" : null, 20_000);
@@ -35,7 +36,7 @@ export default function Admin() {
       <main className="wrap">
         <h1>Super Admin</h1>
         <nav className="tabs" aria-label="Sections">
-          {([["shops", "Shops", Store], ["customers", "Customers", UsersRound], ["wallet", "Wallet", Wallet], ["gateways", "Payment gateways", CreditCard], ["fonts", "Fonts", Type], ["plans", "Plans", Tags], ["recover", "Bring back a file", RotateCcw], ["health", "Printers & jobs", Activity], ["audit", "Audit log", ScrollText]] as const).map(([t, label, Icon]) => (
+          {([["shops", "Shops", Store], ["customers", "Customers", UsersRound], ["campaigns", "Campaigns", Crown], ["wallet", "Wallet", Wallet], ["gateways", "Payment gateways", CreditCard], ["fonts", "Fonts", Type], ["plans", "Plans", Tags], ["recover", "Bring back a file", RotateCcw], ["health", "Printers & jobs", Activity], ["audit", "Audit log", ScrollText]] as const).map(([t, label, Icon]) => (
             <button key={t} aria-current={tab === t ? "page" : undefined} onClick={() => { setTab(t); setOpened(null); }}><Icon size={18} aria-hidden />{label}</button>
           ))}
         </nav>
@@ -64,6 +65,7 @@ export default function Admin() {
           </section>
         ))}
 
+        {tab === "campaigns" && me.data?.platformRole && <CampaignsAdmin role={me.data.platformRole} />}
         {tab === "customers" && me.data?.platformRole && <CustomersAdmin role={me.data.platformRole} />}
         {tab === "wallet" && me.data?.platformRole && <WalletAdmin />}
         {tab === "gateways" && me.data?.platformRole && <GatewaysAdmin />}

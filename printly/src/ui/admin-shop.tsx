@@ -39,6 +39,7 @@ export function AdminShop({ id, role, onBack }: { id: string; role: string; onBa
         <div className="row between">
           <h2 style={{ margin: 0 }}>{s.name}</h2>
           <span className={`tag dot ${tone(s.approval)}`}>{s.approval}</span>
+          {s.premium_at && <span className="tag good">Premium</span>}
         </div>
         {s.approval !== "approved" && s.approval_note && <p className="muted">Reason: {s.approval_note}</p>}
         {canEdit && (
@@ -47,6 +48,8 @@ export function AdminShop({ id, role, onBack }: { id: string; role: string; onBa
             {s.approval !== "approved" && <button onClick={() => decide("approved")}>{s.approval === "suspended" ? "Reactivate shop" : "Approve"}</button>}
             {s.approval === "pending" && <button className="danger" onClick={() => decide("rejected")}>Reject</button>}
             {s.approval === "approved" && <button className="danger" onClick={() => decide("suspended")}>Suspend shop</button>}
+            {!s.premium_at && <button disabled={action.busy} onClick={() => confirm(`Make ${s.name} a premium shop? The PrintLey logo is left off its prints and it gets the gold crown, with no campaign task to finish.`) && void send(`/admin/shops/${id}/premium`, { premium: true })}>Mark premium</button>}
+            {s.premium_at && <button disabled={action.busy} onClick={() => void send(`/admin/shops/${id}/premium`, { premium: false })}>Remove premium</button>}
           </div>
         )}
       </section>
@@ -61,7 +64,7 @@ export function AdminShop({ id, role, onBack }: { id: string; role: string; onBa
           </div>
           <div className="card">
             <h3>Shop</h3>
-            <p>{branch?.address}<br />{branch?.city}<br /><a href={`/p/${branch?.slug}`} target="_blank" rel="noreferrer">/p/{branch?.slug}</a><br /><span className="muted">Joined {when(s.created_at)}{s.referral_code ? ` · referral ${s.referral_code}` : ""}</span></p>
+            <p>{branch?.address}<br />{branch?.city}<br /><a href={`/p/${branch?.slug}`} target="_blank" rel="noreferrer">/p/{branch?.slug}</a><br /><span className="muted">Joined {when(s.created_at)}{s.referral_code ? ` · referral ${s.referral_code}` : ""}{s.shop_code ? ` · shop code ${s.shop_code}` : ""}</span></p>
           </div>
         </div>
       )}

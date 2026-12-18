@@ -7,7 +7,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
+import 'package:printly/account.dart';
 import 'package:printly/api.dart';
+import 'package:printly/crown.dart';
 import 'package:printly/customer.dart';
 import 'package:printly/editor.dart';
 import 'package:printly/enhance.dart';
@@ -60,6 +62,15 @@ void main() {
   tearDown(() {
     language.value = Lang.en;
     darkMode.value = false;
+  });
+
+  testWidgets('a premium customer gets a gold card with a crown and the campaign line', (tester) async {
+    final me = {'name': 'Hina', 'phone': '0300', 'userId': 'PL-ABC123', 'walletOn': false, 'premium': true, 'crown': true, 'campaign': {'name': 'Invite 10', 'next': null, 'done': 10, 'left': 0, 'line': 'Target reached!'}};
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ProfileCard(me: me, onWallet: () {}, onSignIn: () {}))));
+    expect(find.byType(CrownIcon), findsOneWidget);
+    expect(find.textContaining('Target reached!'), findsOneWidget);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ProfileCard(me: {...me, 'premium': false, 'crown': false}, onWallet: () {}, onSignIn: () {}))));
+    expect(find.byType(CrownIcon), findsNothing);
   });
 
   testWidgets('more pages can be scanned into a file that is ready to print', (tester) async {

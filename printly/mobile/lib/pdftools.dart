@@ -81,8 +81,11 @@ const pdfToolsFree = true;
 /// From the home screen: the tools (free for everyone), or, if they are ever paid, how to get them.
 Future<void> openPdfTools(BuildContext context, Api api, Store store, Shelf shelf) async {
   final paid = pdfToolsFree || await isPaidCustomer(api, store);
+  // If the tools are ever paid, a campaign level can still open some of them.
+  final unlocked = paid ? null : ((await loadMe(api, store))?['unlocked'] as List?)?.map((e) => '$e').toList() ?? const <String>[];
   if (!context.mounted) return;
-  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => paid ? PdfToolsScreen(shelf: shelf, api: api, store: store) : PdfToolsLocked(api: api, store: store, shelf: shelf)));
+  final open = paid || (unlocked != null && unlocked.any(pdfTools.map((tool) => tool.$1).contains));
+  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => open ? PdfToolsScreen(shelf: shelf, api: api, store: store, unlocked: unlocked) : PdfToolsLocked(api: api, store: store, shelf: shelf)));
 }
 
 class PdfToolsLocked extends StatefulWidget {
@@ -142,10 +145,13 @@ class _PdfToolsLockedState extends State<PdfToolsLocked> {
 }
 
 class PdfToolsScreen extends StatelessWidget {
-  const PdfToolsScreen({super.key, required this.shelf, required this.api, required this.store, this.off = const []});
+  const PdfToolsScreen({super.key, required this.shelf, required this.api, required this.store, this.off = const [], this.unlocked});
   final Shelf shelf;
   final Api api;
   final Store store;
+
+  /// The tools a campaign level has opened; null when every tool is open.
+  final List<String>? unlocked;
 
   /// Tools PrintLey has switched off for this shop. Customers have them all.
   final List<dynamic> off;
@@ -166,13 +172,15 @@ class PdfToolsScreen extends StatelessWidget {
                 width: width,
                 child: Card(
                   child: InkWell(
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PdfToolScreen(id: id, title: t(title), shelf: shelf, api: api, store: store))),
+                    onTap: unlocked != null && !unlocked!.contains(id)
+                        ? () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('This tool opens at a higher level. See your progress in Settings.'))))
+                        : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PdfToolScreen(id: id, title: t(title), shelf: shelf, api: api, store: store))),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: 108),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
                         child: Column(children: [
-                          IconChip(icon),
+                          IconChip(unlocked != null && !unlocked!.contains(id) ? Icons.lock_outline : icon),
                           const SizedBox(height: 8),
                           Text(t(title), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                         ]),

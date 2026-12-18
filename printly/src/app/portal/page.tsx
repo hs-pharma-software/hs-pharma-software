@@ -835,7 +835,7 @@ export default function Portal() {
       ) : (
         <div className="ws">
           <TopBar
-            name={d.branch.name} open={d.kiosk.open} paused={!!d.branch.paused} canPause={role !== "counter"} printer={lan.state?.printer ?? ""} lan={lan.state}
+            premium={d.crown} name={d.branch.name} open={d.kiosk.open} paused={!!d.branch.paused} canPause={role !== "counter"} printer={lan.state?.printer ?? ""} lan={lan.state}
             waBridge={!!bridge} waOpen={wa.open} waCount={waFiles.length} onWa={toggleWa}
             branches={d.branches} branchId={d.branch.id} onBranch={setBranch} onPause={pause} user={me.data?.name} onSignOut={signOut}
           />
@@ -844,6 +844,18 @@ export default function Portal() {
             <main className="ws-main" id="main">
             <Problem text={overview.error?.message ?? action.error} />
             <Problem text={waError} />
+        {(d.campaign || d.crown) && (
+          <section className={`card campaign ${d.crown ? "gold" : ""}`} aria-label="Premium campaign">
+            <h2 style={{ marginTop: 0 }}>{d.crown ? "Premium shop" : d.campaign?.name}</h2>
+            {d.campaign && (
+              <>
+                <div className="meter" role="progressbar" aria-valuemin={0} aria-valuemax={d.campaign.next ?? d.campaign.done} aria-valuenow={d.campaign.done}><i style={{ width: `${d.campaign.next ? Math.min(100, (d.campaign.done / d.campaign.next) * 100) : 100}%` }} /></div>
+                <p style={{ margin: ".4rem 0 0" }}>{d.campaign.line}</p>
+              </>
+            )}
+            <p className="muted" style={{ margin: ".3rem 0 0" }}>Your shop code: <b>{d.shopCode}</b>. Give it to customers to type as the invite code when they create their PrintLey account.</p>
+          </section>
+        )}
             {bridge && !viewer && (waFiles.length > 0 || wa.open) && (
               <section className="card wa-files" aria-label="Files saved from WhatsApp">
                 <h2><MessageCircle size={18} aria-hidden /> From WhatsApp</h2>

@@ -1,7 +1,7 @@
 declare global {
   interface Window {
     tools: {
-      info(): Promise<{ folder: string; off?: string[] }>;
+      info(): Promise<{ folder: string; off?: string[]; premium?: boolean }>;
       chooseFolder(): Promise<string>;
       openFolder(): Promise<void>;
       save(file: { name: string; bytes: Uint8Array }): Promise<string>;
@@ -149,3 +149,6 @@ export interface PrintSettings {
   photoSize?: string;
   borderless?: boolean;
 }
+
+/** Premium shops (marked by Super Admin or by reaching a campaign target) get no PrintLey logo on their prints. */
+export const brand = { premium: false };

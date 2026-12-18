@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import * as customersAdmin from "./customers-admin.ts";
+import * as campaigns from "./campaigns.ts";
 import * as admin from "./admin.ts";
 import * as auth from "./auth.ts";
 import { isProduction, limits } from "./config.ts";
@@ -236,6 +237,10 @@ route("POST", "/admin/invoices/:id/paid", async (c) => (await admin.markInvoiceP
 route("POST", "/admin/plans/:id", async (c) => (await admin.savePlan(c.db, await c.session(), c.params[0], await c.body()), ok));
 
 route("POST", "/admin/customers/reset-password", async (c) => wallet.resetPassword(c.db, await c.session(), await c.body()));
+route("GET", "/admin/campaigns", async (c) => campaigns.listCampaigns(c.db, await c.session()));
+route("POST", "/admin/campaigns", async (c) => campaigns.saveCampaign(c.db, await c.session(), await c.body()));
+route("POST", "/admin/campaigns/:id", async (c) => campaigns.saveCampaign(c.db, await c.session(), await c.body(), c.params[0]));
+route("POST", "/admin/shops/:id/premium", async (c) => (await campaigns.setShopPremium(c.db, await c.session(), c.params[0], await c.body()), ok));
 route("GET", "/admin/customers", async (c) => customersAdmin.listCustomers(c.db, await c.session(), c.url.searchParams.get("q")));
 route("GET", "/admin/customers/:id", async (c) => customersAdmin.getCustomer(c.db, await c.session(), c.params[0]));
 route("POST", "/admin/customers/:id", async (c) => (await customersAdmin.editCustomer(c.db, await c.session(), c.params[0], await c.body()), ok));

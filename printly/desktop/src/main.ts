@@ -294,7 +294,10 @@ else {
       });
     }
     configureFonts(dir, () => connection?.server, async (name) => (connection ? connection.api.findFont(name) : { found: false }));
-    setupTools(dir, async () => ((await connection?.api.settings()) as { toolsOff?: string[] } | undefined)?.toolsOff);
+    setupTools(dir, async () => {
+      const s = (await connection?.api.settings()) as { toolsOff?: string[]; premium?: boolean } | undefined;
+      return s && { off: s.toolsOff, premium: s.premium };
+    });
     // The floating Receive from Mobile window. Only that window may ask.
     const receiving: Record<string, (value: any) => unknown> = {
       state: () => handlers.lanState(undefined),

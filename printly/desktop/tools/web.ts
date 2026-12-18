@@ -13,7 +13,8 @@ if (!(window as any).tools) {
         await new Promise(() => {});
       }
       if (!res.ok) throw new Error("Couldn't check your shop. Reload the page.");
-      return { folder: "your Downloads folder", off: (await res.json()).tenant.tools_off };
+      const shop = await res.json();
+      return { folder: "your Downloads folder", off: shop.tenant.tools_off, premium: shop.premium === true };
     },
     chooseFolder: async () => "your Downloads folder",
     openFolder: async () => {},

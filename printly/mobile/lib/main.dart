@@ -32,6 +32,7 @@ const brand = Color(0xFF7405BC);
 const brandDeep = Color(0xFF4B0487);
 const brandViolet = Color(0xFF8307D2);
 const ink = Color(0xFF2B3040);
+const goldGradient = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFD54F), Color(0xFFE0A100)]);
 const brandGradient = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [brandDeep, brandViolet]);
 
 ThemeData appTheme({required bool dark, required bool urdu}) {

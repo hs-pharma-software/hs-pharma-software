@@ -4,6 +4,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'crown.dart';
 import 'main.dart';
 import 'store.dart';
 import 'words.dart';
@@ -48,11 +49,15 @@ class ProfileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const white = TextStyle(color: Colors.white);
     final account = me;
+    final gold = account?['crown'] == true;
+    // A premium customer has a gold card, with a gold crown on the first letter of the name.
+    final fg = gold ? const Color(0xFF3B2A00) : Colors.white;
+    final white = TextStyle(color: fg);
+    final campaign = account?['campaign'] as Map?;
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(gradient: brandGradient, borderRadius: BorderRadius.circular(22)),
+      decoration: BoxDecoration(gradient: gold ? goldGradient : brandGradient, borderRadius: BorderRadius.circular(22)),
       child: account == null
           ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(t('Your PrintLey account'), style: Theme.of(context).textTheme.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
@@ -67,19 +72,28 @@ class ProfileCard extends StatelessWidget {
             ])
           : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
-                CircleAvatar(
-                  radius: 26,
-                  backgroundColor: Colors.white,
-                  child: Text('${account['name']}'.characters.first.toUpperCase(), style: const TextStyle(color: brandDeep, fontSize: 22, fontWeight: FontWeight.w800)),
-                ),
+                Stack(clipBehavior: Clip.none, children: [
+                  CircleAvatar(
+                    radius: 26,
+                    backgroundColor: Colors.white,
+                    child: Text('${account['name']}'.characters.first.toUpperCase(), style: const TextStyle(color: brandDeep, fontSize: 22, fontWeight: FontWeight.w800)),
+                  ),
+                  if (gold) const Positioned(top: -22, left: -6, right: -6, child: Center(child: CrownIcon(size: 32))),
+                ]),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${account['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
+                    Text('${account['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge?.copyWith(color: fg, fontWeight: FontWeight.w800)),
                     Text('${account['phone']}', textDirection: TextDirection.ltr, style: white),
                   ]),
                 ),
               ]),
+              if (campaign != null) ...[
+                const SizedBox(height: 10),
+                ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(minHeight: 8, value: campaign['next'] == null ? 1.0 : ((campaign['done'] as num) / (campaign['next'] as num)).clamp(0, 1).toDouble(), backgroundColor: gold ? const Color(0x33000000) : const Color(0x44FFFFFF), color: gold ? const Color(0xFF3B2A00) : Colors.white)),
+                const SizedBox(height: 6),
+                Text('${campaign['name']}: ${campaign['line']}', style: white),
+              ],
               const SizedBox(height: 12),
               InkWell(
                 onTap: () => _copy(context, '${account['userId']}'),
@@ -87,8 +101,8 @@ class ProfileCard extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(children: [
-                    Expanded(child: Text('${t('User ID')}: ${account['userId']}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700))),
-                    Icon(Icons.copy, color: Colors.white, size: 18, semanticLabel: t('Copy')),
+                    Expanded(child: Text('${t('User ID')}: ${account['userId']}', style: TextStyle(color: fg, fontWeight: FontWeight.w700))),
+                    Icon(Icons.copy, color: fg, size: 18, semanticLabel: t('Copy')),
                   ]),
                 ),
               ),

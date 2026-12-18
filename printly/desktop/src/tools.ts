@@ -19,9 +19,9 @@ let settingsFile = "";
 /** Hands a finished file to the shop window (Mavin PDF); false when that window isn't open. */
 let opener: (file: { name: string; bytes: Uint8Array }) => boolean = () => false;
 export const setToolsOpener = (fn: typeof opener) => void (opener = fn);
-let askShop: () => Promise<string[] | undefined> = async () => undefined;
+let askShop: () => Promise<{ off?: string[]; premium?: boolean } | undefined> = async () => undefined;
 
-function settings(): { folder?: unknown; off?: unknown } {
+function settings(): { folder?: unknown; off?: unknown; premium?: unknown } {
   try {
     return JSON.parse(readFileSync(settingsFile, "utf8"));
   } catch {
@@ -31,15 +31,15 @@ function settings(): { folder?: unknown; off?: unknown } {
 const remember = (patch: object) => writeFileSync(settingsFile, JSON.stringify({ ...settings(), ...patch }));
 
 /** The tools PrintLey has switched off for this shop. Without the internet, the last answer stands. */
-async function switchedOff(): Promise<string[]> {
+async function shopStanding(): Promise<{ off: string[]; premium: boolean }> {
   try {
-    const off = await Promise.race([askShop(), new Promise<undefined>((r) => setTimeout(r, 4000))]);
-    if (Array.isArray(off)) remember({ off });
+    const answer = await Promise.race([askShop(), new Promise<undefined>((r) => setTimeout(r, 4000))]);
+    if (answer && Array.isArray(answer.off)) remember({ off: answer.off, premium: answer.premium === true });
   } catch {
     /* offline */
   }
-  const saved = settings().off;
-  return Array.isArray(saved) ? saved.map(String) : [];
+  const saved = settings();
+  return { off: Array.isArray(saved.off) ? saved.off.map(String) : [], premium: saved.premium === true };
 }
 
 /** Must run before the app is ready. */
@@ -74,7 +74,7 @@ function save({ name, bytes }: { name: string; bytes: Uint8Array }) {
 }
 
 const handlers: Record<string, (value: any) => unknown> = {
-  info: async () => ({ folder: folder(), off: await switchedOff() }),
+  info: async () => ({ folder: folder(), ...(await shopStanding()) }),
   async chooseFolder() {
     const picked = await dialog.showOpenDialog(window!, { title: "Where should files be saved?", defaultPath: folder(), properties: ["openDirectory", "createDirectory"] });
     if (!picked.canceled && picked.filePaths[0]) remember({ folder: picked.filePaths[0] });

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'account.dart';
+import 'crown.dart';
 import 'api.dart';
 import 'customer.dart';
 import 'files.dart';
@@ -81,6 +82,28 @@ class _SettingsTabState extends State<SettingsTab> {
   Future<void> _load() async {
     final me = await loadMe(api, store);
     if (mounted) setState(() => _me = me);
+    if (me != null && mounted) await _nearDialog(me);
+  }
+
+  /// Once for each step, when the customer is a couple of friends away from Premium.
+  Future<void> _nearDialog(Map<String, dynamic> me) async {
+    final c = me['campaign'] as Map?;
+    if (c == null || c['next'] == null) return;
+    final left = (c['left'] as num).toInt();
+    if (left <= 0 || left > 2) return;
+    final key = '${me['userId']}:${c['name']}:${c['next']}:$left:${DateTime.now().month}';
+    if (await store.read('near') == key) return;
+    await store.write('near', key);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        icon: const CrownIcon(size: 44),
+        title: Text(t('You are almost there!')),
+        content: Text('${c['line']}'),
+        actions: [TextButton(onPressed: () => Navigator.of(d).pop(), child: Text(t('OK')))],
+      ),
+    );
   }
 
   Future<void> _visit(Widget screen) async {

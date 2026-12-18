@@ -9,7 +9,7 @@ import * as bridge from "./bridge.ts";
 import logoUrl from "./wordmark.png";
 import { assign, cleanOwn, COLLAGES, COUNTS, crop, equalBoxes, gridBoxes, ownBoxes, PHOTO_SIZES, SHEETS, shareBoxes, sizedBoxes } from "./photos-model.ts";
 import type { Cell, OwnTemplate } from "./photos-model.ts";
-import { base, button, field, h, run, save, say, select, size, tick } from "./ui.ts";
+import { base, brand, button, field, h, run, save, say, select, size, tick } from "./ui.ts";
 import type { PrinterRow, PrintSettings } from "./ui.ts";
 
 const KEY = "printley-photo-templates";
@@ -292,7 +292,7 @@ export function photos(root: HTMLElement) {
     // The PrintLey logo at the foot of every sheet, as long as it would not cover a picture.
     const logo = await doc.embedPng(logoUrl.slice(logoUrl.indexOf(",") + 1));
     const lh = 5, lw = (lh * logo.width) / logo.height, lx = (w - lw) / 2, ly = hh - lh - 1.5;
-    const free = !cells.some((c) => c.x < lx + lw + 1 && c.x + c.w > lx - 1 && c.y < ly + lh + 1 && c.y + c.h > ly - 1);
+    const free = !brand.premium && !cells.some((c) => c.x < lx + lw + 1 && c.x + c.w > lx - 1 && c.y < ly + lh + 1 && c.y + c.h > ly - 1);
     for (let s = 0; s < sheets.length; s++) {
       const page = doc.addPage([mmPt(w), mmPt(hh)]);
       for (let i = 0; i < cells.length; i++) {

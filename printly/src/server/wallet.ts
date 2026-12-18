@@ -3,6 +3,7 @@
  * Money enters only when platform staff confirm a transfer; rewards are capped
  * to once each. The whole wallet is off until the Super Admin switches it on.
  */
+import { inviter, standing } from "./campaigns.ts";
 import { randomUUID } from "node:crypto";
 import { requirePlatform } from "./auth.ts";
 import type { Session } from "./auth.ts";
@@ -60,14 +61,9 @@ export async function signUp(db: Db, input: any, ip: string) {
   const hash = await hashPassword(password);
   const id = await db.tx(async (q) => {
     if ((await q.query("SELECT 1 FROM customers WHERE phone=$1", [phone])).length) throw conflict("This number already has an account. Sign in instead.", "phone_taken");
-    let referrer: string | null = null;
-    if (invite) {
-      const [row] = await q.query("SELECT id FROM customers WHERE public_id=$1", [`PL-${invite}`]);
-      if (!row) throw bad("That invite code isn't right. Check it or leave it empty.", "bad_invite");
-      referrer = row.id;
-    }
+    const { customer: referrer, shop: referredShop } = await inviter(q, invite);
     const customerId = randomUUID();
-    await q.query("INSERT INTO customers (id, public_id, phone, name, password_hash, referred_by) VALUES ($1,$2,$3,$4,$5,$6)", [customerId, `PL-${shortCode(6)}`, phone, name, hash, referrer]);
+    await q.query("INSERT INTO customers (id, public_id, phone, name, password_hash, referred_by, referred_shop) VALUES ($1,$2,$3,$4,$5,$6,$7)", [customerId, `PL-${shortCode(6)}`, phone, name, hash, referrer, referredShop]);
     return customerId;
   });
   return startSession(db, id);
@@ -184,11 +180,14 @@ export async function me(db: Db, token: string) {
          OR EXISTS (SELECT 1 FROM topups WHERE customer_id=$1 AND status='approved') AS paid`,
     [c.id],
   );
-  const [{ premium }] = await db.query<{ premium: boolean }>("SELECT premium_at IS NOT NULL AS premium FROM customers WHERE id=$1", [c.id]);
+  // Premium (marked by Super Admin, or the campaign target reached this month): no PrintLey logo, a gold card with a crown.
+  const standings = await standing(db, "customer", c.id);
   return {
     paid,
-    // Premium customers get no PrintLey logo on the prints they make in the app.
-    premium,
+    premium: standings.premium,
+    crown: standings.crown,
+    unlocked: standings.unlocked,
+    campaign: standings.campaign,
     userId: c.public_id,
     name: c.name,
     phone: c.phone,

@@ -8,7 +8,7 @@ import type { Box, Field, Word } from "./pdf.ts";
 import { draw, encode, FILTERS, untouched } from "./picture.ts";
 import { fitPicture, PDF_STEPS } from "./target.ts";
 import type { Edit, Filter, ImageType } from "./picture.ts";
-import { $, base, busy, button, setThumbnailer, bytesOf, field, h, range, run, save, say, select, size, text, tick } from "./ui.ts";
+import { $, base, brand, busy, button, setThumbnailer, bytesOf, field, h, range, run, save, say, select, size, text, tick } from "./ui.ts";
 import { studio } from "./studio.ts";
 import { photos } from "./photos.ts";
 import { give, take } from "./handoff.ts";
@@ -907,6 +907,7 @@ window.addEventListener("hashchange", () => !busy() && openTool(location.hash.sl
 window.tools.info().then(
   (i) => {
     off = i.off ?? [];
+    brand.premium = i.premium === true;
     showFolder(i.folder);
     buildMenu();
     openTool(location.hash.slice(1) || "all");

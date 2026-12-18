@@ -4,7 +4,7 @@
  * The parts of the shop's workspace: the left sidebar, the compact top bar, the four quick actions and the live print queue.
  * The portal page puts them together; the full Queue page stays for refunds, print settings and everything else that needs room.
  */
-import { EllipsisVertical, FolderOpen, IdCard, LogOut, MessageCircle, Pause, PanelLeftClose, PanelLeftOpen, Play, Printer, ScanLine, Smartphone, Wifi, WifiOff } from "lucide-react";
+import { Crown, EllipsisVertical, FolderOpen, IdCard, LogOut, MessageCircle, Pause, PanelLeftClose, PanelLeftOpen, Play, Printer, ScanLine, Smartphone, Wifi, WifiOff } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { api, Brand, rupees, useAction, useLoad } from "./client.tsx";
 
@@ -70,8 +70,8 @@ export function SideNav({ items, active, onPick, collapsed, onToggle }: { items:
 }
 
 /** Shop name, whether it is taking prints, the printer and the phone receiver, in one slim bar. */
-export function TopBar({ name, open, paused, canPause, printer, lan, waBridge, waOpen, waCount, onWa, branches, branchId, onBranch, onPause, user, onSignOut }: {
-  name: string; open: boolean; paused: boolean; canPause: boolean; printer: string; lan: LanState | null;
+export function TopBar({ premium, name, open, paused, canPause, printer, lan, waBridge, waOpen, waCount, onWa, branches, branchId, onBranch, onPause, user, onSignOut }: {
+  premium?: boolean; name: string; open: boolean; paused: boolean; canPause: boolean; printer: string; lan: LanState | null;
   waBridge: boolean; waOpen: boolean; waCount: number; onWa: () => void;
   branches: { id: string; name: string }[]; branchId: string; onBranch: (id: string) => void; onPause: () => void; user?: string; onSignOut: () => void;
 }) {
@@ -80,7 +80,7 @@ export function TopBar({ name, open, paused, canPause, printer, lan, waBridge, w
   return (
     <header className="ws-top">
       <Brand />
-      <h1 title={name}>{name}</h1>
+      <h1 title={name} className={premium ? "gold-name" : undefined}>{premium ? <><span className="crowned"><Crown size={16} aria-label="Premium shop" />{name.charAt(0)}</span>{name.slice(1)}</> : name}</h1>
       {branches.length > 1 && (
         <select value={branchId} onChange={(e) => onBranch(e.target.value)} aria-label="Branch">
           {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}

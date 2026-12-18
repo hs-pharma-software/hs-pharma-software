@@ -13,7 +13,7 @@ import { audit, bad, conflict, missing, text, uuid, whole } from "./util.ts";
 export async function listShops(db: Db, s: Session) {
   requirePlatform(s, "operations", "finance", "support");
   return db.query(
-    `SELECT t.id, t.name, t.approval, t.approval_note, t.billing_cycle, t.created_at, p.name AS plan,
+    `SELECT t.id, t.name, t.approval, t.approval_note, t.billing_cycle, t.created_at, t.premium_at, p.name AS plan,
        b.city, b.address, b.phone, b.slug, u.name AS owner, u.email,
        i.id AS invoice_id, i.number AS invoice_number, i.amount_paisa, i.status AS invoice_status
      FROM tenants t
@@ -30,7 +30,7 @@ export async function getShop(db: Db, s: Session, tenantId: string) {
   requirePlatform(s, "operations", "finance", "support");
   const id = uuid(tenantId, "Shop");
   const [shop] = await db.query(
-    `SELECT t.id, t.name, t.approval, t.approval_note, t.plan_id, t.billing_cycle, t.referral_code, t.created_at, t.tools_off, t.office_apps, p.name AS plan
+    `SELECT t.id, t.name, t.approval, t.approval_note, t.plan_id, t.billing_cycle, t.referral_code, t.created_at, t.premium_at, t.shop_code, t.tools_off, t.office_apps, p.name AS plan
      FROM tenants t JOIN plans p ON p.id=t.plan_id WHERE t.id=$1`,
     [id],
   );
