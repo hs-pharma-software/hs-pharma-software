@@ -9,6 +9,7 @@ import { FILTERS } from "./picture.ts";
 import type { Filter } from "./picture.ts";
 import type { Box } from "./pdf.ts";
 import { loadLibrary, prepareUrdu } from "./fonts.ts";
+import { take } from "./handoff.ts";
 import { baseCanvas, blankPage, buildPdf, compose, defaultFamily, isPhotoPaper, isRtl, lookAt, openPdf, PAPERS, pagesOf, sheetOf, textItems } from "./studio-model.ts";
 import type { PageState, PdfDoc, Project, TextEdit, TextItem } from "./studio-model.ts";
 import { base, button, bytesOf, field, h, range, run, save, say, select, tick } from "./ui.ts";
@@ -629,6 +630,9 @@ export function studio(root: HTMLElement) {
   root.append(intro, editor);
   undoButton.disabled = true;
   drawPrint();
+  // A file handed over by another tool (a link, or a merged file) opens straight away.
+  const given = take("studio");
+  if (given) void run(() => addFiles([new File([given.bytes as BlobPart], given.name, { type: "application/pdf" })]));
 
   void bridge.abilities().then(async (found) => {
     abilities = found;

@@ -92,6 +92,20 @@ export async function organize(bytes: Uint8Array, plan: { page: number; turns: n
   return out.save();
 }
 
+/** Pages from several files, in the order given, each with any extra quarter turns. */
+export async function assemble(files: Uint8Array[], plan: { src: number; page: number; turns: number }[]) {
+  if (!plan.length) throw new Error("Keep at least one page.");
+  const out = await PDFDocument.create();
+  const sources = new Map<number, PDFDocument>();
+  for (const { src, page, turns } of plan) {
+    if (!sources.has(src)) sources.set(src, await open(files[src]));
+    const [copy] = await out.copyPages(sources.get(src)!, [page]);
+    copy.setRotation(degrees((copy.getRotation().angle + turns * 90) % 360));
+    out.addPage(copy);
+  }
+  return out.save();
+}
+
 /** Pictures (JPEG or PNG) one to a page. With `size` the page is that many points; otherwise A4, turned to suit. */
 export async function fromPictures(pictures: { bytes: Uint8Array; size?: [number, number] }[]) {
   const out = await PDFDocument.create();

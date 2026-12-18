@@ -2,7 +2,7 @@
  * The Tools window: scanning and PDF jobs done on this computer. Its page is
  * served from the app itself, and may only ask for the few things listed here.
  */
-import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from "electron";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, normalize, sep } from "node:path";
 import { htmlToPdf } from "./html.ts";
@@ -86,6 +86,29 @@ const handlers: Record<string, (value: any) => unknown> = {
     if (!full.startsWith(normalize(folder() + sep)) || !existsSync(full) || statSync(full).size > 120 * 1024 * 1024) throw new Error("That file isn't in the PrintLey folder any more.");
     const name = full.slice(full.lastIndexOf(sep) + 1);
     if (!opener({ name, bytes: new Uint8Array(readFileSync(full)) })) await shell.openPath(full);
+  },
+  /** A link's file or page, fetched here because the Tools page itself may not reach other sites. */
+  async fetchUrl(address: string) {
+    const link = /^[a-z][a-z0-9+.-]*:/i.test(String(address)) ? String(address) : `https://${address}`;
+    let url: URL;
+    try {
+      url = new URL(link);
+    } catch {
+      throw new Error("That doesn't look like a link.");
+    }
+    if (!/^https?:$/.test(url.protocol) || !url.hostname.includes(".")) throw new Error("Paste a web link, like https://example.com/file.pdf");
+    let res: Response;
+    try {
+      res = await net.fetch(url.href, { redirect: "follow", signal: AbortSignal.timeout(45_000) });
+    } catch {
+      throw new Error("That link couldn't be opened. Check the link and the internet connection.");
+    }
+    if (!res.ok) throw new Error(`That link answered with an error (${res.status}). It may need a login.`);
+    const MAX = 120 * 1024 * 1024;
+    if (Number(res.headers.get("content-length") ?? 0) > MAX) throw new Error("That file is bigger than 120 MB.");
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length > MAX) throw new Error("That file is bigger than 120 MB.");
+    return { bytes, type: res.headers.get("content-type") ?? "" };
   },
   openFolder: async () => void (await shell.openPath(normalize(folder() + sep))),
   save,

@@ -11,6 +11,9 @@ import type { Edit, Filter, ImageType } from "./picture.ts";
 import { $, base, busy, button, bytesOf, field, h, range, run, save, say, select, size, text, tick } from "./ui.ts";
 import { studio } from "./studio.ts";
 import { photos } from "./photos.ts";
+import { give, take } from "./handoff.ts";
+import { allPages, pageGrid } from "./pagegrid.ts";
+import type { Item } from "./pagegrid.ts";
 
 
 pdfjs.GlobalWorkerOptions.workerSrc = "pdf.worker.min.mjs";
@@ -321,20 +324,21 @@ function pictureTool(scanner: boolean) {
 // ── The other tools ──
 
 /** A tool that takes one PDF, shows its own controls, and saves. */
-function onePdf(controls: (file: { name: string; bytes: Uint8Array; doc: Doc }, body: HTMLElement) => void | Promise<void>) {
+function onePdf(controls: (file: { name: string; bytes: Uint8Array; doc: Doc }, body: HTMLElement) => void | Promise<void>, tool = "") {
   return (root: HTMLElement) => {
     const body = h("div", {});
+    const load = async (name: string, bytes: Uint8Array) => {
+      const doc = await openPdf(bytes);
+      body.replaceChildren(h("p", { className: "hint" }, `${name} · ${doc.numPages} page${doc.numPages === 1 ? "" : "s"} · ${size(bytes.length)}`));
+      await controls({ name, bytes, doc }, body);
+    };
     root.append(
-      drop(".pdf", false, ([file]) =>
-        run(async () => {
-          const bytes = await bytesOf(file);
-          const doc = await openPdf(bytes);
-          body.replaceChildren(h("p", { className: "hint" }, `${file.name} · ${doc.numPages} page${doc.numPages === 1 ? "" : "s"} · ${size(bytes.length)}`));
-          await controls({ name: file.name, bytes, doc }, body);
-        }),
-      ),
+      drop(".pdf", false, ([file]) => void run(async () => load(file.name, await bytesOf(file)))),
       body,
     );
+    // A file handed over from another tool (for example the result of Merge) opens straight away.
+    const given = tool ? take(tool) : null;
+    if (given) void run(() => load(given.name, given.bytes));
   };
 }
 
@@ -493,46 +497,86 @@ function ocr(root: HTMLElement) {
   ), body);
 }
 
+/** Merge: add the files, see every page, put the pages in the order wanted, then join them. */
 function mergeTool(root: HTMLElement) {
-  manyFiles(".pdf", root, [], async (files) => {
-    if (files.length < 2) throw new Error("Choose at least two PDFs.");
-    const all = [];
-    for (const file of files) all.push(await bytesOf(file));
-    await save(`${base(files[0].name)} merged.pdf`, await pdf.merge(all));
-  }, "Merge into one PDF");
+  const sources: { name: string; bytes: Uint8Array; doc: Doc }[] = [];
+  const items: Item[] = [];
+  const body = h("div", { hidden: true });
+  const list = h("ol", { className: "files" });
+  let grid: ReturnType<typeof pageGrid> | null = null;
+  const names = () => sources.map((f) => f.name);
+  const rebuild = () => {
+    body.hidden = !sources.length;
+    list.replaceChildren(...sources.map((f, i) => h("li", {}, h("span", {}, f.name), h("small", {}, `${f.doc.numPages} page${f.doc.numPages === 1 ? "" : "s"}`), button("✕", () => remove(i), "ghost"))));
+    grid = pageGrid({ docs: () => sources.map((f) => f.doc), items, mode: "arrange", names: names().length > 1 });
+    gridHost.replaceChildren(grid.el);
+  };
+  const remove = (i: number) => {
+    sources.splice(i, 1);
+    // Pages of later files move up one place in the numbering.
+    for (let n = items.length - 1; n >= 0; n--) {
+      if (items[n].src === i) items.splice(n, 1);
+      else if (items[n].src > i) items[n].src--;
+    }
+    rebuild();
+  };
+  const gridHost = h("div", {});
+  const after = h("div", { hidden: true });
+  body.append(h("p", { className: "hint" }, "Files to join. Drag a page to put it where you want it, even between files."), list, gridHost,
+    button("Merge into one PDF", () => void run(async () => {
+      if (sources.length < 2) throw new Error("Choose at least two PDFs.");
+      const out = await pdf.assemble(sources.map((f) => f.bytes), items);
+      const title = `${base(sources[0].name)} merged.pdf`;
+      await save(title, out);
+      after.replaceChildren(h("p", { className: "hint" }, "Merged. Want to change the order or remove pages in the result?"), button("Organize the merged file", () => give("organize", title, out), "ghost"));
+      after.hidden = false;
+    }), "main"), after);
+  root.append(drop(".pdf", true, (files) => void run(async () => {
+    for (const file of files) {
+      const bytes = await bytesOf(file);
+      const doc = await openPdf(bytes);
+      sources.push({ name: file.name, bytes, doc });
+      items.push(...allPages([{ doc, label: file.name }]).map((p) => ({ ...p, src: sources.length - 1 })));
+    }
+    after.hidden = true;
+    rebuild();
+  })), body);
 }
 
+/** Split: see the pages, click the ones wanted, and say how to cut them. */
 const splitTool = onePdf(({ name, bytes, doc }, body) => {
-  const how = select([["ranges", "Pages I choose"], ["each", "Every page as its own file"]]);
+  const items = allPages([{ doc, label: name }]);
+  const how = select([
+    ["one", "The pages I chose, in one new file"],
+    ["each", "Each page I chose, as its own file"],
+    ["every", "Every page as its own file"],
+    ["ranges", "Page numbers I type (like 1-2,3)"],
+  ]);
   const spec = text({ placeholder: `1-2,3 (of ${doc.numPages})` });
-  body.append(field("Split", how), field("Pages (each part becomes a file)", spec), button("Split", () =>
+  const typed = field("Pages (each part becomes a file)", spec);
+  typed.hidden = true;
+  how.addEventListener("change", () => (typed.hidden = how.value !== "ranges"));
+  const grid = pageGrid({ docs: () => [doc], items, mode: "pick" });
+  body.append(grid.el, field("Split", how), typed, button("Split", () =>
     void run(async () => {
-      const groups = how.value === "each" ? Array.from({ length: doc.numPages }, (_, i) => [i]) : pdf.ranges(spec.value, doc.numPages);
-      for (const [i, out] of (await pdf.split(bytes, groups)).entries()) await save(`${base(name)} part ${i + 1}.pdf`, out);
+      const chosen = grid.picked();
+      let groups: number[][];
+      if (how.value === "every") groups = Array.from({ length: doc.numPages }, (_, i) => [i]);
+      else if (how.value === "ranges") groups = pdf.ranges(spec.value, doc.numPages);
+      else {
+        if (!chosen.length) throw new Error("Click the pages you want first.");
+        groups = how.value === "each" ? chosen.map((i) => [i]) : [chosen];
+      }
+      for (const [i, out] of (await pdf.split(bytes, groups)).entries()) await save(`${base(name)} ${groups.length === 1 ? "pages" : `part ${i + 1}`}.pdf`, out);
     }), "main"));
 });
 
-const organizeTool = onePdf(async ({ name, bytes, doc }, body) => {
-  const pages: { page: number; turns: number; thumb: HTMLCanvasElement }[] = [];
-  for (let i = 0; i < doc.numPages; i++) pages.push({ page: i, turns: 0, thumb: (await pageCanvas(doc, i, { width: 140 })).canvas });
-  const grid = h("div", { className: "grid" });
-  const redraw = () =>
-    grid.replaceChildren(
-      ...pages.map((p, i) => {
-        p.thumb.style.transform = `rotate(${p.turns * 90}deg)`;
-        return h("figure", {}, h("div", { className: "frame" }, p.thumb), h("figcaption", {}, `Page ${p.page + 1}`),
-          h("div", { className: "row" },
-            button("←", () => i > 0 && (([pages[i - 1], pages[i]] = [pages[i], pages[i - 1]]), redraw()), "ghost"),
-            button("⟳", () => ((p.turns = (p.turns + 1) % 4), redraw()), "ghost"),
-            button("✕", () => (pages.splice(i, 1), redraw()), "ghost danger"),
-            button("→", () => i < pages.length - 1 && (([pages[i + 1], pages[i]] = [pages[i], pages[i + 1]]), redraw()), "ghost"),
-          ),
-        );
-      }),
-    );
-  redraw();
-  body.append(grid, button("Save PDF", () => void run(async () => save(`${base(name)} organized.pdf`, await pdf.organize(bytes, pages))), "main"));
-});
+/** Organize: every page as a thumbnail; drag to move, turn or remove, then save. */
+const organizeTool = onePdf(({ name, bytes, doc }, body) => {
+  const items = allPages([{ doc, label: name }]);
+  const grid = pageGrid({ docs: () => [doc], items, mode: "arrange" });
+  body.append(grid.el, button("Save PDF", () => void run(async () => save(`${base(name)} organized.pdf`, await pdf.organize(bytes, items))), "main"));
+}, "organize");
 
 /** A pad to sign on with the mouse, or a photo of a signature with its white removed. */
 function signaturePad() {
@@ -688,6 +732,54 @@ const formsTool = onePdf(async ({ name, bytes, doc }, body) => {
   body.append(count, field("New boxes are", kind), viewer.el, button("Make fillable PDF", () => void run(async () => save(`${base(name)} fillable.pdf`, await pdf.makeFillable(bytes, fields))), "main"));
 });
 
+/** A PDF (or a web page) from a link: see the pages first, then save it or print it. */
+function linkTool(root: HTMLElement) {
+  const url = text({ placeholder: "https://example.com/file.pdf" });
+  const out = h("div", { hidden: true });
+  const nameOf = (address: string) => {
+    try {
+      const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(address) ? address : `https://${address}`);
+      const last = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() ?? "").replace(/\.(pdf|html?)$/i, "");
+      return (last || u.hostname).slice(0, 60);
+    } catch {
+      return "From a link";
+    }
+  };
+  const show = () =>
+    run(async () => {
+      if (!window.tools.fetchUrl) throw new Error("Adding from a link works in the PrintLey Windows app.");
+      const address = url.value.trim();
+      if (!address) throw new Error("Paste the link first.");
+      say("Fetching the link…");
+      const got = await window.tools.fetchUrl(address);
+      let bytes = got.bytes;
+      // A PDF file is used as it is; a web page is turned into a PDF.
+      const isPdf = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
+      if (!isPdf) {
+        if (!/html|text/i.test(got.type)) throw new Error("That link isn't a PDF or a web page.");
+        say("Turning the page into a PDF…");
+        bytes = await window.tools.htmlToPdf({ url: address });
+      }
+      const doc = await openPdf(bytes);
+      const name = nameOf(address);
+      const items = allPages([{ doc, label: name }]);
+      const grid = pageGrid({ docs: () => [doc], items, mode: "arrange" });
+      const plan = () => pdf.organize(bytes, items);
+      out.replaceChildren(
+        h("p", { className: "hint" }, `${name} · ${doc.numPages} page${doc.numPages === 1 ? "" : "s"} · ${size(bytes.length)}. Remove any pages you don't want, then:`),
+        grid.el,
+        h("div", { className: "row" },
+          button("Create PDF", () => void run(async () => save(`${name}.pdf`, await plan())), "main"),
+          button("Print it", () => void run(async () => give("studio", `${name}.pdf`, await plan())), "ghost")),
+        h("p", { className: "hint" }, "Pages that need a login or a payment can't be saved. Only what the link shows to anyone is used."),
+      );
+      out.hidden = false;
+      say("");
+    });
+  root.append(field("A link to a PDF or a web page", url), button("Show a preview", () => void show(), "main"), out);
+  url.addEventListener("keydown", (e) => e.key === "Enter" && void show());
+}
+
 function htmlTool(root: HTMLElement) {
   const url = text({ placeholder: "https://example.com/page" });
   const store = async (source: { url?: string; file?: string }, title: string) => save(`${title}.pdf`, await window.tools.htmlToPdf(source));
@@ -742,6 +834,7 @@ const TOOLS: { group: string; id: string; title: string; about: string; build: (
   { group: "Add to a PDF", id: "watermark", title: "Watermark", about: "Write words across every page.", build: watermarkTool },
   { group: "Add to a PDF", id: "numbers", title: "Page numbers", about: "Number every page.", build: numbersTool },
   { group: "Add to a PDF", id: "forms", title: "PDF forms", about: "Fill in a form, or turn the blanks of any form into boxes you can type in.", build: formsTool },
+  { group: "More", id: "link", title: "PDF from a link", about: "Paste a link to a PDF or a web page, look at its pages, then save it as a PDF or print it.", build: linkTool },
   { group: "More", id: "html", title: "HTML to PDF", about: "Save a web page or HTML file as a PDF.", build: htmlTool },
   { group: "More", id: "protect", title: "Protect PDF", about: "Add a password to a PDF.", build: passwordTool(true) },
   { group: "More", id: "unlock", title: "Unlock PDF", about: "Remove the password from a PDF when you know it.", build: passwordTool(false) },

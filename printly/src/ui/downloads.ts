@@ -9,8 +9,8 @@ export const ANDROID = {
 };
 
 export const WINDOWS = {
-  file: "/downloads/PrintLey-Shop-Setup-0.3.19.exe",
-  version: "0.3.19",
+  file: "/downloads/PrintLey-Shop-Setup-0.3.20.exe",
+  version: "0.3.20",
   size: "120 MB",
   needs: "Windows 10 or 11",
 };

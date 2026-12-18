@@ -162,3 +162,21 @@ body.embed .studio .stage .sheet canvas { max-height: calc(100vh - 150px); }
 .tile-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, #8d12da, #4b0487); color: #fff; font-weight: 700; }
 .photo-nav { margin: 0 0 8px; }
 @media (prefers-reduced-motion: reduce) { .tile { transition: none; } }
+
+/* Page thumbnails for Merge, Split, Organize and links */
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 10px 0; max-width: 980px; }
+.pagecard { margin: 0; width: auto; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: center; transition: transform .12s ease, border-color .12s ease; }
+.pagecard .frame { height: 190px; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.pagecard canvas { max-width: 100%; max-height: 180px; border: 1px solid #ddd; background: #fff; }
+.pagecard figcaption { font-size: 12px; color: var(--muted); }
+.pagecard .row { gap: 2px; margin: 2px 0 0; }
+.pagecard .row button { padding: 2px 8px; }
+.pagecard[draggable="true"] { cursor: grab; }
+.pagecard.lifted { opacity: .45; transform: scale(.96); }
+.pagecard.over { outline: 2px dashed var(--brand); }
+.pagecard[role="checkbox"] { cursor: pointer; }
+.pagecard.picked { border: 2px solid var(--brand); background: #f6ecfd; padding: 7px; }
+.pagecard.picked figcaption::before { content: "✓ "; color: var(--brand); font-weight: 700; }
+.pagecard:focus-visible { outline: 3px solid #b974e6; }
+body.phone .pgrid { grid-template-columns: repeat(2, 1fr); }
+@media (prefers-reduced-motion: reduce) { .pagecard { transition: none; } }

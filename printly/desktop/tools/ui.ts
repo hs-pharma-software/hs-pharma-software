@@ -9,6 +9,8 @@ declare global {
       scan(options: { device: string; dpi: number; mode: number }): Promise<Uint8Array>;
       htmlToPdf(source: { url?: string; file?: string }): Promise<Uint8Array>;
       pathOf(file: File): string;
+      /** Only in the Windows app: fetch a link (a PDF or a web page) and give back what it holds. */
+      fetchUrl?(address: string): Promise<{ bytes: Uint8Array; type: string }>;
       /** Only in the Windows app: open a file saved by a tool (in Mavin PDF when it is open, else the computer's own viewer). */
       showFile?(path: string): Promise<void>;
       /** Only in the Windows app: this computer's printers, printing, and Word to PDF. */
