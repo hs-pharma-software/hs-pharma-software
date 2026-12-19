@@ -317,6 +317,29 @@ void main() {
     });
   }
 
+  test('Save replaces the file it came from; a photo made into a PDF swaps its name and never takes another file\'s', () async {
+    final root = await Directory.systemTemp.createTemp('printly-save');
+    addTearDown(() => root.delete(recursive: true));
+    final shelf = Shelf(() async => root);
+    final doc = await shelf.add('Notes.pdf', [1]);
+    final other = await shelf.add('Other.pdf', [9]);
+    final saved = await shelf.replace(doc, [2, 2, 2]);
+    expect(saved.path, doc.path);
+    expect(await doc.readAsBytes(), [2, 2, 2]);
+    expect((await shelf.list()).map(fileName).toSet(), {'Notes.pdf', 'Other.pdf'}, reason: 'no copy, no leftover temp file');
+    expect(await other.readAsBytes(), [9]);
+    // A photo turned into a PDF: same name, new ending, the photo is gone.
+    final photo = await shelf.add('Photo.jpg', [5]);
+    final pdf = await shelf.replace(photo, [6], ext: '.pdf');
+    expect(fileName(pdf), 'Photo.pdf');
+    expect(await photo.exists(), isFalse);
+    // When Photo.pdf is already taken by another file, that file is left alone.
+    final photo2 = await shelf.add('Photo.png', [7]);
+    final next = await shelf.replace(photo2, [8], ext: '.pdf');
+    expect(fileName(next), 'Photo (2).pdf');
+    expect(await pdf.readAsBytes(), [6]);
+  });
+
   testWidgets('find shops shows the shop, its price and a way to print there', (tester) async {
     await tester.pumpWidget(MaterialApp(home: ShopsScreen(api: shopsApi(), store: MemoryStore())));
     await tester.pumpAndSettle();

@@ -11,7 +11,7 @@ class Shelf {
 
   /// Newest first.
   Future<List<File>> list() async {
-    final files = await (await _folder()).list().where((e) => e is File).cast<File>().toList();
+    final files = await (await _folder()).list().where((e) => e is File && !fileName(e).startsWith(_saving)).cast<File>().toList();
     final changed = {for (final f in files) f.path: f.lastModifiedSync()};
     return files..sort((a, b) => changed[b.path]!.compareTo(changed[a.path]!));
   }
@@ -28,6 +28,35 @@ class Shelf {
       file = File('${folder.path}/$base ($n)$ext');
     }
     return file.writeAsBytes(bytes, flush: true);
+  }
+
+  static const _saving = '.saving-';
+
+  /// Saves an edit over the file it came from (a Save, not a Save As). The new bytes are written beside it first and
+  /// swapped in, so a failure half way leaves the old file whole. When the edit changes the type (a photo that becomes
+  /// a PDF) the name's ending changes and the old file goes; another file is never written over.
+  Future<File> replace(File file, List<int> bytes, {String? ext}) async {
+    final folder = await _folder();
+    final old = fileName(file);
+    final dot = old.lastIndexOf('.');
+    final base = dot > 0 ? old.substring(0, dot) : old;
+    final newExt = ext ?? (dot > 0 ? old.substring(dot) : '');
+    var target = File('${folder.path}/$base$newExt');
+    if (target.path != file.path) {
+      for (var n = 2; await target.exists(); n++) {
+        target = File('${folder.path}/$base ($n)$newExt');
+      }
+    }
+    final temp = File('${folder.path}/$_saving${DateTime.now().microsecondsSinceEpoch}');
+    await temp.writeAsBytes(bytes, flush: true);
+    try {
+      final saved = await temp.rename(target.path);
+      if (target.path != file.path && await file.exists()) await file.delete();
+      return saved;
+    } catch (_) {
+      if (await temp.exists()) await temp.delete();
+      rethrow;
+    }
   }
 
   Future<void> delete(File file) async {

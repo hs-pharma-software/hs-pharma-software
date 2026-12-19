@@ -33,6 +33,12 @@ double pictureRatio(Uint8List bytes) {
   return photo.width / photo.height;
 }
 
+/// The pages of an edit the person wants kept as a new file, not over the one they opened.
+class EditedCopy {
+  EditedCopy(this.pages);
+  final List<Uint8List> pages;
+}
+
 /// One page while it is being edited.
 class EditPage {
   EditPage(this.full, this.preview);
@@ -60,12 +66,15 @@ enum _Tool { none, crop, filters, adjust }
 /// Full view of the pages of a scan, with the editing tools of a scanner app:
 /// crop, turn, filters, brightness and contrast, retake, delete and reorder.
 class PageEditorScreen extends StatefulWidget {
-  const PageEditorScreen({super.key, required this.pages, this.start = 0, this.retake});
+  const PageEditorScreen({super.key, required this.pages, this.start = 0, this.retake, this.offerCopy = false});
   final List<Uint8List> pages;
   final int start;
 
   /// Scans one page again to replace the one being edited.
   final Future<Uint8List?> Function(BuildContext)? retake;
+
+  /// Editing a saved file: Save changes it, and a menu offers Save as a new copy (the result is then an [EditedCopy]).
+  final bool offerCopy;
 
   @override
   State<PageEditorScreen> createState() => _PageEditorScreenState();
@@ -210,11 +219,11 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
   }
 
   /// Puts the filters on the full-size pages and hands them back.
-  Future<void> _done() async {
+  Future<void> _done({bool copy = false}) async {
     setState(() => _saving = true);
     try {
       final out = [for (final p in _pages) p.plain ? p.full : await compute(renderPicture, (p.full, p.edit))];
-      if (mounted) Navigator.pop(context, out);
+      if (mounted) Navigator.pop(context, copy ? EditedCopy(out) : out);
     } catch (_) {
       _say('That did not work. Please try again.');
       if (mounted) setState(() => _saving = false);
@@ -341,7 +350,14 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
           appBar: AppBar(
             title: Text(_ready ? '${t('Page')} ${_at + 1} / ${_pages.length}' : t('Edit pages')),
             actions: [
-              TextButton(onPressed: _ready && !_saving && !_working ? _done : null, child: Text(t('Done'))),
+              TextButton(onPressed: _ready && !_saving && !_working ? _done : null, child: Text(t(widget.offerCopy ? 'Save' : 'Done'))),
+              if (widget.offerCopy)
+                PopupMenuButton<String>(
+                  tooltip: t('More'),
+                  enabled: _ready && !_saving && !_working,
+                  onSelected: (_) => _done(copy: true),
+                  itemBuilder: (_) => [PopupMenuItem(value: 'copy', child: Text(t('Save as a new copy')))],
+                ),
             ],
           ),
           body: !_ready

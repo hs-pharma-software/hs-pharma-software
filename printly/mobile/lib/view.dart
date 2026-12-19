@@ -63,17 +63,37 @@ class _FileViewScreenState extends State<FileViewScreen> {
     if (mounted) setState(() {});
   }
 
-  /// Edits the pages and keeps the result as a new file, so the first one is never lost.
+  /// Edits the pages. Save writes the result over this file; Save as a new copy keeps this one and adds another.
   Future<void> _edit(int index) async {
     final pages = _pages;
     if (pages == null) return;
-    final edited = await Navigator.push<List<Uint8List>>(context, MaterialPageRoute(builder: (_) => PageEditorScreen(pages: pages, start: index)));
-    if (edited == null || !mounted) return;
+    final result = await Navigator.push<Object>(context, MaterialPageRoute(builder: (_) => PageEditorScreen(pages: pages, start: index, offerCopy: true)));
+    if (result == null || !mounted) return;
+    final copy = result is EditedCopy;
+    final edited = copy ? result.pages : result as List<Uint8List>;
+    await _keep(edited, copy: copy, copyName: '(edited)');
+  }
+
+  /// Keeps pages as this file again (the default) or as a new copy beside it.
+  Future<void> _keep(List<Uint8List> pages, {required bool copy, required String copyName}) async {
     setState(() => _busy = true);
     try {
       final base = fileName(widget.file).replaceFirst(RegExp(r'\.[^.]+$'), '');
-      final saved = await widget.shelf.add('$base (edited).pdf', await scanPdf(edited, brand: false));
+      // A photo stays a photo when one page was edited; anything else is a PDF.
+      final stayPicture = _isPicture && pages.length == 1;
+      final bytes = stayPicture ? pages.first : await scanPdf(pages, brand: false);
+      final ext = stayPicture ? (pages.first.length > 3 && pages.first[0] == 0x89 && pages.first[1] == 0x50 ? '.png' : '.jpg') : '.pdf';
+      final File saved;
+      if (copy) {
+        saved = await widget.shelf.add('$base $copyName$ext', bytes);
+      } else {
+        saved = await widget.shelf.replace(widget.file, bytes, ext: ext);
+        // Thumbnails and pictures already drawn for this name would show the old version.
+        PaintingBinding.instance.imageCache.clear();
+        PaintingBinding.instance.imageCache.clearLiveImages();
+      }
       if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t(copy ? 'Saved as a new copy' : 'Saved'))));
       await Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => FileViewScreen(api: widget.api, store: widget.store, shelf: widget.shelf, file: saved)));
       return;
     } catch (_) {
@@ -102,21 +122,11 @@ class _FileViewScreenState extends State<FileViewScreen> {
         _arranging = false;
       });
 
-  /// Keeps the new order (and any removed pages) as a new file; the first one is never lost.
-  Future<void> _saveArranged() async {
+  /// Keeps the new order (and any removed pages) as this file (Save) or as a new copy (Save as).
+  Future<void> _saveArranged({bool copy = false}) async {
     final pages = _pages;
     if (pages == null || pages.isEmpty) return;
-    setState(() => _busy = true);
-    try {
-      final base = fileName(widget.file).replaceFirst(RegExp(r'\.[^.]+$'), '');
-      final saved = await widget.shelf.add('$base (organized).pdf', await scanPdf(pages, brand: false));
-      if (!mounted) return;
-      await Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => FileViewScreen(api: widget.api, store: widget.store, shelf: widget.shelf, file: saved)));
-      return;
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('That did not work. Please try again.'))));
-    }
-    if (mounted) setState(() => _busy = false);
+    await _keep(pages, copy: copy, copyName: '(organized)');
   }
 
   Widget _tile(int i, Uint8List bytes) {
@@ -186,10 +196,13 @@ class _FileViewScreenState extends State<FileViewScreen> {
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: _arranging
-                ? Row(children: [
-                    Expanded(child: OutlinedButton(onPressed: _busy ? null : _cancelArrange, child: Text(t('Cancel')))),
-                    const SizedBox(width: 8),
-                    Expanded(child: FilledButton.icon(onPressed: _busy ? null : _saveArranged, icon: const Icon(Icons.check), label: Text(t('Save this order')))),
+                ? Column(mainAxisSize: MainAxisSize.min, children: [
+                    Row(children: [
+                      Expanded(child: OutlinedButton(onPressed: _busy ? null : _cancelArrange, child: Text(t('Cancel')))),
+                      const SizedBox(width: 8),
+                      Expanded(child: FilledButton.icon(onPressed: _busy ? null : () => _saveArranged(), icon: const Icon(Icons.check), label: Text(t('Save this order')))),
+                    ]),
+                    TextButton(onPressed: _busy ? null : () => _saveArranged(copy: true), child: Text(t('Save as a new copy'))),
                   ])
                 : Row(children: [
               if (pages != null && pages.isNotEmpty) ...[
