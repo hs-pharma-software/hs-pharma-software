@@ -10,7 +10,7 @@ import * as br from "@/server/branches";
 import { analyzeSql, authorize, costHidden, type Caller } from "@/server/sqlPolicy";
 import { scopeStatement, type Schema, type Scope } from "@/server/tenantScope";
 import { sharedCatalogGroupsFor } from "@/lib/catalogAccess";
-import { appBootstrap, appDashboard, createParty, invoiceDetail, listInvoices, listProducts, productDetail, searchParties } from "@/server/appReads";
+import { appBootstrap, appDashboard, createParty, createProduct, productOptions, invoiceDetail, listInvoices, listProducts, productDetail, searchParties } from "@/server/appReads";
 import { requireModule } from "@/server/appDocs";
 import type { Res, Runner, Stmt } from "@/server/appDocs";
 
@@ -196,4 +196,46 @@ test("home: what customers owe and what is owed to suppliers (opening balance + 
   assert.equal(d.totals.payable, 1200);
   assert.equal(d.totals.customers, 1);
   assert.deepEqual(d.topSelling.map((x) => [x.name, x.qty, x.sales]), [["Panadol", 2, 500]]);
+});
+
+test("add product: a pharmacy's goes to the shared catalogue with its stock and price; the same barcode or name is refused", async () => {
+  r(`INSERT INTO uoms (id, name, tenant_id, created_at, updated_at) VALUES ('u-pcs', 'PCS', NULL, ?, ?)`, T, T);
+  r(`INSERT INTO uoms (id, name, tenant_id, created_at, updated_at) VALUES ('u-box', 'Box', NULL, ?, ?)`, T, T);
+  const run = await runner(owner);
+  const opts = await productOptions(run, owner, "t1");
+  assert.deepEqual(opts.units.map((u) => u.name), ["Box", "PCS"]);
+  assert.deepEqual(opts.classes, ["pharma", "general_store"]);
+  const p = await createProduct(run, owner, "t1", { name: " Disprin ", barcode: "8961234500011", company: "Reckitt", salePrice: 12, mrp: 15, qty: 40, purchasePrice: 9, batchNo: "B1", expiry: "2027-12-31", classification: "general_store" });
+  assert.deepEqual([p.name, p.barcode, p.unit, p.qty, p.salePrice], ["Disprin", "8961234500011", "PCS", 40, 12]);
+  const row = db.prepare(`SELECT tenant_id, catalog_group, product_classification, base_unit_id FROM products WHERE id = ?`).get(p.id) as Record<string, unknown>;
+  assert.deepEqual([row.tenant_id, row.catalog_group, row.product_classification, row.base_unit_id], [null, "general_store", "general_store", "u-pcs"]);
+  assert.equal((db.prepare(`SELECT qty, purchase_price, expiry_date FROM product_batches WHERE product_id = ?`).get(p.id) as Record<string, unknown>).qty, 40);
+  // It shows in the Products list with its stock and price.
+  const page = await listProducts(run, "t1", { search: "8961234500011" });
+  assert.deepEqual(page.rows.map((x) => [x.name, x.qty, x.salePrice]), [["Disprin", 40, 12]]);
+  await assert.rejects(createProduct(run, owner, "t1", { name: "Other name", barcode: "8961234500011" }), /barcode already belongs to "Disprin"/);
+  await assert.rejects(createProduct(run, owner, "t1", { name: "disprin" }), /already exists/);
+  await assert.rejects(createProduct(run, owner, "t1", { name: "" }), /Enter the product name/);
+  await assert.rejects(createProduct(run, owner, "t1", { name: "Bad", unitId: "nope" }), /Choose the unit/);
+  await assert.rejects(createProduct(run, owner, "t1", { name: "Bad2", salePrice: -1 }), /zero or more/);
+  // No stock or price typed: just the product.
+  const bare = await createProduct(run, owner, "t1", { name: "Plain item" });
+  assert.equal((db.prepare(`SELECT COUNT(*) AS c FROM product_batches WHERE product_id = ?`).get(bare.id) as { c: number }).c, 0);
+});
+
+test("add product: a login without purchase prices cannot set one; other businesses keep the product private and get a PCS unit", async () => {
+  const run = await runner(cashier);
+  r(`INSERT INTO uoms (id, name, tenant_id, created_at, updated_at) VALUES ('u-pcs', 'PCS', NULL, ?, ?)`, T, T);
+  const q = await createProduct(run, cashier, "t1", { name: "Cheap pen", qty: 5, purchasePrice: 3 });
+  assert.equal(Number((db.prepare(`SELECT purchase_price FROM product_batches WHERE product_id = ?`).get(q.id) as { purchase_price: number }).purchase_price), 0);
+  // An electric shop: private product, own unit created when it has none.
+  r(`INSERT INTO tenants (id, name, subscription_plan_id, subscription_status, business_type, created_at, updated_at) VALUES ('t3', 'Sparks', 'basic', 'active', 'electric_store', ?, ?)`, T, T);
+  const shop: Caller = { userId: "u-own", role: "owner", tenantId: "t3", businessType: "electric_store" };
+  const run3 = await runner(shop);
+  assert.equal((await productOptions(run3, shop, "t3")).classes, null);
+  const w = await createProduct(run3, shop, "t3", { name: "Wire 5m", salePrice: 250 });
+  const row = db.prepare(`SELECT tenant_id, catalog_group, base_unit_id FROM products WHERE id = ?`).get(w.id) as Record<string, unknown>;
+  assert.equal(row.tenant_id, "t3");
+  assert.equal(row.catalog_group, null);
+  assert.equal((db.prepare(`SELECT name, tenant_id FROM uoms WHERE id = ?`).get(row.base_unit_id as string) as Record<string, unknown>).tenant_id, "t3");
 });

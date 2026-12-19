@@ -12,7 +12,7 @@
  * policy check, business and branch scoping and hidden purchase prices as
  * the web. */
 import { visibleNavFor } from "../config/navFilter";
-import { sharedCatalogGroupsFor, sharedCatalogWhereClause } from "../lib/catalogAccess";
+import { sharedCatalogGroupsFor, sharedCatalogWhereClause, type SharedCatalogGroup } from "../lib/catalogAccess";
 import { businessType } from "../config/businessTypes";
 import { CARRIED_PRODUCTS } from "../lib/carriedProducts";
 import { nextDay } from "../lib/dayBounds";
@@ -452,4 +452,110 @@ export async function searchParties(run: Runner, tenantId: string, kind: PartyKi
     id: String(x.id), name: String(x.name ?? ""), phone: strOrNull(x.phone), detail: strOrNull(x.detail),
     ...(kind === "customer" ? { extraDiscount: num(x.extra_discount) === 1 } : {}),
   }));
+}
+
+// ── Add a product from the phone ──
+
+export interface AppProductOptions {
+  units: { id: string; name: string }[];
+  /** Pharmacies choose where a new product goes; null for every other business. */
+  classes: ("pharma" | "general_store")[] | null;
+  /** Whether this login may type a purchase price. */
+  purchaseRate: boolean;
+}
+
+/** The units a new product can use, and (pharmacy family) the catalogue choices. */
+export async function productOptions(run: Runner, caller: Caller, tenantId: string): Promise<AppProductOptions> {
+  const groups = sharedCatalogGroupsFor(caller.businessType);
+  // A shared product's unit must be shared too, or other businesses see it empty.
+  const [r] = await run([{
+    sql: `SELECT id, name FROM uoms WHERE deleted_at IS NULL AND ${groups.length ? "tenant_id IS NULL" : "tenant_id = ?"} ORDER BY name COLLATE NOCASE ASC LIMIT 200`,
+    args: groups.length ? [] : [tenantId],
+  }], false);
+  return {
+    units: rowsOf(r).map((x) => ({ id: String(x.id), name: String(x.name ?? "") })),
+    classes: groups.length === 2 ? ["pharma", "general_store"] : null,
+    purchaseRate: !costHidden(caller),
+  };
+}
+
+/**
+ * A new product, as the website's Add Product form saves it: the product itself, then (when given) its opening
+ * stock as one batch and its sale price in the price list. Pharmacies and general stores add to the shared
+ * catalogue (tenant_id empty, catalog_group set); every other business keeps its product private.
+ */
+export async function createProduct(run: Runner, caller: Caller, tenantId: string, raw: unknown): Promise<AppProductRow> {
+  const b = (raw ?? {}) as Record<string, unknown>;
+  const s = (k: string, max = 200) => (typeof b[k] === "string" && (b[k] as string).trim() ? (b[k] as string).trim().slice(0, max) : null);
+  const n = (k: string) => {
+    const v = b[k] == null || b[k] === "" ? 0 : Number(b[k]);
+    if (!Number.isFinite(v) || v < 0) throw new HttpError(400, `${k} must be a number, zero or more.`);
+    return Math.round(v * 10000) / 10000;
+  };
+  const name = s("name", 160);
+  if (!name) throw new HttpError(400, "Enter the product name.");
+  const barcode = s("barcode", 64);
+  const packing = n("packing") || 1;
+  const salePrice = n("salePrice"), mrp = n("mrp"), qty = n("qty");
+  const purchasePrice = costHidden(caller) ? 0 : n("purchasePrice");
+  const expiry = s("expiry", 10);
+  if (expiry && !/^\d{4}-\d{2}-\d{2}$/.test(expiry)) throw new HttpError(400, "Expiry must be a date like 2027-12-31.");
+
+  const groups = sharedCatalogGroupsFor(caller.businessType);
+  let catalogGroup: SharedCatalogGroup | null = null;
+  if (groups.length === 2) {
+    catalogGroup = b.classification === "general_store" ? "general_store" : "pharma";
+  } else if (groups.length === 1) {
+    catalogGroup = groups[0];
+  }
+
+  // The unit: one of the business's own (or the shared ones). A business with none gets PCS.
+  const opts = await productOptions(run, caller, tenantId);
+  let unitId = s("unitId", 64);
+  const stmts: { sql: string; args: unknown[] }[] = [];
+  const now = new Date().toISOString();
+  if (unitId && !opts.units.some((u) => u.id === unitId)) throw new HttpError(400, "Choose the unit from the list.");
+  if (!unitId) {
+    unitId = opts.units.find((u) => /^(pcs|piece|pieces|unit)$/i.test(u.name.trim()))?.id ?? opts.units[0]?.id ?? null;
+  }
+  if (!unitId) {
+    if (catalogGroup) throw new HttpError(409, "There are no units set up yet. Add one in the web version first.");
+    unitId = crypto.randomUUID();
+    stmts.push({ sql: `INSERT INTO uoms (id, name, description, tenant_id, created_at, updated_at) VALUES (?, 'PCS', NULL, ?, ?, ?)`, args: [unitId, tenantId, now, now] });
+  }
+
+  // The same barcode or the same name is one product, not two.
+  const [same] = await run([{
+    sql: `SELECT name, barcode FROM products WHERE deleted_at IS NULL AND (tenant_id = ? OR tenant_id IS NULL)
+            AND (${barcode ? "barcode = ? OR " : ""}LOWER(TRIM(name)) = LOWER(?)) LIMIT 1`,
+    args: [tenantId, ...(barcode ? [barcode] : []), name],
+  }], false);
+  const dup = rowsOf(same)[0];
+  if (dup) {
+    throw new HttpError(409, barcode && String(dup.barcode ?? "") === barcode
+      ? `This barcode already belongs to "${String(dup.name)}". Search for it in Products.`
+      : `A product named "${String(dup.name)}" already exists. Search for it in Products, or add the strength or company to the name.`);
+  }
+
+  const id = crypto.randomUUID();
+  stmts.push({
+    sql: `INSERT INTO products (id, tenant_id, barcode, name, company_name, base_unit_id, packing, catalog_group, product_classification, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [id, catalogGroup ? null : tenantId, barcode, name, s("company", 120), unitId, packing, catalogGroup, catalogGroup, now, now],
+  });
+  if (qty > 0) {
+    stmts.push({
+      sql: `INSERT INTO product_batches (id, product_id, tenant_id, batch_no, expiry_date, qty, location, purchase_price, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL)`,
+      args: [crypto.randomUUID(), id, tenantId, s("batchNo", 60), expiry, qty, purchasePrice, now, now],
+    });
+  }
+  if (salePrice > 0 || mrp > 0) {
+    stmts.push({
+      sql: `INSERT INTO price_list (id, product_id, tenant_id, batch_no, sale_price, wholesale_price, mrp, comment, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, NULL)`,
+      args: [crypto.randomUUID(), id, tenantId, s("batchNo", 60), salePrice, mrp, now, now],
+    });
+  }
+  await run(stmts, true);
+  const unit = opts.units.find((u) => u.id === unitId)?.name ?? "PCS";
+  return { id, name, barcode, qty, packing, unit, salePrice };
 }

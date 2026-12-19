@@ -6,6 +6,7 @@ import '../core/api.dart';
 import '../core/format.dart';
 import '../core/models.dart';
 import '../main.dart';
+import 'add_product_screen.dart';
 import 'product_detail_screen.dart';
 import 'states.dart';
 import 'theme.dart';
@@ -83,6 +84,15 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }
   }
 
+  /// The Add Product form; the new product shows at the top of the list when it saves.
+  Future<void> _add({String? code}) async {
+    final row = await Navigator.push<ProductRow>(context, MaterialPageRoute(builder: (_) => AddProductScreen(firstCode: code)));
+    if (row == null || !mounted) return;
+    _search.text = row.name;
+    await _reload();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Added ${row.name}')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final searching = _search.text.trim().isNotEmpty;
@@ -97,14 +107,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
               _search.clear();
               _reload();
             })
-          : const StateMessage(icon: Icons.inventory_2_outlined, title: 'No products yet', detail: 'Add products in the web version.');
+          : const StateMessage(icon: Icons.inventory_2_outlined, title: 'No products yet', detail: 'Tap Add Product to add your first one.');
     } else {
       list = RefreshIndicator(
         onRefresh: _reload,
         child: ListView.separated(
           controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 84),
           itemCount: _rows.length + 1,
           separatorBuilder: (_, _) => const SizedBox(height: 8),
           itemBuilder: (context, i) {
@@ -121,7 +131,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
         ),
       );
     }
-    return Column(children: [
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('Add Product')),
+      body: Column(children: [
       Material(
         color: Colors.white,
         child: Padding(
@@ -152,7 +165,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
       ),
       const Divider(),
       Expanded(child: list),
-    ]);
+    ]),
+    );
   }
 }
 
