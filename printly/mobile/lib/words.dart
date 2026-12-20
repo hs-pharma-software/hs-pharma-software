@@ -39,6 +39,8 @@ const words = <String, (String, String)>{
   'Remove page': ('Page hatayein', 'صفحہ ہٹائیں'),
   'Tap a page to edit it. Hold a page to move pages.': ('Page chhoo kar edit karein. Page dabaye rakhein to pages hila sakte hain.', 'صفحہ چھو کر ایڈٹ کریں۔ صفحہ دبائے رکھیں تو صفحات ہلا سکتے ہیں۔'),
   'Strength': ('Shiddat', 'شدت'),
+  'Filter strength': ('Filter ki shiddat', 'فلٹر کی شدت'),
+  'Reset': ('Dobara set karein', 'دوبارہ سیٹ کریں'),
   'Print on paper': ('Kis kaghaz par print', 'کس کاغذ پر پرنٹ'),
   'Preview of the printed page': ('Print hone wale page ka nazara', 'پرنٹ ہونے والے صفحے کا منظر'),
   'row': ('qatar', 'قطار'),

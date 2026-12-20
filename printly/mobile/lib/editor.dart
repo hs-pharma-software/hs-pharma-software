@@ -330,9 +330,41 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
           ),
         ]);
       case _Tool.adjust:
+        // Brightness, contrast and the filter's strength together, so a face or a small print on a CNIC can be brought out in one place.
         return Column(mainAxisSize: MainAxisSize.min, children: [
           _slider('Brightness', _page.brightness, (v) => _page.brightness = v),
           _slider('Contrast', _page.contrast, (v) => _page.contrast = v),
+          Row(children: [
+            SizedBox(width: 96, child: Text(t('Filter strength'), style: TextStyle(color: _page.filter == PictureFilter.original ? Theme.of(context).disabledColor : null))),
+            Expanded(
+              child: Slider(
+                value: _page.intensity,
+                min: 0,
+                max: 1,
+                divisions: 20,
+                label: '${(_page.intensity * 100).round()}%',
+                // Nothing to strengthen until a filter is chosen.
+                onChanged: _page.filter == PictureFilter.original ? null : (v) => setState(() => _page.intensity = v),
+                onChangeEnd: (_) => _redraw(),
+              ),
+            ),
+          ]),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              onPressed: _page.brightness == 0 && _page.contrast == 0 && _page.intensity == 1
+                  ? null
+                  : () {
+                      setState(() {
+                        _page.brightness = 0;
+                        _page.contrast = 0;
+                        _page.intensity = 1;
+                      });
+                      _redraw();
+                    },
+              child: Text(t('Reset')),
+            ),
+          ),
         ]);
       case _Tool.none:
         return const SizedBox.shrink();
