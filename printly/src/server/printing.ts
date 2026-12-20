@@ -7,6 +7,7 @@
  * twice on a guess.
  */
 import { standing } from "./campaigns.ts";
+import { logoWanted, stampLogo, STAMP_MOST_BYTES } from "./brand.ts";
 import { randomUUID } from "node:crypto";
 import { PHOTO_SIZES } from "../layout.ts";
 import { requirePlatform, requireShop } from "./auth.ts";
@@ -181,9 +182,13 @@ async function sourcePages(storage: Storage, doc: Row) {
 }
 
 /** The pages exactly as they will print. */
-async function printedPages(storage: Storage, doc: Row, options: PrintOptions) {
+async function printedPages(storage: Storage, doc: Row, options: PrintOptions, logo = false) {
+  const laidOut = needsCompose(options) ? await compose(await sourcePages(storage, doc), options) : null;
+  if (laidOut) return logo ? stampLogo(laidOut) : laidOut;
   // Not rearranged: sent straight from disk, so a big file never sits in memory.
-  return needsCompose(options) ? compose(await sourcePages(storage, doc), options) : storage.open(doc.print_key);
+  const file = await storage.open(doc.print_key);
+  if (!logo || file.size > STAMP_MOST_BYTES) return file;
+  return stampLogo(new Uint8Array(await new Response(file.stream).arrayBuffer()));
 }
 
 export async function jobDocument(db: Db, storage: Storage, agent: Agent, jobId: string, attemptId: string) {
@@ -193,9 +198,9 @@ export async function jobDocument(db: Db, storage: Storage, agent: Agent, jobId:
     await q.query("UPDATE print_jobs SET state='downloading', lease_until = now() + make_interval(secs => $2) WHERE id=$1", [job.id, limits.leaseSeconds]);
     const [doc] = await q.query("SELECT kind, original_key, print_key FROM documents WHERE id=$1 AND deleted_at IS NULL", [job.document_id]);
     if (!doc?.print_key) throw missing("The file");
-    return { doc, options: job.options as PrintOptions };
+    return { doc, options: job.options as PrintOptions, orderId: job.order_id as string };
   });
-  return printedPages(storage, found.doc, found.options);
+  return printedPages(storage, found.doc, found.options, await logoWanted(db, found.orderId));
 }
 
 // What may follow what. "uncertain" and "failed" are handled separately.
@@ -286,18 +291,18 @@ export async function resolveJob(db: Db, storage: Storage, s: Session, jobId: st
 
 async function shopJobFile(db: Db, s: Session, jobId: string) {
   requireShop(s, "queue");
-  const [job] = await db.query("SELECT j.id, j.branch_id, j.document_id, j.options FROM print_jobs j JOIN branches b ON b.id=j.branch_id WHERE j.id=$1 AND b.tenant_id=$2", [uuid(jobId, "Job"), s.tenantId]);
+  const [job] = await db.query("SELECT j.id, j.branch_id, j.document_id, j.options, j.order_id FROM print_jobs j JOIN branches b ON b.id=j.branch_id WHERE j.id=$1 AND b.tenant_id=$2", [uuid(jobId, "Job"), s.tenantId]);
   if (!job || (s.branchId && job.branch_id !== s.branchId)) throw missing("That file");
   const [doc] = await db.query("SELECT kind, original_key, print_key FROM documents WHERE id=$1 AND deleted_at IS NULL AND hold_until IS NULL", [job.document_id]);
   if (!doc?.print_key) throw missing("The file");
   await audit(db, s.tenantId, s.userId, "document.viewed", job.id);
-  return { doc, options: job.options as PrintOptions };
+  return { doc, options: job.options as PrintOptions, orderId: job.order_id as string };
 }
 
 /** The "View" button: the pages exactly as they will print, for this shop's staff. Recorded. */
 export async function fileForShop(db: Db, storage: Storage, s: Session, jobId: string) {
-  const { doc, options } = await shopJobFile(db, s, jobId);
-  return printedPages(storage, doc, options);
+  const { doc, options, orderId } = await shopJobFile(db, s, jobId);
+  return printedPages(storage, doc, options, await logoWanted(db, orderId));
 }
 
 /** What the "Adjust on screen" window moves about on the paper. */
