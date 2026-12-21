@@ -151,7 +151,7 @@ class _OwnerHomeState extends State<OwnerHome> {
     return Scaffold(
       appBar: AppBar(
         title: Text(o == null ? 'My shop' : '${(o['branch'] as Map)['name']}'),
-        actions: [IconButton(tooltip: 'Sign out', onPressed: _signOut, icon: const Icon(Icons.logout))],
+        actions: [IconButton(tooltip: 'Sign out', onPressed: _signOut, icon: const Icon(Icons.logout_rounded))],
       ),
       body: o == null
           ? Padding(padding: const EdgeInsets.all(16), child: _error.isEmpty ? const Center(child: CircularProgressIndicator()) : Problem(_error))
@@ -180,11 +180,11 @@ class _OwnerHomeState extends State<OwnerHome> {
     final api = widget.api, store = widget.store, shelf = Shelf();
     void open(Widget screen) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
     final tools = <(IconData, String, VoidCallback)>[
-      (Icons.auto_fix_high, 'Enhance & PDF', () => open(EnhanceScreen(api: api, store: store, shelf: shelf, shop: true))),
-      (Icons.badge_outlined, 'CNIC copy', () => open(CardCopyScreen(api: api, store: store, shelf: shelf, shop: true))),
-      (Icons.portrait_outlined, 'Passport photos', () => open(PassportScreen(api: api, store: store, shelf: shelf, shop: true))),
-      (Icons.document_scanner_outlined, 'Scan to PDF', () => scanDocument(context, api, store, shelf, shop: true)),
-      (Icons.picture_as_pdf_outlined, 'PDF tools', () => open(PdfToolsScreen(shelf: shelf, api: api, store: store, off: ((_overview?['tenant'] as Map?)?['tools_off'] as List?) ?? const []))),
+      (Icons.auto_fix_high_rounded, 'Enhance & PDF', () => open(EnhanceScreen(api: api, store: store, shelf: shelf, shop: true))),
+      (Icons.badge_rounded, 'CNIC copy', () => open(CardCopyScreen(api: api, store: store, shelf: shelf, shop: true))),
+      (Icons.portrait_rounded, 'Passport photos', () => open(PassportScreen(api: api, store: store, shelf: shelf, shop: true))),
+      (Icons.document_scanner_rounded, 'Scan to PDF', () => scanDocument(context, api, store, shelf, shop: true)),
+      (Icons.picture_as_pdf_rounded, 'PDF tools', () => open(PdfToolsScreen(shelf: shelf, api: api, store: store, off: ((_overview?['tenant'] as Map?)?['tools_off'] as List?) ?? const []))),
     ];
     return Card(
       child: Padding(
@@ -240,7 +240,7 @@ class _OwnerHomeState extends State<OwnerHome> {
       ),
       for (final p in _printers.cast<Map>().where((p) => p['enabled'] == true))
         ListTile(
-          leading: Icon(Icons.print, color: p['health'] == 'ready' ? const Color(0xFF067647) : const Color(0xFFB42318)),
+          leading: Icon(Icons.print_rounded, color: p['health'] == 'ready' ? const Color(0xFF067647) : const Color(0xFFB42318)),
           title: Text('${p['label']}'),
           subtitle: Text('${p['health']}'.replaceAll('_', ' ')),
         ),
@@ -262,10 +262,10 @@ class _OwnerHomeState extends State<OwnerHome> {
           TextButton.icon(
             onPressed: () => Navigator.of(context)
                 .push(MaterialPageRoute(builder: (_) => PreviewScreen(api: widget.api, path: '/shop/jobs/${j['id']}/file', headers: _auth, name: '${j['file_name']}'))),
-            icon: const Icon(Icons.visibility_outlined),
+            icon: const Icon(Icons.visibility_rounded),
             label: const Text('View'),
           ),
-        if (changeable) TextButton.icon(onPressed: _busy ? null : () => _settings(j), icon: const Icon(Icons.tune), label: const Text('Print settings')),
+        if (changeable) TextButton.icon(onPressed: _busy ? null : () => _settings(j), icon: const Icon(Icons.tune_rounded), label: const Text('Print settings')),
       ]),
     ];
   }
@@ -321,7 +321,7 @@ class _OwnerHomeState extends State<OwnerHome> {
           if (state == 'paid' && jobs.any((j) => j['state'] == 'held' && j['by_hand'] != true))
             FilledButton.icon(
               onPressed: _busy ? null : () => _send('/shop/orders/${order['id']}/print', const {}),
-              icon: const Icon(Icons.print),
+              icon: const Icon(Icons.print_rounded),
               label: const Text('Print · already paid'),
             ),
           if (state == 'verifying') ...[
@@ -434,9 +434,9 @@ class _JobSettingsSheetState extends State<JobSettingsSheet> {
           if (high) _pick('Print quality', const [('normal', 'Normal'), ('high', 'High')], _quality, (v) => _quality = v),
           Row(children: [
             const Text('Copies', style: TextStyle(fontWeight: FontWeight.w700)),
-            IconButton(tooltip: 'One copy less', onPressed: _copies > 1 ? () => setState(() => _copies--) : null, icon: const Icon(Icons.remove_circle_outline)),
+            IconButton(tooltip: 'One copy less', onPressed: _copies > 1 ? () => setState(() => _copies--) : null, icon: const Icon(Icons.remove_circle_outline_rounded)),
             Text('$_copies'),
-            IconButton(tooltip: 'One copy more', onPressed: _copies < 50 ? () => setState(() => _copies++) : null, icon: const Icon(Icons.add_circle_outline)),
+            IconButton(tooltip: 'One copy more', onPressed: _copies < 50 ? () => setState(() => _copies++) : null, icon: const Icon(Icons.add_circle_outline_rounded)),
           ]),
           const Text('If the customer has already paid, only changes that keep the same price are saved.'),
           const SizedBox(height: 12),

@@ -28,23 +28,24 @@ Future<void> main() async {
 }
 
 // The logo's colours.
-const brand = Color(0xFF7405BC);
-const brandDeep = Color(0xFF4B0487);
-const brandViolet = Color(0xFF8307D2);
+const brand = Color(0xFF007677);
+const brandDeep = Color(0xFF005456);
+const brandLight = Color(0xFF00898A);
 const ink = Color(0xFF2B3040);
 const goldGradient = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFD54F), Color(0xFFE0A100)]);
-const brandGradient = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [brandDeep, brandViolet]);
+const brandGradient = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [brandDeep, brandLight]);
 
 ThemeData appTheme({required bool dark, required bool urdu}) {
   final scheme = ColorScheme.fromSeed(
     seedColor: brand,
     brightness: dark ? Brightness.dark : Brightness.light,
-    primary: dark ? const Color(0xFFD9A8FF) : brand,
-    onSurface: dark ? const Color(0xFFF1ECF7) : ink,
-    surface: dark ? const Color(0xFF1E1829) : Colors.white,
+    primary: dark ? const Color(0xFF6FD6D7) : brand,
+    onSurface: dark ? const Color(0xFFE9F4F4) : ink,
+    surface: dark ? const Color(0xFF172526) : Colors.white,
   );
-  final line = dark ? const Color(0xFF352C45) : const Color(0xFFEAE3F4);
-  final field = dark ? const Color(0xFF2A2238) : const Color(0xFFF4EEFA);
+  final line = dark ? const Color(0xFF2C4243) : const Color(0xFFDCEBEB);
+  final field = dark ? const Color(0xFF213435) : const Color(0xFFEDF6F6);
+  final face = urdu ? 'Nastaliq' : 'Jakarta';
   RoundedRectangleBorder round(double r) => RoundedRectangleBorder(borderRadius: BorderRadius.circular(r));
   OutlineInputBorder edge(Color c, [double w = 1]) => OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: c, width: w));
   return ThemeData(
@@ -53,7 +54,7 @@ ThemeData appTheme({required bool dark, required bool urdu}) {
     fontFamily: urdu ? 'Nastaliq' : 'Jakarta',
     // Urdu words inside an English screen still come out in Nastaliq.
     fontFamilyFallback: const ['Nastaliq'],
-    scaffoldBackgroundColor: dark ? const Color(0xFF14101C) : const Color(0xFFFAF8FD),
+    scaffoldBackgroundColor: dark ? const Color(0xFF0F1A1B) : const Color(0xFFF6FBFB),
     dividerColor: line,
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surface,
@@ -62,11 +63,11 @@ ThemeData appTheme({required bool dark, required bool urdu}) {
       scrolledUnderElevation: 0,
       titleTextStyle: TextStyle(fontFamily: urdu ? 'Nastaliq' : 'Jakarta', fontSize: 19, fontWeight: FontWeight.w800, color: scheme.onSurface),
     ),
-    // A soft violet shadow lifts each card off the page, as on the website.
+    // A soft teal shadow lifts each card off the page, as on the website.
     cardTheme: CardThemeData(
       color: scheme.surface,
       elevation: dark ? 0 : 1.5,
-      shadowColor: dark ? Colors.transparent : const Color(0x2E4B0487),
+      shadowColor: dark ? Colors.transparent : const Color(0x2E005456),
       surfaceTintColor: Colors.transparent,
       margin: const EdgeInsets.symmetric(vertical: 6),
       clipBehavior: Clip.antiAlias,
@@ -95,15 +96,15 @@ ThemeData appTheme({required bool dark, required bool urdu}) {
       backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 8,
-      shadowColor: const Color(0x334B0487),
-      indicatorColor: dark ? const Color(0xFF432A5E) : const Color(0xFFEFE0FA),
+      shadowColor: const Color(0x33005456),
+      indicatorColor: dark ? const Color(0xFF1F4A4B) : const Color(0xFFD3ECEC),
       labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(fontSize: 12, fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w600)),
     ),
     filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5), shape: round(14))),
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), textStyle: TextStyle(fontFamily: face, fontWeight: FontWeight.w700, fontSize: 15.5), shape: round(14))),
     outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48), side: BorderSide(color: scheme.primary.withValues(alpha: 0.45)), textStyle: const TextStyle(fontWeight: FontWeight.w700), shape: round(14))),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(minimumSize: const Size(48, 48), textStyle: const TextStyle(fontWeight: FontWeight.w700))),
+        style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48), side: BorderSide(color: scheme.primary.withValues(alpha: 0.45)), textStyle: TextStyle(fontFamily: face, fontWeight: FontWeight.w700), shape: round(14))),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(minimumSize: const Size(48, 48), textStyle: TextStyle(fontFamily: face, fontWeight: FontWeight.w700))),
   );
 }
 
@@ -223,19 +224,19 @@ class _HomeState extends State<Home> {
             selectedIndex: _tab,
             onDestinationSelected: _go,
             destinations: [
-              NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home), label: t('Home')),
-              NavigationDestination(icon: const Icon(Icons.folder_outlined), selectedIcon: const Icon(Icons.folder), label: t('Files')),
+              NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home_rounded), label: t('Home')),
+              NavigationDestination(icon: const Icon(Icons.folder_outlined), selectedIcon: const Icon(Icons.folder_rounded), label: t('Files')),
               NavigationDestination(
                 icon: Container(
                   width: 52,
                   height: 36,
                   decoration: BoxDecoration(gradient: brandGradient, borderRadius: BorderRadius.circular(18)),
-                  child: const Icon(Icons.qr_code_scanner, color: Colors.white),
+                  child: const Icon(Icons.qr_code_scanner_rounded, color: Colors.white),
                 ),
                 label: t('Print'),
               ),
-              NavigationDestination(icon: const Icon(Icons.receipt_long_outlined), selectedIcon: const Icon(Icons.receipt_long), label: t('My prints')),
-              NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings), label: t('Settings')),
+              NavigationDestination(icon: const Icon(Icons.receipt_long_outlined), selectedIcon: const Icon(Icons.receipt_long_rounded), label: t('My prints')),
+              NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings_rounded), label: t('Settings')),
             ],
           ),
         ),
@@ -265,7 +266,7 @@ class IconChip extends StatelessWidget {
   final IconData icon;
   final double size;
 
-  /// A violet gradient square with a white icon, for the main actions.
+  /// A teal gradient square with a white icon, for the main actions.
   final bool solid;
 
   @override

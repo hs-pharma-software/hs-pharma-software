@@ -29,15 +29,15 @@ Future<void> printSheet(BuildContext context, Api api, Store store, File file) a
           Text(fileName(file)),
           const SizedBox(height: 8),
           for (final (value, icon, title, detail) in const [
-            ('scan', Icons.qr_code_scanner, "Scan the shop's QR code", 'You are at the counter already'),
-            ('find', Icons.storefront_outlined, 'Find shops', 'See shops in your city'),
+            ('scan', Icons.qr_code_scanner_rounded, "Scan the shop's QR code", 'You are at the counter already'),
+            ('find', Icons.storefront_rounded, 'Find shops', 'See shops in your city'),
           ])
             Card(
               child: ListTile(
                 leading: IconChip(icon),
                 title: Text(t(title)),
                 subtitle: Text(t(detail)),
-                trailing: const Icon(Icons.chevron_right),
+                trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => Navigator.of(sheet).pop(value),
               ),
             ),
@@ -139,7 +139,7 @@ class _FilesTabState extends State<FilesTab> {
         decoration: BoxDecoration(gradient: brandGradient, borderRadius: BorderRadius.circular(20)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            const Icon(Icons.lock_outline, color: Colors.white),
+            const Icon(Icons.lock_outline_rounded, color: Colors.white),
             const SizedBox(width: 8),
             Expanded(child: Text(t('Your private shelf'), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800))),
           ]),
@@ -147,7 +147,7 @@ class _FilesTabState extends State<FilesTab> {
           Text(t('These stay on this phone. Nothing is uploaded until you print.'), style: const TextStyle(color: Colors.white)),
           const SizedBox(height: 14),
           Row(children: [
-            Expanded(child: OutlinedButton.icon(style: white, onPressed: _add, icon: const Icon(Icons.add), label: FittedBox(fit: BoxFit.scaleDown, child: Text(t('Add files'))))),
+            Expanded(child: OutlinedButton.icon(style: white, onPressed: _add, icon: const Icon(Icons.add_rounded), label: FittedBox(fit: BoxFit.scaleDown, child: Text(t('Add files'))))),
             const SizedBox(width: 8),
             Expanded(
               child: OutlinedButton.icon(
@@ -156,7 +156,7 @@ class _FilesTabState extends State<FilesTab> {
                   await scanDocument(context, widget.api, widget.store, widget.shelf);
                   await _load();
                 },
-                icon: const Icon(Icons.document_scanner_outlined),
+                icon: const Icon(Icons.document_scanner_rounded),
                 label: FittedBox(fit: BoxFit.scaleDown, child: Text(t('Scan'))),
               ),
             ),
@@ -165,7 +165,7 @@ class _FilesTabState extends State<FilesTab> {
       ),
       const SizedBox(height: 8),
       Problem(_error),
-      if (files != null && files.isEmpty) Nothing(Icons.folder_open_outlined, t('No files yet'), t('Scan a page or add a file to keep it here.')),
+      if (files != null && files.isEmpty) Nothing(Icons.folder_open_rounded, t('No files yet'), t('Scan a page or add a file to keep it here.')),
       if (files != null && files.isNotEmpty)
         GridView.builder(
           shrinkWrap: true,
@@ -217,10 +217,10 @@ class _FilesTabState extends State<FilesTab> {
         for (final p in _prints)
           Card(
             child: ListTile(
-              leading: const IconChip(Icons.receipt_long_outlined),
+              leading: const IconChip(Icons.receipt_long_rounded),
               title: Text('${p['shop']}'),
               subtitle: Text('${t('Code')} ${p['code']} · ${_when('${p['at']}')}'),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TrackScreen(api: widget.api, token: '${p['token']}'))),
             ),
           ),

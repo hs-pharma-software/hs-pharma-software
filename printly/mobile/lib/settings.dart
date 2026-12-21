@@ -42,14 +42,14 @@ class _HistoryTabState extends State<HistoryTab> {
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
         Text(t('My prints'), style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
-        if (_orders != null && _orders!.isEmpty) Nothing(Icons.receipt_long_outlined, t('No prints yet'), t('Your orders and collection codes show here. They are kept on this phone only.')),
+        if (_orders != null && _orders!.isEmpty) Nothing(Icons.receipt_long_rounded, t('No prints yet'), t('Your orders and collection codes show here. They are kept on this phone only.')),
         for (final order in _orders ?? const <Map<String, dynamic>>[])
           Card(
             child: ListTile(
-              leading: const IconChip(Icons.print_outlined),
+              leading: const IconChip(Icons.print_rounded),
               title: Text('${order['shop']}'),
               subtitle: Text('${t('Code')} ${order['code']} · ${_when(order['at'] as String?)}'),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TrackScreen(api: widget.api, token: '${order['token']}'))),
             ),
           ),
@@ -131,7 +131,7 @@ class _SettingsTabState extends State<SettingsTab> {
         leading: IconChip(icon, size: 40),
         title: Text(t(title)),
         subtitle: detail == null ? null : Text(t(detail)),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: const Icon(Icons.chevron_right_rounded),
         onTap: tap,
       );
 
@@ -149,7 +149,7 @@ class _SettingsTabState extends State<SettingsTab> {
         const SizedBox(height: 8),
         if (_me != null && _me!['walletOn'] == true && ((_me!['invite'] as Map)['rewardPaisa'] as num) > 0)
           Card(
-            child: _row(Icons.card_giftcard, 'Invite & Earn', () => _visit(InviteScreen(invite: _me!['invite'] as Map, link: api.base)),
+            child: _row(Icons.card_giftcard_rounded, 'Invite & Earn', () => _visit(InviteScreen(invite: _me!['invite'] as Map, link: api.base)),
                 '${t('Earn')} ${rupees((_me!['invite'] as Map)['rewardPaisa'] as num)} ${t('for each friend')}'),
           ),
         if (_me != null && _me!['walletOn'] == true && (_me!['follow'] as List).isNotEmpty) FollowCard(api: api, store: store, pages: _me!['follow'] as List, onEarned: _load),
@@ -158,7 +158,7 @@ class _SettingsTabState extends State<SettingsTab> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Row(children: [
-                const IconChip(Icons.translate, size: 40),
+                const IconChip(Icons.translate_rounded, size: 40),
                 const SizedBox(width: 16),
                 Expanded(child: Text(t('Language'))),
               ]),
@@ -178,7 +178,7 @@ class _SettingsTabState extends State<SettingsTab> {
               ]),
             ),
             SwitchListTile(
-              secondary: const IconChip(Icons.dark_mode_outlined, size: 40),
+              secondary: const IconChip(Icons.dark_mode_rounded, size: 40),
               title: Text(t('Dark mode')),
               value: darkMode.value,
               onChanged: (on) {
@@ -190,28 +190,28 @@ class _SettingsTabState extends State<SettingsTab> {
         ),
         Card(
           child: Column(children: [
-            _row(Icons.storefront_outlined, 'My shop', () => _open(context, OwnerHome(api: api, store: store, active: true)), 'Run your counter from your phone'),
-            _row(Icons.add_business_outlined, 'Register your shop', () => launchUrl(Uri.parse('${api.base}/signup'), mode: LaunchMode.externalApplication), 'Opens the PrintLey website'),
+            _row(Icons.storefront_rounded, 'My shop', () => _open(context, OwnerHome(api: api, store: store, active: true)), 'Run your counter from your phone'),
+            _row(Icons.add_business_rounded, 'Register your shop', () => launchUrl(Uri.parse('${api.base}/signup'), mode: LaunchMode.externalApplication), 'Opens the PrintLey website'),
           ]),
         ),
         Card(
           child: Column(children: [
-            _row(Icons.help_outline, 'Help', () => _open(context, const HelpScreen())),
-            _row(Icons.shield_outlined, 'Privacy', () => _open(context, const PrivacyScreen())),
+            _row(Icons.help_outline_rounded, 'Help', () => _open(context, const HelpScreen())),
+            _row(Icons.shield_rounded, 'Privacy', () => _open(context, const PrivacyScreen())),
           ]),
         ),
         if (_me != null)
           Card(
             child: Column(children: [
-              _row(Icons.lock_reset, 'Change password', () => _visit(PasswordScreen(api: api, store: store))),
-              _row(Icons.logout, 'Sign out', _signOut),
-              _row(Icons.person_remove_outlined, 'Delete my account', () => _visit(DeleteAccountScreen(api: api, store: store, phone: '${_me!['phone']}'))),
+              _row(Icons.lock_reset_rounded, 'Change password', () => _visit(PasswordScreen(api: api, store: store))),
+              _row(Icons.logout_rounded, 'Sign out', _signOut),
+              _row(Icons.person_remove_rounded, 'Delete my account', () => _visit(DeleteAccountScreen(api: api, store: store, phone: '${_me!['phone']}'))),
             ]),
           ),
         Card(
           child: Column(children: [
-            _row(Icons.folder_delete_outlined, 'Delete saved files', () => _wipe(context, 'Delete saved files', shelf.clear)),
-            _row(Icons.history_toggle_off, 'Clear print history', () => _wipe(context, 'Clear print history', store.clearOrders)),
+            _row(Icons.folder_delete_rounded, 'Delete saved files', () => _wipe(context, 'Delete saved files', shelf.clear)),
+            _row(Icons.history_toggle_off_rounded, 'Clear print history', () => _wipe(context, 'Clear print history', store.clearOrders)),
           ]),
         ),
       ]);
@@ -234,7 +234,7 @@ class HelpScreen extends StatelessWidget {
           ])
             Card(
               child: ExpansionTile(
-                leading: const Icon(Icons.help_outline),
+                leading: const Icon(Icons.help_outline_rounded),
                 shape: const Border(),
                 title: Text(t(question)),
                 childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -256,9 +256,9 @@ class PrivacyScreen extends StatelessWidget {
         body: ListView(padding: const EdgeInsets.all(16), children: [
           Text(t('What we keep'), style: Theme.of(context).textTheme.titleLarge),
           for (final (icon, title, detail) in const [
-            (Icons.description_outlined, 'Your documents', 'Sent only to the shop you choose, to be printed. Deleted from our server after printing.'),
-            (Icons.phone_android, 'On this phone', 'Your saved files and print codes. Scanning and reading text happen on the phone.'),
-            (Icons.payments_outlined, 'Payments', 'This app never asks for a card number, wallet PIN or OTP.'),
+            (Icons.description_rounded, 'Your documents', 'Sent only to the shop you choose, to be printed. Deleted from our server after printing.'),
+            (Icons.phone_android_rounded, 'On this phone', 'Your saved files and print codes. Scanning and reading text happen on the phone.'),
+            (Icons.payments_rounded, 'Payments', 'This app never asks for a card number, wallet PIN or OTP.'),
           ])
             Card(child: ListTile(leading: IconChip(icon, size: 40), title: Text(t(title)), subtitle: Text(t(detail)))),
         ]),

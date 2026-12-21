@@ -57,12 +57,12 @@ class _ShopsScreenState extends State<ShopsScreen> {
             controller: _city,
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => _load(),
-            decoration: InputDecoration(labelText: t('City'), border: const OutlineInputBorder(), suffixIcon: IconButton(tooltip: t('Search'), onPressed: _load, icon: const Icon(Icons.search))),
+            decoration: InputDecoration(labelText: t('City'), border: const OutlineInputBorder(), suffixIcon: IconButton(tooltip: t('Search'), onPressed: _load, icon: const Icon(Icons.search_rounded))),
           ),
           const SizedBox(height: 8),
           Problem(_error),
           if (_shops == null) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
-          if (_shops != null && _shops!.isEmpty && _error.isEmpty) Nothing(Icons.storefront_outlined, t('No shops found yet'), ''),
+          if (_shops != null && _shops!.isEmpty && _error.isEmpty) Nothing(Icons.storefront_rounded, t('No shops found yet'), ''),
           for (final shop in _shops ?? const <Map<String, dynamic>>[]) _card(shop),
         ]),
       );
@@ -76,7 +76,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            const IconChip(Icons.storefront_outlined),
+            const IconChip(Icons.storefront_rounded),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -87,7 +87,7 @@ class _ShopsScreenState extends State<ShopsScreen> {
           ]),
           const SizedBox(height: 8),
           Row(children: [
-            Icon(Icons.circle, size: 10, color: colour),
+            Icon(Icons.circle_rounded, size: 10, color: colour),
             const SizedBox(width: 6),
             Text(open ? t('Open now') : t('Closed'), style: TextStyle(color: colour, fontWeight: FontWeight.w600)),
             const Spacer(),
@@ -100,12 +100,12 @@ class _ShopsScreenState extends State<ShopsScreen> {
                 Uri.https('www.google.com', '/maps/search/', {'api': '1', 'query': '${shop['name']} ${shop['address'] ?? ''} ${shop['city']}'}),
                 mode: LaunchMode.externalApplication,
               ),
-              icon: const Icon(Icons.directions_outlined),
+              icon: const Icon(Icons.directions_rounded),
               label: Text(t('Directions')),
             ),
             OutlinedButton.icon(
               onPressed: () => showModalBottomSheet<void>(context: context, showDragHandle: true, isScrollControlled: true, builder: (_) => PriceCheck(api: widget.api, slug: '${shop['slug']}')),
-              icon: const Icon(Icons.calculate_outlined),
+              icon: const Icon(Icons.calculate_rounded),
               label: Text(t('Price check')),
             ),
             if (open)
@@ -150,9 +150,9 @@ class _PriceCheckState extends State<PriceCheck> {
 
   Widget _counter(String label, int value, void Function(int) set) => Row(children: [
         Expanded(child: Text(t(label))),
-        IconButton(tooltip: '-', onPressed: value > 1 ? () => setState(() => set(value - 1)) : null, icon: const Icon(Icons.remove_circle_outline)),
+        IconButton(tooltip: '-', onPressed: value > 1 ? () => setState(() => set(value - 1)) : null, icon: const Icon(Icons.remove_circle_outline_rounded)),
         SizedBox(width: 36, child: Text('$value', textAlign: TextAlign.center)),
-        IconButton(tooltip: '+', onPressed: value < 200 ? () => setState(() => set(value + 1)) : null, icon: const Icon(Icons.add_circle_outline)),
+        IconButton(tooltip: '+', onPressed: value < 200 ? () => setState(() => set(value + 1)) : null, icon: const Icon(Icons.add_circle_outline_rounded)),
       ]);
 
   @override

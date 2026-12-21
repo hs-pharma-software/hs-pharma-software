@@ -9,7 +9,6 @@ import 'lan.dart';
 import 'lan_net.dart';
 import 'lan_store.dart';
 import 'lan_upload.dart';
-import 'main.dart';
 import 'store.dart';
 import 'words.dart';
 
@@ -331,19 +330,14 @@ class _LanScreenState extends State<LanScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(t('Send to nearby PrintLey'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [
-          const Icon(Icons.wifi_tethering, color: brand),
-          const SizedBox(width: 12),
-          Expanded(child: Text(t("Works without internet. Your phone and the shop's computer only need to be on the same Wi-Fi."))),
-        ]))),
         if (_message.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_message, style: TextStyle(color: Theme.of(context).colorScheme.error), semanticsLabel: _message)),
         const SizedBox(height: 12),
-        Text(t('Computers'), style: heading),
-        if (_stations.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(t('Not paired yet. On the shop computer open PrintLey Shop, turn on Offline LAN printing and press Pair a phone.'))),
+        Text(t('Paired device'), style: heading),
+        if (_stations.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(t('No paired device yet.'))),
         for (final s in _stations)
           Card(child: ListTile(
             selected: s.id == _chosen?.id,
-            leading: Icon(s.id == _chosen?.id ? Icons.radio_button_checked : Icons.computer_outlined),
+            leading: Icon(s.id == _chosen?.id ? Icons.radio_button_checked_rounded : Icons.computer_rounded),
             title: Text(s.name),
             subtitle: Text(s.hosts.firstOrNull ?? ''),
             onTap: () => setState(() => _chosen = s),
@@ -353,12 +347,12 @@ class _LanScreenState extends State<LanScreen> {
             ),
           )),
         const SizedBox(height: 4),
-        OutlinedButton.icon(onPressed: _busy ? null : _pair, icon: const Icon(Icons.qr_code_scanner), label: Text(t('Pair with a computer (scan its QR)'))),
+        OutlinedButton.icon(onPressed: _busy ? null : _pair, icon: const Icon(Icons.qr_code_scanner_rounded), label: Text(t('Pair a device (scan its QR)'))),
         const SizedBox(height: 12),
-        FilledButton.icon(onPressed: _busy || _chosen == null ? null : _sendFile, icon: const Icon(Icons.picture_as_pdf_outlined), label: Text(t('Choose a PDF and send'))),
+        FilledButton.icon(onPressed: _busy || _chosen == null ? null : _sendFile, icon: const Icon(Icons.picture_as_pdf_rounded), label: Text(t('Choose a PDF and send'))),
         if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
         const SizedBox(height: 16),
-        Text(t('Sent from this phone'), style: heading),
+        Text(t('Recent files sent'), style: heading),
         if (_jobs.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(t('Nothing sent yet.'))),
         for (final j in _jobs)
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -408,9 +402,9 @@ class _OptionsState extends State<_Options> {
             Row(children: [
               Text(t('Copies')),
               const Spacer(),
-              IconButton(onPressed: _copies > 1 ? () => setState(() => _copies--) : null, icon: const Icon(Icons.remove_circle_outline), tooltip: 'Fewer'),
+              IconButton(onPressed: _copies > 1 ? () => setState(() => _copies--) : null, icon: const Icon(Icons.remove_circle_outline_rounded), tooltip: 'Fewer'),
               Text('$_copies', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-              IconButton(onPressed: _copies < 99 ? () => setState(() => _copies++) : null, icon: const Icon(Icons.add_circle_outline), tooltip: 'More'),
+              IconButton(onPressed: _copies < 99 ? () => setState(() => _copies++) : null, icon: const Icon(Icons.add_circle_outline_rounded), tooltip: 'More'),
             ]),
             SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(t('Colour')), value: _colour, onChanged: (v) => setState(() => _colour = v)),
             SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(t('Both sides')), value: _both, onChanged: (v) => setState(() => _both = v)),

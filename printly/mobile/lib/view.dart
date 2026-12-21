@@ -152,7 +152,7 @@ class _FileViewScreenState extends State<FileViewScreen> {
                   child: IconButton.filledTonal(
                     visualDensity: VisualDensity.compact,
                     tooltip: t('Remove page'),
-                    icon: const Icon(Icons.close, size: 16),
+                    icon: const Icon(Icons.close_rounded, size: 16),
                     onPressed: (_pages?.length ?? 0) > 1 ? () => setState(() => _pages!.removeAt(i)) : null,
                   ),
                 ),
@@ -200,18 +200,18 @@ class _FileViewScreenState extends State<FileViewScreen> {
                     Row(children: [
                       Expanded(child: OutlinedButton(onPressed: _busy ? null : _cancelArrange, child: Text(t('Cancel')))),
                       const SizedBox(width: 8),
-                      Expanded(child: FilledButton.icon(onPressed: _busy ? null : () => _saveArranged(), icon: const Icon(Icons.check), label: Text(t('Save this order')))),
+                      Expanded(child: FilledButton.icon(onPressed: _busy ? null : () => _saveArranged(), icon: const Icon(Icons.check_rounded), label: Text(t('Save this order')))),
                     ]),
                     TextButton(onPressed: _busy ? null : () => _saveArranged(copy: true), child: Text(t('Save as a new copy'))),
                   ])
                 : Row(children: [
               if (pages != null && pages.isNotEmpty) ...[
-                Expanded(child: OutlinedButton.icon(onPressed: _busy ? null : () => _edit(0), icon: const Icon(Icons.edit_outlined), label: Text(t('Edit')))),
+                Expanded(child: OutlinedButton.icon(onPressed: _busy ? null : () => _edit(0), icon: const Icon(Icons.edit_rounded), label: Text(t('Edit')))),
                 const SizedBox(width: 8),
               ],
-              Expanded(child: FilledButton.icon(onPressed: _busy ? null : () => printSheet(context, widget.api, widget.store, widget.file), icon: const Icon(Icons.print_outlined), label: Text(t('Print again')))),
+              Expanded(child: FilledButton.icon(onPressed: _busy ? null : () => printSheet(context, widget.api, widget.store, widget.file), icon: const Icon(Icons.print_rounded), label: Text(t('Print again')))),
               const SizedBox(width: 8),
-              IconButton(tooltip: t('Share'), onPressed: () => shareAs(context, widget.api, widget.store, widget.file), icon: const Icon(Icons.share_outlined)),
+              IconButton(tooltip: t('Share'), onPressed: () => shareAs(context, widget.api, widget.store, widget.file), icon: const Icon(Icons.share_rounded)),
             ]),
           ),
         ),

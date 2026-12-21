@@ -35,7 +35,7 @@ class FileThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = Center(child: Icon(isPdfFile(file) ? Icons.picture_as_pdf_outlined : Icons.description_outlined, size: 40, color: Theme.of(context).colorScheme.primary));
+    final icon = Center(child: Icon(isPdfFile(file) ? Icons.picture_as_pdf_rounded : Icons.description_rounded, size: 40, color: Theme.of(context).colorScheme.primary));
     if (isPicture(file)) {
       return Image.file(file, fit: BoxFit.cover, cacheWidth: 360, gaplessPlayback: true, errorBuilder: (_, _, _) => icon);
     }

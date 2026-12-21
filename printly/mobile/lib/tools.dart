@@ -47,8 +47,11 @@ Future<List<Uint8List>?> scanPages(BuildContext context) async {
 
 /// Scan pages to a PDF, keep it on the phone, and offer to print it.
 Future<void> scanDocument(BuildContext context, Api api, Store store, Shelf shelf, {bool shop = false}) async {
-  final pages = await scanPages(context);
+  var pages = await scanPages(context);
   if (pages == null || !context.mounted) return;
+  // The intensity bar comes first. Backing out keeps the scan as the camera made it.
+  pages = await Navigator.of(context).push<List<Uint8List>>(MaterialPageRoute(builder: (_) => PageEditorScreen(pages: pages!, enhance: true, retake: (c) async => (await scanPages(c))?.firstOrNull))) ?? pages;
+  if (!context.mounted) return;
   final bytes = await scanPdf(pages);
   if (!context.mounted) return;
   await finishFile(context, api, store, shelf, '${stamp('Scan')}.pdf', bytes, shop: shop, pages: pages);
@@ -132,7 +135,7 @@ class _ReadyScreenState extends State<ReadyScreen> {
         appBar: AppBar(title: Text(t('Ready'))),
         body: ListView(padding: const EdgeInsets.all(16), children: [
           const SizedBox(height: 32),
-          const Center(child: IconChip(Icons.picture_as_pdf_outlined, size: 84)),
+          const Center(child: IconChip(Icons.picture_as_pdf_rounded, size: 84)),
           const SizedBox(height: 16),
           Text(fileName(file), textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
           Text(t('Saved to your files'), textAlign: TextAlign.center),
@@ -160,18 +163,18 @@ class _ReadyScreenState extends State<ReadyScreen> {
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: _busy ? null : _addPages,
-              icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.add_a_photo_outlined),
+              icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.add_a_photo_rounded),
               label: Text(t('Add more pages')),
             ),
           ],
           const SizedBox(height: 32),
           FilledButton.icon(
             onPressed: _busy ? null : () => shop ? Printing.layoutPdf(name: fileName(file), onLayout: (_) => file.readAsBytes()) : printSheet(context, api, store, file),
-            icon: const Icon(Icons.print_outlined),
+            icon: const Icon(Icons.print_rounded),
             label: Text(t('Print')),
           ),
           const SizedBox(height: 12),
-          OutlinedButton.icon(onPressed: () => shareAs(context, api, store, file, pages: _pages), icon: const Icon(Icons.share_outlined), label: Text(t('Share'))),
+          OutlinedButton.icon(onPressed: () => shareAs(context, api, store, file, pages: _pages), icon: const Icon(Icons.share_rounded), label: Text(t('Share'))),
         ]),
       );
 }
@@ -255,7 +258,7 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
             aspectRatio: cardWidthMm / cardHeightMm,
             child: image == null
                 ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    const IconChip(Icons.add_a_photo_outlined),
+                    const IconChip(Icons.add_a_photo_rounded),
                     const SizedBox(height: 8),
                     Text(t(label), style: const TextStyle(fontWeight: FontWeight.w700)),
                     Text(t('Tap to scan'), style: Theme.of(context).textTheme.bodySmall),
@@ -272,15 +275,15 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
               Expanded(child: Text(_cards.length > 1 ? '${t('CNIC')} ${n + 1}' : t('CNIC'), style: const TextStyle(fontWeight: FontWeight.w800))),
-              if (_cards.length > 1) IconButton(tooltip: t('Remove'), onPressed: () => setState(() => _cards.remove(card)), icon: const Icon(Icons.delete_outline)),
+              if (_cards.length > 1) IconButton(tooltip: t('Remove'), onPressed: () => setState(() => _cards.remove(card)), icon: const Icon(Icons.delete_outline_rounded)),
             ]),
             _slot('Front of card', card.front, () => _capture(card, true)),
             _slot('Back of card', card.back, () => _capture(card, false)),
             Row(children: [
               Expanded(child: Text(t('Copies of this CNIC'))),
-              IconButton(tooltip: '-', onPressed: card.copies > 1 ? () => setState(() => card.copies--) : null, icon: const Icon(Icons.remove_circle_outline)),
+              IconButton(tooltip: '-', onPressed: card.copies > 1 ? () => setState(() => card.copies--) : null, icon: const Icon(Icons.remove_circle_outline_rounded)),
               SizedBox(width: 28, child: Text('${card.copies}', textAlign: TextAlign.center)),
-              IconButton(tooltip: '+', onPressed: _total < _max ? () => setState(() => card.copies++) : null, icon: const Icon(Icons.add_circle_outline)),
+              IconButton(tooltip: '+', onPressed: _total < _max ? () => setState(() => card.copies++) : null, icon: const Icon(Icons.add_circle_outline_rounded)),
             ]),
           ]),
         ),
@@ -293,7 +296,7 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
           for (final (n, card) in _cards.indexed) _cardBlock(n, card),
           OutlinedButton.icon(
             onPressed: _total < _max ? () => setState(() => _cards.add(_Card())) : null,
-            icon: const Icon(Icons.add),
+            icon: const Icon(Icons.add_rounded),
             label: Text(t('Add another CNIC to this page')),
           ),
           const SizedBox(height: 4),
@@ -323,7 +326,7 @@ class _CardCopyScreenState extends State<CardCopyScreen> {
           Text(t(_twoSided ? 'Front on one side of the paper, back on the other.' : 'Front and back next to each other on one side of the paper.'), style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 12),
           if (_twoSided && !_complete) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t('Scan the back of every card too.'))),
-          FilledButton.icon(onPressed: !_complete || _busy ? null : _make, icon: const Icon(Icons.check), label: Text(t('Make PDF'))),
+          FilledButton.icon(onPressed: !_complete || _busy ? null : _make, icon: const Icon(Icons.check_rounded), label: Text(t('Make PDF'))),
           const SizedBox(height: 8),
           Text(t('Prints at the real card size when the shop prints at 100%.'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
         ]),
@@ -492,14 +495,14 @@ class _PassportScreenState extends State<PassportScreen> {
           ChoiceChip(label: Text(t('Keep as it is')), selected: _background == null, onSelected: (_) => _edit(() => _background = null)),
           for (final (name, colour) in _backgrounds)
             ChoiceChip(
-              avatar: CircleAvatar(backgroundColor: Color(0xFF000000 | colour), foregroundColor: Colors.grey, child: colour == 0xFFFFFF ? const Icon(Icons.circle_outlined, size: 20) : null),
+              avatar: CircleAvatar(backgroundColor: Color(0xFF000000 | colour), foregroundColor: Colors.grey, child: colour == 0xFFFFFF ? const Icon(Icons.circle_rounded, size: 20) : null),
               label: Text(t(name)),
               showCheckmark: false,
               selected: _background == colour,
               onSelected: (_) => _edit(() => _background = colour),
             ),
           ChoiceChip(
-            avatar: _ownColour ? CircleAvatar(backgroundColor: Color(0xFF000000 | _background!)) : const Icon(Icons.palette_outlined, size: 18),
+            avatar: _ownColour ? CircleAvatar(backgroundColor: Color(0xFF000000 | _background!)) : const Icon(Icons.palette_rounded, size: 18),
             label: Text(t('More colours')),
             showCheckmark: false,
             selected: _ownColour,
@@ -509,8 +512,8 @@ class _PassportScreenState extends State<PassportScreen> {
         const SizedBox(height: 8),
         Text(t('Enhance'), style: const TextStyle(fontWeight: FontWeight.w700)),
         Wrap(spacing: 8, children: [
-          FilterChip(avatar: const Icon(Icons.auto_fix_high, size: 18), label: Text(t('Auto light')), showCheckmark: false, selected: _auto, onSelected: (v) => _edit(() => _auto = v)),
-          FilterChip(avatar: const Icon(Icons.deblur, size: 18), label: Text(t('Sharpen')), showCheckmark: false, selected: _sharpen, onSelected: (v) => _edit(() => _sharpen = v)),
+          FilterChip(avatar: const Icon(Icons.auto_fix_high_rounded, size: 18), label: Text(t('Auto light')), showCheckmark: false, selected: _auto, onSelected: (v) => _edit(() => _auto = v)),
+          FilterChip(avatar: const Icon(Icons.deblur_rounded, size: 18), label: Text(t('Sharpen')), showCheckmark: false, selected: _sharpen, onSelected: (v) => _edit(() => _sharpen = v)),
         ]),
         _slider('Brightness', _brightness, (v) => _brightness = v),
         _slider('Contrast', _contrast, (v) => _contrast = v),
@@ -524,7 +527,7 @@ class _PassportScreenState extends State<PassportScreen> {
               _brightness = 0;
               _contrast = 0;
             }),
-            icon: const Icon(Icons.restart_alt),
+            icon: const Icon(Icons.restart_alt_rounded),
             label: Text(t('Undo all changes')),
           ),
         ),
@@ -544,16 +547,16 @@ class _PassportScreenState extends State<PassportScreen> {
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: Theme.of(context).colorScheme.primary, width: 2)),
             child: Stack(fit: StackFit.expand, children: [
-              _photo == null ? const Center(child: IconChip(Icons.portrait_outlined, size: 72)) : Image.memory(_photo!, fit: BoxFit.cover, gaplessPlayback: true),
+              _photo == null ? const Center(child: IconChip(Icons.portrait_rounded, size: 72)) : Image.memory(_photo!, fit: BoxFit.cover, gaplessPlayback: true),
               if (_editing) const Center(child: CircularProgressIndicator()),
             ]),
           ),
         ),
         const SizedBox(height: 12),
         Row(children: [
-          Expanded(child: OutlinedButton.icon(onPressed: () => _pick(ImageSource.camera), icon: const Icon(Icons.photo_camera_outlined), label: Text(t('Take photo')))),
+          Expanded(child: OutlinedButton.icon(onPressed: () => _pick(ImageSource.camera), icon: const Icon(Icons.photo_camera_rounded), label: Text(t('Take photo')))),
           const SizedBox(width: 8),
-          Expanded(child: OutlinedButton.icon(onPressed: () => _pick(ImageSource.gallery), icon: const Icon(Icons.photo_library_outlined), label: Text(t('From gallery')))),
+          Expanded(child: OutlinedButton.icon(onPressed: () => _pick(ImageSource.gallery), icon: const Icon(Icons.photo_library_rounded), label: Text(t('From gallery')))),
         ]),
         if (_original != null) ..._editor(),
         const SizedBox(height: 16),
@@ -568,7 +571,7 @@ class _PassportScreenState extends State<PassportScreen> {
         const SizedBox(height: 12),
         SheetPreview(sheet: photoSheet(_paper, _size, count), photo: _photo),
         const SizedBox(height: 16),
-        FilledButton.icon(onPressed: _photo == null || _busy || _editing ? null : () => _make(count), icon: const Icon(Icons.check), label: Text(t('Make PDF'))),
+        FilledButton.icon(onPressed: _photo == null || _busy || _editing ? null : () => _make(count), icon: const Icon(Icons.check_rounded), label: Text(t('Make PDF'))),
       ]),
     );
   }
@@ -612,7 +615,7 @@ class SheetPreview extends StatelessWidget {
                           height: sheet.size.height * mm,
                           clipBehavior: Clip.antiAlias,
                           decoration: BoxDecoration(color: filled ? scheme.primary.withValues(alpha: 0.10) : null, border: Border.all(color: filled ? Colors.black38 : Colors.transparent, width: 0.6)),
-                          child: filled && photo != null ? Image.memory(photo!, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: 160) : (filled ? Icon(Icons.portrait_outlined, size: sheet.size.width * mm * 0.5, color: scheme.primary) : null),
+                          child: filled && photo != null ? Image.memory(photo!, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: 160) : (filled ? Icon(Icons.portrait_rounded, size: sheet.size.width * mm * 0.5, color: scheme.primary) : null),
                         );
                       }(),
                     ],
@@ -665,9 +668,9 @@ class _ExtractTextScreenState extends State<ExtractTextScreen> {
         body: ListView(padding: const EdgeInsets.all(16), children: [
           Text(t('Reads English and other Latin letters, on your phone. It cannot read Urdu yet.')),
           const SizedBox(height: 12),
-          FilledButton.icon(onPressed: _busy ? null : () => _read(ImageSource.camera), icon: const Icon(Icons.photo_camera_outlined), label: Text(t('Take photo'))),
+          FilledButton.icon(onPressed: _busy ? null : () => _read(ImageSource.camera), icon: const Icon(Icons.photo_camera_rounded), label: Text(t('Take photo'))),
           const SizedBox(height: 8),
-          OutlinedButton.icon(onPressed: _busy ? null : () => _read(ImageSource.gallery), icon: const Icon(Icons.photo_library_outlined), label: Text(t('From gallery'))),
+          OutlinedButton.icon(onPressed: _busy ? null : () => _read(ImageSource.gallery), icon: const Icon(Icons.photo_library_rounded), label: Text(t('From gallery'))),
           if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
           if (_message.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message)),
           if (_text.isNotEmpty) ...[
@@ -679,12 +682,12 @@ class _ExtractTextScreenState extends State<ExtractTextScreen> {
                     await Clipboard.setData(ClipboardData(text: _text));
                     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('Copied'))));
                   },
-                  icon: const Icon(Icons.copy),
+                  icon: const Icon(Icons.copy_rounded),
                   label: Text(t('Copy')),
                 ),
               ),
               const SizedBox(width: 8),
-              Expanded(child: OutlinedButton.icon(onPressed: () => SharePlus.instance.share(ShareParams(text: _text)), icon: const Icon(Icons.share_outlined), label: Text(t('Share')))),
+              Expanded(child: OutlinedButton.icon(onPressed: () => SharePlus.instance.share(ShareParams(text: _text)), icon: const Icon(Icons.share_rounded), label: Text(t('Share')))),
             ]),
           ],
         ]),

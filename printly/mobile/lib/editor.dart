@@ -66,7 +66,7 @@ enum _Tool { none, crop, filters, adjust }
 /// Full view of the pages of a scan, with the editing tools of a scanner app:
 /// crop, turn, filters, brightness and contrast, retake, delete and reorder.
 class PageEditorScreen extends StatefulWidget {
-  const PageEditorScreen({super.key, required this.pages, this.start = 0, this.retake, this.offerCopy = false});
+  const PageEditorScreen({super.key, required this.pages, this.start = 0, this.retake, this.offerCopy = false, this.enhance = false});
   final List<Uint8List> pages;
   final int start;
 
@@ -76,6 +76,9 @@ class PageEditorScreen extends StatefulWidget {
   /// Editing a saved file: Save changes it, and a menu offers Save as a new copy (the result is then an [EditedCopy]).
   final bool offerCopy;
 
+  /// Fresh from the camera: opens on the intensity bar, with the enhancement ready but not yet put on.
+  final bool enhance;
+
   @override
   State<PageEditorScreen> createState() => _PageEditorScreenState();
 }
@@ -83,7 +86,7 @@ class PageEditorScreen extends StatefulWidget {
 class _PageEditorScreenState extends State<PageEditorScreen> {
   final List<EditPage> _pages = [];
   late int _at = widget.start;
-  _Tool _tool = _Tool.none;
+  late _Tool _tool = widget.enhance ? _Tool.adjust : _Tool.none;
   bool _ready = false;
   bool _working = false;
   bool _saving = false;
@@ -104,6 +107,10 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
     for (final bytes in widget.pages) {
       final page = EditPage(bytes, await compute(shrinkPicture, (bytes, 1100)));
       page.ratio = await compute(pictureRatio, page.preview);
+      if (widget.enhance) {
+        page.filter = PictureFilter.auto;
+        page.intensity = 0;
+      }
       _pages.add(page);
     }
     if (mounted) setState(() => _ready = true);
@@ -216,6 +223,21 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
       _pages.insert(to, _pages.removeAt(_at));
       _at = to;
     });
+  }
+
+  /// The same look for every page; each thumbnail shows it when the page is opened.
+  Future<void> _forAll() async {
+    setState(() {
+      for (final p in _pages) {
+        p.filter = _page.filter;
+        p.intensity = _page.intensity;
+        p.brightness = _page.brightness;
+        p.contrast = _page.contrast;
+        p.shown = null;
+      }
+    });
+    await _redraw();
+    _say('Used on all pages. It is put on each page when you tap Done or Save.');
   }
 
   /// Puts the filters on the full-size pages and hands them back.
@@ -335,7 +357,7 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
           _slider('Brightness', _page.brightness, (v) => _page.brightness = v),
           _slider('Contrast', _page.contrast, (v) => _page.contrast = v),
           Row(children: [
-            SizedBox(width: 96, child: Text(t('Filter strength'), style: TextStyle(color: _page.filter == PictureFilter.original ? Theme.of(context).disabledColor : null))),
+            SizedBox(width: 96, child: Text(t(widget.enhance ? 'Intensity' : 'Filter strength'), style: TextStyle(color: _page.filter == PictureFilter.original ? Theme.of(context).disabledColor : null))),
             Expanded(
               child: Slider(
                 value: _page.intensity,
@@ -349,22 +371,22 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
               ),
             ),
           ]),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton(
-              onPressed: _page.brightness == 0 && _page.contrast == 0 && _page.intensity == 1
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            if (_pages.length > 1) TextButton(onPressed: _forAll, child: Text(t('Use on all pages'))),
+            TextButton(
+              onPressed: _page.brightness == 0 && _page.contrast == 0 && _page.intensity == (widget.enhance ? 0 : 1)
                   ? null
                   : () {
                       setState(() {
                         _page.brightness = 0;
                         _page.contrast = 0;
-                        _page.intensity = 1;
+                        _page.intensity = widget.enhance ? 0 : 1;
                       });
                       _redraw();
                     },
               child: Text(t('Reset')),
             ),
-          ),
+          ]),
         ]);
       case _Tool.none:
         return const SizedBox.shrink();
@@ -423,15 +445,15 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(children: [
-                        _action(Icons.crop, 'Crop', () => _pick(_Tool.crop), on: _tool == _Tool.crop),
-                        _action(Icons.rotate_left, 'Turn left', () => _turn(3)),
-                        _action(Icons.rotate_right, 'Turn right', () => _turn(1)),
-                        _action(Icons.auto_fix_high, 'Filters', () => _pick(_Tool.filters), on: _tool == _Tool.filters),
-                        _action(Icons.tune, 'Adjust', () => _pick(_Tool.adjust), on: _tool == _Tool.adjust),
-                        if (widget.retake != null) _action(Icons.replay, 'Retake', _retake),
-                        _action(Icons.arrow_back, 'Move earlier', _at > 0 ? () => _move(-1) : null),
-                        _action(Icons.arrow_forward, 'Move later', _at < _pages.length - 1 ? () => _move(1) : null),
-                        _action(Icons.delete_outline, 'Delete', _delete),
+                        _action(Icons.crop_rounded, 'Crop', () => _pick(_Tool.crop), on: _tool == _Tool.crop),
+                        _action(Icons.rotate_left_rounded, 'Turn left', () => _turn(3)),
+                        _action(Icons.rotate_right_rounded, 'Turn right', () => _turn(1)),
+                        _action(Icons.auto_fix_high_rounded, 'Filters', () => _pick(_Tool.filters), on: _tool == _Tool.filters),
+                        _action(Icons.tune_rounded, 'Adjust', () => _pick(_Tool.adjust), on: _tool == _Tool.adjust),
+                        if (widget.retake != null) _action(Icons.replay_rounded, 'Retake', _retake),
+                        _action(Icons.arrow_back_rounded, 'Move earlier', _at > 0 ? () => _move(-1) : null),
+                        _action(Icons.arrow_forward_rounded, 'Move later', _at < _pages.length - 1 ? () => _move(1) : null),
+                        _action(Icons.delete_outline_rounded, 'Delete', _delete),
                       ]),
                     ),
                   ),

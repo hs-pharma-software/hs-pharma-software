@@ -249,7 +249,7 @@ class _EnhanceScreenState extends State<EnhanceScreen> {
               child: Stack(fit: StackFit.expand, children: [
                 _shown == null
                     ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        const IconChip(Icons.auto_fix_high, size: 72),
+                        const IconChip(Icons.auto_fix_high_rounded, size: 72),
                         const SizedBox(height: 12),
                         Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Text(t('Add a photo of a page, a bill or any picture.'), textAlign: TextAlign.center)),
                       ])
@@ -259,24 +259,24 @@ class _EnhanceScreenState extends State<EnhanceScreen> {
             ),
           ),
           Row(children: [
-            Expanded(child: OutlinedButton.icon(onPressed: _busy ? null : () => _add(ImageSource.camera), icon: const Icon(Icons.photo_camera_outlined), label: Text(t('Take photo')))),
+            Expanded(child: OutlinedButton.icon(onPressed: _busy ? null : () => _add(ImageSource.camera), icon: const Icon(Icons.photo_camera_rounded), label: Text(t('Take photo')))),
             const SizedBox(width: 8),
-            Expanded(child: OutlinedButton.icon(onPressed: _busy ? null : () => _add(ImageSource.gallery), icon: const Icon(Icons.photo_library_outlined), label: Text(t('From gallery')))),
+            Expanded(child: OutlinedButton.icon(onPressed: _busy ? null : () => _add(ImageSource.gallery), icon: const Icon(Icons.photo_library_rounded), label: Text(t('From gallery')))),
           ]),
           if (_pictures.isNotEmpty) ...[
             Row(children: [
-              IconButton(tooltip: t('Previous'), onPressed: _at > 0 ? () => _change(() => _at--) : null, icon: const Icon(Icons.chevron_left)),
+              IconButton(tooltip: t('Previous'), onPressed: _at > 0 ? () => _change(() => _at--) : null, icon: const Icon(Icons.chevron_left_rounded)),
               Text('${_at + 1} / ${_pictures.length}', textDirection: TextDirection.ltr),
-              IconButton(tooltip: t('Next'), onPressed: _at < _pictures.length - 1 ? () => _change(() => _at++) : null, icon: const Icon(Icons.chevron_right)),
+              IconButton(tooltip: t('Next'), onPressed: _at < _pictures.length - 1 ? () => _change(() => _at++) : null, icon: const Icon(Icons.chevron_right_rounded)),
               const Spacer(),
-              IconButton(tooltip: t('Turn'), onPressed: () => _change(() => _pictures[_at].turns++), icon: const Icon(Icons.rotate_90_degrees_cw_outlined)),
+              IconButton(tooltip: t('Turn'), onPressed: () => _change(() => _pictures[_at].turns++), icon: const Icon(Icons.rotate_90_degrees_cw_rounded)),
               IconButton(
                 tooltip: t('Remove'),
                 onPressed: () => _change(() {
                   _pictures.removeAt(_at);
                   _at = max(0, min(_at, _pictures.length - 1));
                 }),
-                icon: const Icon(Icons.delete_outline),
+                icon: const Icon(Icons.delete_outline_rounded),
               ),
             ]),
             Text(t('Filter'), style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -289,7 +289,7 @@ class _EnhanceScreenState extends State<EnhanceScreen> {
             const SizedBox(height: 8),
             FilledButton.icon(
               onPressed: _busy || _editing ? null : _make,
-              icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check),
+              icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_rounded),
               label: Text(t('Make PDF')),
             ),
           ],

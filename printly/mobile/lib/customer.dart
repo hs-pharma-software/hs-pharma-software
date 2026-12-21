@@ -87,7 +87,7 @@ class _ScanScreenState extends State<ScanScreen> {
         backgroundColor: Colors.black,
         appBar: AppBar(
           title: Text(t("Scan the shop's QR code")),
-          actions: [IconButton(tooltip: t('Torch'), onPressed: _camera.toggleTorch, icon: const Icon(Icons.flashlight_on_outlined))],
+          actions: [IconButton(tooltip: t('Torch'), onPressed: _camera.toggleTorch, icon: const Icon(Icons.flashlight_on_rounded))],
         ),
         body: Stack(fit: StackFit.expand, children: [
           MobileScanner(
@@ -107,7 +107,7 @@ class _ScanScreenState extends State<ScanScreen> {
               padding: const EdgeInsets.all(16),
               child: Column(children: [
                 if (widget.waiting != null)
-                  Card(child: ListTile(leading: const Icon(Icons.description_outlined), title: Text('${t('Ready to print:')} ${widget.waiting}'))),
+                  Card(child: ListTile(leading: const Icon(Icons.description_rounded), title: Text('${t('Ready to print:')} ${widget.waiting}'))),
                 const Spacer(),
                 Text(t('Point your camera at the QR on the counter.'),
                     textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, shadows: [Shadow(blurRadius: 6)])),
@@ -115,14 +115,14 @@ class _ScanScreenState extends State<ScanScreen> {
                 FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: brandDeep),
                   onPressed: _type,
-                  icon: const Icon(Icons.keyboard_outlined),
+                  icon: const Icon(Icons.keyboard_rounded),
                   label: Text(t('Type the shop code instead')),
                 ),
                 if (widget.store != null)
                   TextButton.icon(
                     style: TextButton.styleFrom(foregroundColor: Colors.white),
                     onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LanScreen(store: widget.store!))),
-                    icon: const Icon(Icons.wifi_tethering),
+                    icon: const Icon(Icons.wifi_tethering_rounded),
                     label: Text(t('No internet? Send to nearby PrintLey')),
                   ),
               ]),
@@ -509,15 +509,15 @@ class _ShopScreenState extends State<ShopScreen> {
           Card(child: Padding(padding: const EdgeInsets.all(16), child: Text('${shop['reason']}')))
         else ...[
           Row(children: [
-            Expanded(child: FilledButton.icon(onPressed: _busy ? null : _pickFiles, icon: const Icon(Icons.upload_file), label: const Text('Choose files'))),
+            Expanded(child: FilledButton.icon(onPressed: _busy ? null : _pickFiles, icon: const Icon(Icons.upload_file_rounded), label: const Text('Choose files'))),
             const SizedBox(width: 8),
-            OutlinedButton.icon(onPressed: _busy ? null : _takePhoto, icon: const Icon(Icons.photo_camera_outlined), label: const Text('Photo')),
+            OutlinedButton.icon(onPressed: _busy ? null : _takePhoto, icon: const Icon(Icons.photo_camera_rounded), label: const Text('Photo')),
           ]),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
-            ActionChip(avatar: const Icon(Icons.document_scanner_outlined, size: 18), label: Text(t('Scan documents')), onPressed: _busy ? null : _scanHere),
-            ActionChip(avatar: const Icon(Icons.badge_outlined, size: 18), label: Text(t('CNIC copy')), onPressed: _busy ? null : _cnicHere),
-            ActionChip(avatar: const Icon(Icons.folder_outlined, size: 18), label: Text(t('My files')), onPressed: _busy ? null : _fromShelf),
+            ActionChip(avatar: const Icon(Icons.document_scanner_rounded, size: 18), label: Text(t('Scan documents')), onPressed: _busy ? null : _scanHere),
+            ActionChip(avatar: const Icon(Icons.badge_rounded, size: 18), label: Text(t('CNIC copy')), onPressed: _busy ? null : _cnicHere),
+            ActionChip(avatar: const Icon(Icons.folder_rounded, size: 18), label: Text(t('My files')), onPressed: _busy ? null : _fromShelf),
           ]),
           if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
           if (_busy && _note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_note)),
@@ -541,7 +541,7 @@ class _ShopScreenState extends State<ShopScreen> {
               if (payments['transfer'] == true) ChoiceChip(label: const Text('Bank / wallet transfer'), selected: _method == 'transfer', onSelected: (_) => setState(() => _method = 'transfer')),
               if (payments['wallet'] == true)
                 ChoiceChip(
-                  avatar: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+                  avatar: const Icon(Icons.account_balance_wallet_rounded, size: 18),
                   label: Text(_me == null ? t('PrintLey Wallet') : '${t('PrintLey Wallet')} (${rupees(_me!['balancePaisa'] as num)})'),
                   selected: _method == 'wallet',
                   onSelected: (_) => _useWallet(),
@@ -558,7 +558,7 @@ class _ShopScreenState extends State<ShopScreen> {
                   await Navigator.of(context).push(MaterialPageRoute(builder: (_) => WalletScreen(api: widget.api, store: widget.store)));
                   await _loadMe();
                 },
-                icon: const Icon(Icons.add),
+                icon: const Icon(Icons.add_rounded),
                 label: Text(t('Add money')),
               ),
               const SizedBox(height: 8),
@@ -587,7 +587,7 @@ class _ShopScreenState extends State<ShopScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(child: Text(file.name, style: const TextStyle(fontWeight: FontWeight.w600))),
-              IconButton(tooltip: 'Remove file', onPressed: () => _remove(file), icon: const Icon(Icons.delete_outline)),
+              IconButton(tooltip: 'Remove file', onPressed: () => _remove(file), icon: const Icon(Icons.delete_outline_rounded)),
             ]),
             if (file.status == 'converting') const Text('Preparing…'),
             if (file.status == 'failed') Text(file.error, style: const TextStyle(color: Color(0xFFB42318))),
@@ -596,10 +596,10 @@ class _ShopScreenState extends State<ShopScreen> {
               if (file.needsCheck) ...[
                 Text(t('This file was converted to PDF. Check the preview before ordering.')),
                 const SizedBox(height: 6),
-                FilledButton.icon(onPressed: _busy ? null : () => _preview(file), icon: const Icon(Icons.visibility_outlined), label: Text(t('Check the preview'))),
+                FilledButton.icon(onPressed: _busy ? null : () => _preview(file), icon: const Icon(Icons.visibility_rounded), label: Text(t('Check the preview'))),
               ] else ...[
                 if (file.shopPrints) Text(t('The shop will print this file for you.')),
-                TextButton.icon(onPressed: _busy ? null : () => _preview(file), icon: const Icon(Icons.visibility_outlined), label: Text(t('Preview'))),
+                TextButton.icon(onPressed: _busy ? null : () => _preview(file), icon: const Icon(Icons.visibility_rounded), label: Text(t('Preview'))),
               ],
               if (services['photoPaper'] != null)
                 _choice('Paper type', const [('plain', 'Plain paper'), ('photo', 'Photo paper')], file.media, (v) => _change(() {
@@ -614,9 +614,9 @@ class _ShopScreenState extends State<ShopScreen> {
               if (file.offersHigh(services)) _choice('Print quality', const [('normal', 'Normal'), ('high', 'High')], file.quality, (v) => _change(() => file.quality = v)),
               Row(children: [
                 const Text('Copies'),
-                IconButton(tooltip: 'One copy less', onPressed: file.copies > 1 ? () => _change(() => file.copies--) : null, icon: const Icon(Icons.remove_circle_outline)),
+                IconButton(tooltip: 'One copy less', onPressed: file.copies > 1 ? () => _change(() => file.copies--) : null, icon: const Icon(Icons.remove_circle_outline_rounded)),
                 Text('${file.copies}'),
-                IconButton(tooltip: 'One copy more', onPressed: file.copies < 50 ? () => _change(() => file.copies++) : null, icon: const Icon(Icons.add_circle_outline)),
+                IconButton(tooltip: 'One copy more', onPressed: file.copies < 50 ? () => _change(() => file.copies++) : null, icon: const Icon(Icons.add_circle_outline_rounded)),
               ]),
               if (file.pages > 1)
                 TextFormField(
@@ -733,7 +733,7 @@ class _TrackScreenState extends State<TrackScreen> {
       ],
       if (order['canReport'] == true) ...[
         const SizedBox(height: 12),
-        OutlinedButton.icon(onPressed: _report, icon: const Icon(Icons.report_problem_outlined), label: Text(t('Something went wrong?'))),
+        OutlinedButton.icon(onPressed: _report, icon: const Icon(Icons.report_problem_rounded), label: Text(t('Something went wrong?'))),
       ],
       if (phone.isNotEmpty) ...[
         const SizedBox(height: 12),
@@ -742,7 +742,7 @@ class _TrackScreenState extends State<TrackScreen> {
             Expanded(
               child: OutlinedButton.icon(
                 onPressed: () => launchUrl(Uri.https('wa.me', '/$whatsapp', {'text': 'PrintLey order ${order['collectionCode']}'}), mode: LaunchMode.externalApplication),
-                icon: const Icon(Icons.chat_outlined),
+                icon: const Icon(Icons.chat_rounded),
                 label: const Text('WhatsApp'),
               ),
             ),
@@ -751,7 +751,7 @@ class _TrackScreenState extends State<TrackScreen> {
           Expanded(
             child: OutlinedButton.icon(
               onPressed: () => launchUrl(Uri(scheme: 'tel', path: phone.replaceAll(RegExp(r'[^\d+]'), ''))),
-              icon: const Icon(Icons.call_outlined),
+              icon: const Icon(Icons.call_rounded),
               label: Text(t('Call the shop')),
             ),
           ),
@@ -782,9 +782,9 @@ class _TrackScreenState extends State<TrackScreen> {
             child: Column(children: [
               Text(const {'jazzcash': 'JazzCash', 'easypaisa': 'Easypaisa', 'bank': 'Bank'}[kind] ?? '$kind', style: const TextStyle(fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
-              Image.network('${widget.api.base}/api/public/shops/$slug/qr/$kind', height: 220, semanticLabel: 'QR', errorBuilder: (_, _, _) => const SizedBox(height: 80, child: Icon(Icons.qr_code_2, size: 48))),
+              Image.network('${widget.api.base}/api/public/shops/$slug/qr/$kind', height: 220, semanticLabel: 'QR', errorBuilder: (_, _, _) => const SizedBox(height: 80, child: Icon(Icons.qr_code_2_rounded, size: 48))),
               const SizedBox(height: 8),
-              OutlinedButton.icon(onPressed: () => _saveQr(slug, '$kind'), icon: const Icon(Icons.download), label: Text(t('Save to gallery'))),
+              OutlinedButton.icon(onPressed: () => _saveQr(slug, '$kind'), icon: const Icon(Icons.download_rounded), label: Text(t('Save to gallery'))),
             ]),
           ),
         ),

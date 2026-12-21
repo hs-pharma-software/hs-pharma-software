@@ -99,11 +99,11 @@ Future<void> shareAs(BuildContext context, Api api, Store store, File file, {Lis
           Text(fileName(file)),
           const SizedBox(height: 8),
           for (final (value, icon, title, detail) in const [
-            ('pdf', Icons.picture_as_pdf_outlined, 'PDF', 'One file, all pages'),
-            ('jpg', Icons.photo_library_outlined, 'JPG pictures', 'One picture for each page'),
-            ('long', Icons.view_day_outlined, 'Long image', 'All pages one under the other in one picture'),
-            ('save-pdf', Icons.save_alt, 'Save as PDF', 'Keep a PDF on this phone'),
-            ('save-image', Icons.download_outlined, 'Save as image', 'Put the pages in your gallery'),
+            ('pdf', Icons.picture_as_pdf_rounded, 'PDF', 'One file, all pages'),
+            ('jpg', Icons.photo_library_rounded, 'JPG pictures', 'One picture for each page'),
+            ('long', Icons.view_day_rounded, 'Long image', 'All pages one under the other in one picture'),
+            ('save-pdf', Icons.save_alt_rounded, 'Save as PDF', 'Keep a PDF on this phone'),
+            ('save-image', Icons.download_rounded, 'Save as image', 'Put the pages in your gallery'),
           ])
             Card(
               child: ListTile(leading: IconChip(icon), title: Text(t(title)), subtitle: Text(t(detail)), onTap: () => Navigator.of(sheet).pop(value)),

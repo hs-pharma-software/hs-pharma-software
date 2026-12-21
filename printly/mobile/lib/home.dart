@@ -52,18 +52,18 @@ class _HomeTabState extends State<HomeTab> {
     final heading = Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800);
     final groups = <(String, List<(IconData, String, VoidCallback)>)>[
       ('Scan & photos', [
-        (Icons.document_scanner_outlined, 'Scan document', () => scanDocument(context, api, store, shelf)),
-        (Icons.badge_outlined, 'CNIC copy', () => _open(CardCopyScreen(api: api, store: store, shelf: shelf))),
-        (Icons.portrait_outlined, 'Passport photos', () => _open(PassportScreen(api: api, store: store, shelf: shelf))),
-        (Icons.auto_fix_high, 'Enhance picture', () => _open(EnhanceScreen(api: api, store: store, shelf: shelf))),
+        (Icons.document_scanner_rounded, 'Scan document', () => scanDocument(context, api, store, shelf)),
+        (Icons.badge_rounded, 'CNIC copy', () => _open(CardCopyScreen(api: api, store: store, shelf: shelf))),
+        (Icons.portrait_rounded, 'Passport photos', () => _open(PassportScreen(api: api, store: store, shelf: shelf))),
+        (Icons.auto_fix_high_rounded, 'Enhance picture', () => _open(EnhanceScreen(api: api, store: store, shelf: shelf))),
       ]),
       ('PDF & text', [
-        (Icons.picture_as_pdf_outlined, 'PDF tools', () async {
+        (Icons.picture_as_pdf_rounded, 'PDF tools', () async {
               await openPdfTools(context, api, store, shelf);
               await _load();
             }),
-        (Icons.text_snippet_outlined, 'Extract text', () => _open(const ExtractTextScreen())),
-        (Icons.folder_outlined, 'My files', () => widget.onTab(1)),
+        (Icons.text_snippet_rounded, 'Extract text', () => _open(const ExtractTextScreen())),
+        (Icons.folder_rounded, 'My files', () => widget.onTab(1)),
       ]),
     ];
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
@@ -79,7 +79,7 @@ class _HomeTabState extends State<HomeTab> {
         const Spacer(),
         if (_me?['walletOn'] == true)
           ActionChip(
-            avatar: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+            avatar: const Icon(Icons.account_balance_wallet_rounded, size: 18),
             label: Text(rupees(_me!['balancePaisa'] as num), textDirection: TextDirection.ltr, style: const TextStyle(fontWeight: FontWeight.w700)),
             tooltip: t('Wallet'),
             onPressed: () => _open(WalletScreen(api: api, store: store)),
@@ -91,7 +91,7 @@ class _HomeTabState extends State<HomeTab> {
         decoration: BoxDecoration(
           gradient: brandGradient,
           borderRadius: BorderRadius.circular(24),
-          boxShadow: const [BoxShadow(color: Color(0x554B0487), blurRadius: 24, offset: Offset(0, 10))],
+          boxShadow: const [BoxShadow(color: Color(0x55005456), blurRadius: 24, offset: Offset(0, 10))],
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Align(
@@ -100,7 +100,7 @@ class _HomeTabState extends State<HomeTab> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(99)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.qr_code_2, color: Colors.white, size: 16),
+                const Icon(Icons.qr_code_2_rounded, color: Colors.white, size: 16),
                 const SizedBox(width: 6),
                 Flexible(child: Text(t('QR self-service printing'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))),
               ]),
@@ -114,7 +114,7 @@ class _HomeTabState extends State<HomeTab> {
           FilledButton.icon(
             style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: brandDeep),
             onPressed: () => widget.onTab(2),
-            icon: const Icon(Icons.qr_code_scanner),
+            icon: const Icon(Icons.qr_code_scanner_rounded),
             label: Text(t("Scan the shop's QR code")),
           ),
         ]),
@@ -122,10 +122,10 @@ class _HomeTabState extends State<HomeTab> {
       if (_last != null)
         Card(
           child: ListTile(
-            leading: const IconChip(Icons.receipt_long_outlined),
+            leading: const IconChip(Icons.receipt_long_rounded),
             title: Text('${t('Last print')} · ${_last!['shop']}'),
             subtitle: Text('${t('Code')} ${_last!['code']}'),
-            trailing: const Icon(Icons.chevron_right),
+            trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => _open(TrackScreen(api: api, token: '${_last!['token']}')),
           ),
         ),
@@ -137,7 +137,7 @@ class _HomeTabState extends State<HomeTab> {
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(children: [
-              const IconChip(Icons.wifi_tethering, size: 48, solid: true),
+              const IconChip(Icons.wifi_tethering_rounded, size: 48, solid: true),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -146,7 +146,7 @@ class _HomeTabState extends State<HomeTab> {
                   Text(t('No internet? Send files up to 500 MB over the shop Wi-Fi.'), style: Theme.of(context).textTheme.bodySmall),
                 ]),
               ),
-              const Icon(Icons.chevron_right),
+              const Icon(Icons.chevron_right_rounded),
             ]),
           ),
         ),
@@ -157,10 +157,10 @@ class _HomeTabState extends State<HomeTab> {
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(children: [
-              const IconChip(Icons.storefront_outlined, size: 48),
+              const IconChip(Icons.storefront_rounded, size: 48),
               const SizedBox(width: 12),
               Expanded(child: Text(t('Find shops'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5))),
-              const Icon(Icons.chevron_right),
+              const Icon(Icons.chevron_right_rounded),
             ]),
           ),
         ),
@@ -209,22 +209,6 @@ class _HomeTabState extends State<HomeTab> {
                 leading: CircleAvatar(radius: 14, backgroundColor: brand, child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700))),
                 title: Text(t(step)),
               ),
-          ]),
-        ),
-      ),
-      const SizedBox(height: 16),
-      Text(t('Your privacy'), style: heading),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(children: [
-            for (final (icon, line) in const [
-              (Icons.delete_outline, 'Your file is deleted from our server after printing.'),
-              (Icons.lock_outline, 'Files you keep stay on this phone.'),
-              (Icons.sell_outlined, 'You see the price before you pay.'),
-              (Icons.person_off_outlined, 'No account needed to print.'),
-            ])
-              ListTile(leading: IconChip(icon, size: 36), title: Text(t(line))),
           ]),
         ),
       ),

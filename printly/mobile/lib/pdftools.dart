@@ -24,24 +24,24 @@ import 'words.dart';
 /// are the same ones the computer app uses, carried inside this app, so they work
 /// without the internet and no file leaves the phone.
 const pdfTools = <(String, String, IconData)>[
-  ('merge', 'Merge PDF', Icons.merge),
-  ('split', 'Split PDF', Icons.call_split),
-  ('organize', 'Organize pages', Icons.swap_vert),
-  ('compress', 'Compress PDF', Icons.compress),
-  ('convert', 'Convert PDF', Icons.swap_horiz),
-  ('ocr', 'OCR PDF', Icons.text_snippet_outlined),
-  ('crop', 'Crop PDF', Icons.crop),
-  ('sign', 'Sign PDF', Icons.draw_outlined),
-  ('watermark', 'Watermark', Icons.water_drop_outlined),
-  ('numbers', 'Page numbers', Icons.format_list_numbered),
-  ('forms', 'PDF forms', Icons.checklist),
-  ('protect', 'Protect PDF', Icons.lock_outline),
-  ('unlock', 'Unlock PDF', Icons.lock_open),
-  ('link', 'PDF from a link', Icons.link),
-  ('html', 'HTML to PDF', Icons.language),
-  ('pictures', 'Enhance pictures', Icons.auto_fix_high),
-  ('compress-jpg', 'Compress JPG', Icons.photo_size_select_small),
-  ('convert-jpg', 'Convert pictures', Icons.image_outlined),
+  ('merge', 'Merge PDF', Icons.merge_rounded),
+  ('split', 'Split PDF', Icons.call_split_rounded),
+  ('organize', 'Organize pages', Icons.swap_vert_rounded),
+  ('compress', 'Compress PDF', Icons.compress_rounded),
+  ('convert', 'Convert PDF', Icons.swap_horiz_rounded),
+  ('ocr', 'OCR PDF', Icons.text_snippet_rounded),
+  ('crop', 'Crop PDF', Icons.crop_rounded),
+  ('sign', 'Sign PDF', Icons.draw_rounded),
+  ('watermark', 'Watermark', Icons.water_drop_rounded),
+  ('numbers', 'Page numbers', Icons.format_list_numbered_rounded),
+  ('forms', 'PDF forms', Icons.checklist_rounded),
+  ('protect', 'Protect PDF', Icons.lock_outline_rounded),
+  ('unlock', 'Unlock PDF', Icons.lock_open_rounded),
+  ('link', 'PDF from a link', Icons.link_rounded),
+  ('html', 'HTML to PDF', Icons.language_rounded),
+  ('pictures', 'Enhance pictures', Icons.auto_fix_high_rounded),
+  ('compress-jpg', 'Compress JPG', Icons.photo_size_select_small_rounded),
+  ('convert-jpg', 'Convert pictures', Icons.image_rounded),
 ];
 
 /// Whether this phone's customer has paid before. Once the server says so it is
@@ -117,7 +117,7 @@ class _PdfToolsLockedState extends State<PdfToolsLocked> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(t('PDF tools'))),
         body: ListView(padding: const EdgeInsets.all(20), children: [
-          const Center(child: IconChip(Icons.workspace_premium_outlined, size: 72)),
+          const Center(child: IconChip(Icons.workspace_premium_rounded, size: 72)),
           const SizedBox(height: 16),
           Text(t('Free for our paying customers'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
@@ -135,7 +135,7 @@ class _PdfToolsLockedState extends State<PdfToolsLocked> {
               await Navigator.of(context).push(MaterialPageRoute(builder: (_) => WalletScreen(api: widget.api, store: widget.store)));
               if (mounted) await _check();
             },
-            icon: const Icon(Icons.account_balance_wallet_outlined),
+            icon: const Icon(Icons.account_balance_wallet_rounded),
             label: Text(t('Sign in or open wallet')),
           ),
           const SizedBox(height: 8),
@@ -180,7 +180,7 @@ class PdfToolsScreen extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
                         child: Column(children: [
-                          IconChip(unlocked != null && !unlocked!.contains(id) ? Icons.lock_outline : icon),
+                          IconChip(unlocked != null && !unlocked!.contains(id) ? Icons.lock_outline_rounded : icon),
                           const SizedBox(height: 8),
                           Text(t(title), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                         ]),

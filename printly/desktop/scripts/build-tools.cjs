@@ -39,5 +39,11 @@ if (fs.existsSync(path.dirname(phone))) {
   fs.rmSync(phone, { recursive: true, force: true });
   fs.cpSync(out, phone, { recursive: true });
   for (const lang of ["eng", "urd"]) fs.renameSync(path.join(phone, "lang", `${lang}.traineddata.gz`), path.join(phone, "lang", `${lang}.traineddata.gzip`));
+  // The phone app is teal; the computer app and the website keep their own colours.
+  const teal = { "#7405bc": "#007677", "#4b0487": "#005456", "#8307d2": "#00898a", "#8d12da": "#00898a", "#b974e6": "#4fb3b4", "#c9a8e0": "#9ccfd0", "#cfc3dc": "#b9d8d8", "#e6deef": "#dcebeb", "#ece6f3": "#e4f0f0", "#efe6f8": "#e2f1f1", "#f1e5fa": "#ddf0f0", "#f6ecfd": "#e9f6f6", "#f8f5fc": "#f6fbfb" };
+  for (const name of ["tools.css", "tools.js"]) {
+    const file = path.join(phone, name);
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(new RegExp(Object.keys(teal).join("|"), "gi"), (c) => teal[c.toLowerCase()]));
+  }
   console.log("Copied to the phone app");
 }

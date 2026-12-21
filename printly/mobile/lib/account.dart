@@ -102,7 +102,7 @@ class ProfileCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(children: [
                     Expanded(child: Text('${t('User ID')}: ${account['userId']}', style: TextStyle(color: fg, fontWeight: FontWeight.w700))),
-                    Icon(Icons.copy, color: fg, size: 18, semanticLabel: t('Copy')),
+                    Icon(Icons.copy_rounded, color: fg, size: 18, semanticLabel: t('Copy')),
                   ]),
                 ),
               ),
@@ -111,7 +111,7 @@ class ProfileCard extends StatelessWidget {
                 FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: brandDeep),
                   onPressed: onWallet,
-                  icon: const Icon(Icons.account_balance_wallet_outlined),
+                  icon: const Icon(Icons.account_balance_wallet_rounded),
                   label: Text('${t('Wallet')}: ${rupees(account['balancePaisa'] as num)}'),
                 ),
               ],
@@ -171,7 +171,7 @@ class _SignInScreenState extends State<SignInScreen> {
             prefixIcon: Icon(icon),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
             suffixIcon: password
-                ? IconButton(tooltip: t('Show password'), onPressed: () => setState(() => _hidden = !_hidden), icon: Icon(_hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined))
+                ? IconButton(tooltip: t('Show password'), onPressed: () => setState(() => _hidden = !_hidden), icon: Icon(_hidden ? Icons.visibility_rounded : Icons.visibility_off_rounded))
                 : null,
           ),
         ),
@@ -181,10 +181,10 @@ class _SignInScreenState extends State<SignInScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(t(_creating ? 'Create account' : 'Sign in'))),
         body: ListView(padding: const EdgeInsets.all(16), children: [
-          if (_creating) _field(_name, 'Your name', icon: Icons.person_outline),
-          _field(_phone, 'Mobile number', type: TextInputType.phone, icon: Icons.phone_android),
-          _field(_password, 'Password', password: true, icon: Icons.lock_outline),
-          if (_creating) _field(_invite, 'Invite code (if you have one)', icon: Icons.card_giftcard),
+          if (_creating) _field(_name, 'Your name', icon: Icons.person_outline_rounded),
+          _field(_phone, 'Mobile number', type: TextInputType.phone, icon: Icons.phone_android_rounded),
+          _field(_password, 'Password', password: true, icon: Icons.lock_outline_rounded),
+          if (_creating) _field(_invite, 'Invite code (if you have one)', icon: Icons.card_giftcard_rounded),
           Problem(_error),
           FilledButton(onPressed: _busy ? null : _go, child: Text(t(_creating ? 'Create account' : 'Sign in'))),
           const SizedBox(height: 8),
@@ -241,7 +241,7 @@ class _PasswordScreenState extends State<PasswordScreen> {
         child: TextField(
           controller: controller,
           obscureText: true,
-          decoration: InputDecoration(labelText: t(label), prefixIcon: const Icon(Icons.lock_outline), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
+          decoration: InputDecoration(labelText: t(label), prefixIcon: const Icon(Icons.lock_outline_rounded), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
         ),
       );
 
@@ -301,11 +301,11 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   static const _kinds = {
-    'topup': ('Money added', Icons.add_card),
-    'print': ('Print', Icons.print_outlined),
-    'refund': ('Refund', Icons.undo),
-    'invite': ('Invite reward', Icons.card_giftcard),
-    'follow': ('Follow reward', Icons.favorite_outline),
+    'topup': ('Money added', Icons.add_card_rounded),
+    'print': ('Print', Icons.print_rounded),
+    'refund': ('Refund', Icons.undo_rounded),
+    'invite': ('Invite reward', Icons.card_giftcard_rounded),
+    'follow': ('Follow reward', Icons.favorite_outline_rounded),
   };
 
   @override
@@ -318,7 +318,7 @@ class _WalletScreenState extends State<WalletScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : me == null
-              ? Padding(padding: const EdgeInsets.all(16), child: Nothing(Icons.cloud_off_outlined, t("Can't open your wallet"), t('Check your internet and try again.')))
+              ? Padding(padding: const EdgeInsets.all(16), child: Nothing(Icons.cloud_off_rounded, t("Can't open your wallet"), t('Check your internet and try again.')))
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(padding: const EdgeInsets.all(16), children: [
@@ -337,7 +337,7 @@ class _WalletScreenState extends State<WalletScreen> {
                             await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TopUpScreen(api: widget.api, store: widget.store, accounts: me['accounts'] as Map)));
                             await _load();
                           },
-                          icon: const Icon(Icons.add),
+                          icon: const Icon(Icons.add_rounded),
                           label: Text(t('Add money')),
                         ),
                       ]),
@@ -348,7 +348,7 @@ class _WalletScreenState extends State<WalletScreen> {
                       for (final x in waiting)
                         Card(
                           child: ListTile(
-                            leading: IconChip(x['status'] == 'pending' ? Icons.hourglass_top : Icons.block, size: 40),
+                            leading: IconChip(x['status'] == 'pending' ? Icons.hourglass_top_rounded : Icons.block_rounded, size: 40),
                             title: Text('${_methodNames[x['method']]} · ${rupees(x['amount_paisa'] as num)}'),
                             subtitle: Text(t(x['status'] == 'pending' ? 'Being checked' : 'Not received')),
                           ),
@@ -356,11 +356,11 @@ class _WalletScreenState extends State<WalletScreen> {
                     ],
                     const SizedBox(height: 16),
                     Text(t('History'), style: heading),
-                    if (_entries.isEmpty) Nothing(Icons.account_balance_wallet_outlined, t('Nothing yet'), t('Money you add and spend shows here.')),
+                    if (_entries.isEmpty) Nothing(Icons.account_balance_wallet_rounded, t('Nothing yet'), t('Money you add and spend shows here.')),
                     for (final e in _entries.cast<Map>())
                       Card(
                         child: ListTile(
-                          leading: IconChip(_kinds[e['kind']]?.$2 ?? Icons.swap_horiz, size: 40),
+                          leading: IconChip(_kinds[e['kind']]?.$2 ?? Icons.swap_horiz_rounded, size: 40),
                           title: Text(t(_kinds[e['kind']]?.$1 ?? '${e['kind']}')),
                           subtitle: Text('${e['created_at']}'.split('T').first),
                           trailing: Text(
@@ -451,7 +451,7 @@ class _TopUpScreenState extends State<TopUpScreen> {
           child: ListTile(
             title: Text(account, textDirection: TextDirection.ltr, style: const TextStyle(fontWeight: FontWeight.w700)),
             subtitle: Text(t('Use your own banking app to send the money.')),
-            trailing: IconButton(tooltip: t('Copy'), onPressed: () => _copy(context, account), icon: const Icon(Icons.copy)),
+            trailing: IconButton(tooltip: t('Copy'), onPressed: () => _copy(context, account), icon: const Icon(Icons.copy_rounded)),
           ),
         ),
         _step(3, 'Type the transaction ID'),
@@ -481,7 +481,7 @@ class InviteScreen extends StatelessWidget {
           padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(gradient: brandGradient, borderRadius: BorderRadius.circular(22)),
           child: Column(children: [
-            const Icon(Icons.card_giftcard, color: Colors.white, size: 44),
+            const Icon(Icons.card_giftcard_rounded, color: Colors.white, size: 44),
             const SizedBox(height: 8),
             Text('${t('Earn')} $reward ${t('for each friend')}',
                 textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
@@ -492,13 +492,13 @@ class InviteScreen extends StatelessWidget {
             FilledButton.icon(
               style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: brandDeep),
               onPressed: () => SharePlus.instance.share(ShareParams(text: message)),
-              icon: const Icon(Icons.share),
+              icon: const Icon(Icons.share_rounded),
               label: Text(t('Share with friends')),
             ),
             TextButton.icon(
               style: TextButton.styleFrom(foregroundColor: Colors.white),
               onPressed: () => _copy(context, code),
-              icon: const Icon(Icons.copy),
+              icon: const Icon(Icons.copy_rounded),
               label: Text(t('Copy code')),
             ),
           ]),
@@ -508,7 +508,7 @@ class InviteScreen extends StatelessWidget {
           ListTile(leading: CircleAvatar(radius: 14, backgroundColor: brand, child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 13))), title: Text(t(step))),
         Card(
           child: ListTile(
-            leading: const IconChip(Icons.group_outlined, size: 40),
+            leading: const IconChip(Icons.group_rounded, size: 40),
             title: Text('${t('Friends joined')}: ${invite['joined']}'),
             subtitle: Text('${t('Rewards earned')}: ${invite['rewarded']}'),
           ),
@@ -519,11 +519,11 @@ class InviteScreen extends StatelessWidget {
 }
 
 const _pages = {
-  'facebook': ('Facebook', Icons.facebook),
-  'instagram': ('Instagram', Icons.photo_camera_outlined),
-  'youtube': ('YouTube', Icons.play_circle_outline),
-  'tiktok': ('TikTok', Icons.music_note_outlined),
-  'whatsapp': ('WhatsApp', Icons.chat_outlined),
+  'facebook': ('Facebook', Icons.facebook_rounded),
+  'instagram': ('Instagram', Icons.photo_camera_rounded),
+  'youtube': ('YouTube', Icons.play_circle_outline_rounded),
+  'tiktok': ('TikTok', Icons.music_note_rounded),
+  'whatsapp': ('WhatsApp', Icons.chat_rounded),
 };
 
 /// "Follow and get money": open the page first, then collect. Each pays once.
@@ -569,11 +569,11 @@ class _FollowCardState extends State<FollowCard> {
           ),
           for (final page in widget.pages.cast<Map>())
             ListTile(
-              leading: IconChip(_pages[page['key']]?.$2 ?? Icons.public, size: 40),
+              leading: IconChip(_pages[page['key']]?.$2 ?? Icons.public_rounded, size: 40),
               title: Text(_pages[page['key']]?.$1 ?? '${page['key']}'),
               subtitle: Text(page['claimed'] == true ? t('Reward received') : '+ ${rupees(page['rewardPaisa'] as num)}'),
               trailing: page['claimed'] == true
-                  ? Icon(Icons.check_circle, color: const Color(0xFF0A8A52), semanticLabel: t('Reward received'))
+                  ? Icon(Icons.check_circle_rounded, color: const Color(0xFF0A8A52), semanticLabel: t('Reward received'))
                   : _opened.contains(page['key'])
                       ? FilledButton(
                           style: FilledButton.styleFrom(minimumSize: const Size(88, 44)),
@@ -642,7 +642,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
           TextField(
             controller: _password,
             obscureText: true,
-            decoration: InputDecoration(labelText: t('Your password'), prefixIcon: const Icon(Icons.lock_outline), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
+            decoration: InputDecoration(labelText: t('Your password'), prefixIcon: const Icon(Icons.lock_outline_rounded), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
           ),
           if (_askLoss) CheckboxListTile(contentPadding: EdgeInsets.zero, value: _lose, onChanged: (v) => setState(() => _lose = v == true), title: Text(t('I understand the money left in my wallet will be lost'))),
           Problem(_error),
