@@ -1,7 +1,10 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:gal/gal.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'api.dart';
 import 'editor.dart';
@@ -61,6 +64,14 @@ class _FileViewScreenState extends State<FileViewScreen> {
     }
     _loading = false;
     if (mounted) setState(() {});
+  }
+
+  /// A page full size, with Edit, Save to gallery and Share.
+  Future<void> _open(int index) async {
+    final pages = _pages;
+    if (pages == null) return;
+    final edit = await Navigator.push<int>(context, MaterialPageRoute(builder: (_) => PageViewerScreen(pages: [...pages], start: index, name: fileName(widget.file).replaceFirst(RegExp(r'\.[^.]+$'), ''))));
+    if (edit != null && mounted) await _edit(edit);
   }
 
   /// Edits the pages. Save writes the result over this file; Save as a new copy keeps this one and adds another.
@@ -167,7 +178,7 @@ class _FileViewScreenState extends State<FileViewScreen> {
         onDragStarted: _arrange,
         feedback: Material(color: Colors.transparent, child: SizedBox(width: 110, height: 150, child: Opacity(opacity: 0.92, child: card()))),
         childWhenDragging: Opacity(opacity: 0.3, child: card()),
-        child: GestureDetector(onTap: _busy || _arranging ? null : () => _edit(i), child: card(over: candidates.isNotEmpty)),
+        child: GestureDetector(onTap: _busy || _arranging ? null : () => _open(i), child: card(over: candidates.isNotEmpty)),
       ),
     );
   }
@@ -178,7 +189,7 @@ class _FileViewScreenState extends State<FileViewScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(fileName(widget.file), overflow: TextOverflow.ellipsis)),
       body: Column(children: [
-        if (pages != null && pages.length > 1 && !_arranging) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: Text(t('Tap a page to edit it. Hold a page to move pages.'), style: Theme.of(context).textTheme.bodySmall)),
+        if (pages != null && pages.length > 1 && !_arranging) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: Text(t('Tap a page to open it. Hold a page to move pages.'), style: Theme.of(context).textTheme.bodySmall)),
         Expanded(
           child: _loading && (pages == null || pages.isEmpty) && (_isPdf || _isPicture)
               ? const Center(child: CircularProgressIndicator())
@@ -218,4 +229,103 @@ class _FileViewScreenState extends State<FileViewScreen> {
       ]),
     );
   }
+}
+
+/// A page, a picture of it as big as the screen allows, with Edit, Save to gallery and Share. Pages can be swiped.
+/// Pops with the number of the page when Edit is chosen.
+class PageViewerScreen extends StatefulWidget {
+  const PageViewerScreen({super.key, required this.pages, required this.start, required this.name});
+  final List<Uint8List> pages;
+  final int start;
+  final String name;
+
+  @override
+  State<PageViewerScreen> createState() => _PageViewerScreenState();
+}
+
+class _PageViewerScreenState extends State<PageViewerScreen> {
+  late final _controller = PageController(initialPage: widget.start);
+  late int _at = widget.start;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  bool _png(Uint8List b) => b.length > 3 && b[0] == 0x89 && b[1] == 0x50;
+  String get _label => '${widget.name}${widget.pages.length > 1 ? ' ${_at + 1}' : ''}';
+
+  void _say(String text) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t(text))));
+  }
+
+  Future<void> _save() async {
+    setState(() => _busy = true);
+    try {
+      if (!await Gal.hasPermission()) await Gal.requestPermission();
+      await Gal.putImageBytes(widget.pages[_at], name: _label);
+      _say('Saved to your gallery.');
+    } catch (_) {
+      _say('That did not work. Please try again.');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _share() async {
+    setState(() => _busy = true);
+    try {
+      final bytes = widget.pages[_at];
+      final path = '${(await getTemporaryDirectory()).path}/$_label${_png(bytes) ? '.png' : '.jpg'}';
+      await File(path).writeAsBytes(bytes, flush: true);
+      await SharePlus.instance.share(ShareParams(files: [XFile(path)]));
+    } catch (_) {
+      _say('That did not work. Please try again.');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+          iconTheme: const IconThemeData(color: Colors.white),
+          titleTextStyle: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700),
+          title: widget.pages.length > 1 ? Text('${_at + 1} / ${widget.pages.length}', textDirection: TextDirection.ltr) : null,
+        ),
+        body: Column(children: [
+          Expanded(
+            child: PageView.builder(
+              controller: _controller,
+              itemCount: widget.pages.length,
+              onPageChanged: (i) => setState(() => _at = i),
+              itemBuilder: (_, i) => InteractiveViewer(maxScale: 6, child: Center(child: Image.memory(widget.pages[i], fit: BoxFit.contain, gaplessPlayback: true, semanticLabel: '${t('Page')} ${i + 1}'))),
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(children: [
+                for (final (icon, label, action) in [
+                  (Icons.edit_rounded, 'Edit', () => Navigator.pop(context, _at)),
+                  (Icons.download_rounded, 'Save to gallery', _save),
+                  (Icons.share_rounded, 'Share', _share),
+                ])
+                  Expanded(
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(foregroundColor: Colors.white),
+                      onPressed: _busy ? null : action,
+                      icon: Icon(icon),
+                      label: FittedBox(fit: BoxFit.scaleDown, child: Text(t(label))),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ]),
+      );
 }

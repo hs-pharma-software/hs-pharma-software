@@ -25,7 +25,14 @@ enum PictureFilter {
   clearText('Clear text'),
   magic('Magic colour'),
   sharpen('Sharpen'),
-  grey('Grey');
+  grey('Grey'),
+  blackWhite('Black & white'),
+  lighten('Lighten'),
+  vivid('Vivid colour'),
+  warm('Warm'),
+  cool('Cool'),
+  sepia('Sepia'),
+  receipt('Receipt');
 
   const PictureFilter(this.label);
   final String label;
@@ -80,7 +87,7 @@ Uint8List renderPicture((Uint8List, PictureEdit) job) {
   if (edit.turns % 4 != 0) photo = img.copyRotate(photo, angle: 90 * (edit.turns % 4));
 
   final filter = edit.filter;
-  if (filter == PictureFilter.cleanPaper || filter == PictureFilter.clearText || filter == PictureFilter.magic) {
+  if (filter == PictureFilter.cleanPaper || filter == PictureFilter.clearText || filter == PictureFilter.magic || filter == PictureFilter.blackWhite || filter == PictureFilter.receipt) {
     final paper = _paper(photo);
     for (final p in photo) {
       final x = (p.x + 0.5) / photo.width, y = (p.y + 0.5) / photo.height;
@@ -88,6 +95,12 @@ Uint8List renderPicture((Uint8List, PictureEdit) job) {
       if (filter == PictureFilter.clearText) {
         // Writing goes to black and nearly-white goes to white.
         r = g = b = (0.299 * r + 0.587 * g + 0.114 * b - 100) * 255 / 105;
+      } else if (filter == PictureFilter.blackWhite) {
+        // Only black and white, with a short soft edge so letters are not jagged.
+        r = g = b = (0.299 * r + 0.587 * g + 0.114 * b - 150) * 255 / 40;
+      } else if (filter == PictureFilter.receipt) {
+        // Thin or faded print (a till receipt): darker than Clear text, so the grey print turns black.
+        r = g = b = (0.299 * r + 0.587 * g + 0.114 * b - 175) * 255 / 55;
       } else {
         // A touch of contrast, so faint print stands out from the paper.
         final low = filter == PictureFilter.magic ? 55 : 35, span = filter == PictureFilter.magic ? 165 : 195;
@@ -102,9 +115,42 @@ Uint8List renderPicture((Uint8List, PictureEdit) job) {
     }
   } else if (filter == PictureFilter.grey) {
     photo = img.grayscale(photo);
+  } else if (filter == PictureFilter.lighten || filter == PictureFilter.vivid || filter == PictureFilter.warm || filter == PictureFilter.cool || filter == PictureFilter.sepia) {
+    for (final p in photo) {
+      var r = p.r.toDouble(), g = p.g.toDouble(), b = p.b.toDouble();
+      switch (filter) {
+        case PictureFilter.lighten:
+          // Lifts shadows most and leaves the lightest parts alone.
+          r = 255 * pow(r / 255, 0.62).toDouble();
+          g = 255 * pow(g / 255, 0.62).toDouble();
+          b = 255 * pow(b / 255, 0.62).toDouble();
+        case PictureFilter.vivid:
+          final l = 0.299 * r + 0.587 * g + 0.114 * b;
+          r = (l + (r - l) * 1.55 - 128) * 1.08 + 128;
+          g = (l + (g - l) * 1.55 - 128) * 1.08 + 128;
+          b = (l + (b - l) * 1.55 - 128) * 1.08 + 128;
+        case PictureFilter.warm:
+          r *= 1.1;
+          g *= 1.02;
+          b *= 0.88;
+        case PictureFilter.cool:
+          r *= 0.9;
+          g *= 1.0;
+          b *= 1.1;
+        default:
+          final nr = 0.393 * r + 0.769 * g + 0.189 * b, ng = 0.349 * r + 0.686 * g + 0.168 * b, nb = 0.272 * r + 0.534 * g + 0.131 * b;
+          r = nr;
+          g = ng;
+          b = nb;
+      }
+      p
+        ..r = r.round().clamp(0, 255)
+        ..g = g.round().clamp(0, 255)
+        ..b = b.round().clamp(0, 255);
+    }
   }
 
-  final adjust = PhotoEdit(auto: filter == PictureFilter.auto || filter == PictureFilter.grey, sharpen: filter == PictureFilter.auto || filter == PictureFilter.clearText || filter == PictureFilter.magic || filter == PictureFilter.sharpen, brightness: edit.brightness, contrast: edit.contrast);
+  final adjust = PhotoEdit(auto: filter == PictureFilter.auto || filter == PictureFilter.grey, sharpen: filter == PictureFilter.auto || filter == PictureFilter.clearText || filter == PictureFilter.magic || filter == PictureFilter.sharpen || filter == PictureFilter.receipt, brightness: edit.brightness, contrast: edit.contrast);
   photo = adjustPhoto(photo, null, adjust);
   // A lighter filter: mix the filtered picture with the same picture before the filter (brightness and contrast stay as set).
   final amount = edit.intensity.clamp(0.0, 1.0);
@@ -235,8 +281,8 @@ class _EnhanceScreenState extends State<EnhanceScreen> {
 
   /// How strongly the filter is put on.
   Widget _strength() => Row(children: [
-        SizedBox(width: 96, child: Text(t('Strength'))),
-        Expanded(child: Slider(value: _intensity, min: 0, max: 1, divisions: 20, label: '${(_intensity * 100).round()}%', onChanged: (v) => setState(() => _intensity = v), onChangeEnd: (_) => _redraw())),
+        SizedBox(width: 96, child: Text(t('Intensity'), style: TextStyle(color: _filter == PictureFilter.original ? Theme.of(context).disabledColor : null))),
+        Expanded(child: Slider(value: _intensity, min: 0, max: 1, divisions: 20, label: '${(_intensity * 100).round()}%', onChanged: _filter == PictureFilter.original ? null : (v) => setState(() => _intensity = v), onChangeEnd: (_) => _redraw())),
       ]);
 
   @override
@@ -279,11 +325,11 @@ class _EnhanceScreenState extends State<EnhanceScreen> {
                 icon: const Icon(Icons.delete_outline_rounded),
               ),
             ]),
-            Text(t('Filter'), style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text(t('Filter (applied to all pictures)'), style: const TextStyle(fontWeight: FontWeight.w700)),
             Wrap(spacing: 8, children: [
               for (final f in PictureFilter.values) ChoiceChip(label: Text(t(f.label)), selected: _filter == f, onSelected: (_) => _change(() => _filter = f)),
             ]),
-            if (_filter != PictureFilter.original) _strength(),
+            _strength(),
             _slider('Brightness', _brightness, (v) => _brightness = v),
             _slider('Contrast', _contrast, (v) => _contrast = v),
             const SizedBox(height: 8),

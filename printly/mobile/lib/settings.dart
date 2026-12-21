@@ -56,6 +56,16 @@ class _HistoryTabState extends State<HistoryTab> {
       ]);
 }
 
+/// My prints as its own screen, opened from Settings.
+class HistoryScreen extends StatelessWidget {
+  const HistoryScreen({super.key, required this.api, required this.store});
+  final Api api;
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(appBar: AppBar(), body: HistoryTab(api: api, store: store));
+}
+
 class SettingsTab extends StatefulWidget {
   const SettingsTab({super.key, required this.api, required this.store, required this.shelf});
   final Api api;
@@ -188,6 +198,7 @@ class _SettingsTabState extends State<SettingsTab> {
             ),
           ]),
         ),
+        Card(child: _row(Icons.receipt_long_rounded, 'My prints', () => _open(context, HistoryScreen(api: api, store: store)), 'Your orders and collection codes')),
         Card(
           child: Column(children: [
             _row(Icons.storefront_rounded, 'My shop', () => _open(context, OwnerHome(api: api, store: store, active: true)), 'Run your counter from your phone'),

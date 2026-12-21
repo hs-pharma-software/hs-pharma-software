@@ -144,6 +144,46 @@ class _PdfToolsLockedState extends State<PdfToolsLocked> {
       );
 }
 
+/// Every PDF tool as a tile, three to a row.
+class PdfToolTiles extends StatelessWidget {
+  const PdfToolTiles({super.key, required this.tools, required this.unlocked, required this.shelf, required this.api, required this.store});
+  final List<(String, String, IconData)> tools;
+  final List<String>? unlocked;
+  final Shelf shelf;
+  final Api api;
+  final Store store;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final width = (box.maxWidth - 16) / 3;
+        return Wrap(spacing: 8, children: [
+          for (final (id, title, icon) in tools)
+            SizedBox(
+              width: width,
+              child: Card(
+                child: InkWell(
+                  onTap: unlocked != null && !unlocked!.contains(id)
+                      ? () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('This tool opens at a higher level. See your progress in Settings.'))))
+                      : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PdfToolScreen(id: id, title: t(title), shelf: shelf, api: api, store: store))),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 108),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+                      child: Column(children: [
+                        IconChip(unlocked != null && !unlocked!.contains(id) ? Icons.lock_outline_rounded : icon),
+                        const SizedBox(height: 8),
+                        Text(t(title), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ]);
+      });
+}
+
+
 class PdfToolsScreen extends StatelessWidget {
   const PdfToolsScreen({super.key, required this.shelf, required this.api, required this.store, this.off = const [], this.unlocked});
   final Shelf shelf;
@@ -163,34 +203,7 @@ class PdfToolsScreen extends StatelessWidget {
       appBar: AppBar(title: Text(t('PDF tools'))),
       body: ListView(padding: const EdgeInsets.all(12), children: [
         if (tools.isEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(t('PrintLey has switched these tools off for your shop.'))),
-        // Every tool is a tile, three to a row.
-        LayoutBuilder(builder: (context, box) {
-          final width = (box.maxWidth - 16) / 3;
-          return Wrap(spacing: 8, children: [
-            for (final (id, title, icon) in tools)
-              SizedBox(
-                width: width,
-                child: Card(
-                  child: InkWell(
-                    onTap: unlocked != null && !unlocked!.contains(id)
-                        ? () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('This tool opens at a higher level. See your progress in Settings.'))))
-                        : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PdfToolScreen(id: id, title: t(title), shelf: shelf, api: api, store: store))),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 108),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
-                        child: Column(children: [
-                          IconChip(unlocked != null && !unlocked!.contains(id) ? Icons.lock_outline_rounded : icon),
-                          const SizedBox(height: 8),
-                          Text(t(title), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                        ]),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ]);
-        }),
+        PdfToolTiles(tools: tools, unlocked: unlocked, shelf: shelf, api: api, store: store),
         Padding(padding: const EdgeInsets.all(12), child: Text(t('Finished files are saved in My files. Everything happens on this phone.'))),
       ]),
     );

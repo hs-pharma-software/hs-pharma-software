@@ -11,6 +11,7 @@ import 'pdftools.dart';
 import 'settings.dart';
 import 'shelf.dart';
 import 'store.dart';
+import 'tools_tab.dart';
 import 'words.dart';
 
 Future<void> main() async {
@@ -188,7 +189,7 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> {
-  /// 0 Home, 1 Files, 3 My prints, 4 Settings. 2 is the Print button.
+  /// 0 Home, 1 Files, 3 Tools, 4 Settings. 2 is the Print button. My prints is inside Settings.
   int _tab = 0;
 
   /// Bumped after a print so the open tab reads the new order.
@@ -214,7 +215,7 @@ class _HomeState extends State<Home> {
               key: ValueKey(_visit),
               child: switch (_tab) {
                 1 => FilesTab(api: widget.api, store: widget.store, shelf: widget.shelf),
-                3 => HistoryTab(api: widget.api, store: widget.store),
+                3 => ToolsTab(api: widget.api, store: widget.store, shelf: widget.shelf),
                 4 => SettingsTab(api: widget.api, store: widget.store, shelf: widget.shelf),
                 _ => HomeTab(api: widget.api, store: widget.store, shelf: widget.shelf, onTab: _go),
               },
@@ -235,7 +236,7 @@ class _HomeState extends State<Home> {
                 ),
                 label: t('Print'),
               ),
-              NavigationDestination(icon: const Icon(Icons.receipt_long_outlined), selectedIcon: const Icon(Icons.receipt_long_rounded), label: t('My prints')),
+              NavigationDestination(icon: const Icon(Icons.apps_outlined), selectedIcon: const Icon(Icons.apps_rounded), label: t('Tools')),
               NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings_rounded), label: t('Settings')),
             ],
           ),

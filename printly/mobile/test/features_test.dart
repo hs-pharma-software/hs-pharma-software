@@ -309,7 +309,7 @@ void main() {
       await tester.pumpWidget(PrintlyApp(api: shopsApi(), store: MemoryStore(), shelf: EmptyShelf()));
       await tester.pumpAndSettle();
       expect(find.text(t('Scan, Pay, Print')), findsOneWidget);
-      for (final tab in ['Files', 'My prints', 'Settings', 'Home']) {
+      for (final tab in ['Files', 'Tools', 'Settings', 'Home']) {
         await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(t(tab))));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: tab);
