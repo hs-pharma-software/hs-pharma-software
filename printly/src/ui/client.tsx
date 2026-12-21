@@ -81,11 +81,10 @@ export function Problem({ text }: { text: string }) {
 /** The logo, cut from the brand artwork (brand-src/make-assets.cjs). */
 export function Brand() {
   return (
-    <a className="logo" href="/" aria-label="PrintLey by Mavin, home">
+    <a className="logo" href="/" aria-label="PrintLey, home">
       <img className="mark" src="/brand/mark.png" alt="" width={39} height={38} />
       <span className="words">
         <img className="word" src="/brand/wordmark.png" alt="PrintLey" />
-        <small>by Mavin</small>
       </span>
     </a>
   );

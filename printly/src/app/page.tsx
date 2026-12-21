@@ -281,7 +281,7 @@ export default function Home() {
       </main>
       <footer className="footer">
         <div className="wrap">
-          <img src="/brand/logo.png" alt="PrintLey by Mavin. Scan, Pay, Print" width={150} height={154} />
+          <img src="/brand/logo.png" alt="PrintLey. Scan, Pay, Print" width={150} height={148} />
           <div className="row">
             <a className="nav-link" href="#shop">The Shop app</a>
             <a className="nav-link" href="#download">Download</a>
