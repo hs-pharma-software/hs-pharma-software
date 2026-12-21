@@ -5,13 +5,13 @@
  */
 import { DEFAULT_LAYOUT, ZOOM } from "../../src/layout.ts";
 import * as bridge from "./bridge.ts";
-import { FILTERS } from "./picture.ts";
+import { encode, FILTERS } from "./picture.ts";
 import type { Filter } from "./picture.ts";
 import type { Box } from "./pdf.ts";
 import { loadLibrary, prepareUrdu } from "./fonts.ts";
 import { take } from "./handoff.ts";
 import { baseCanvas, blankPage, buildPdf, compose, defaultFamily, isPhotoPaper, isRtl, lookAt, openPdf, PAPERS, pagesOf, sheetOf, textItems } from "./studio-model.ts";
-import type { PageState, PdfDoc, Project, TextEdit, TextItem } from "./studio-model.ts";
+import type { Mark, PageState, PdfDoc, Project, TextEdit, TextItem } from "./studio-model.ts";
 import { base, button, bytesOf, field, h, range, run, save, say, select, tick } from "./ui.ts";
 import type { PrinterRow, PrintSettings } from "./ui.ts";
 
@@ -33,6 +33,10 @@ const toScreen = (p: PageState, x: number, y: number): [number, number] => {
 /** The key presses of the Print a file screen that was open before this one. */
 let stopKeys: (() => void) | null = null;
 
+type Mode = "none" | "erase" | "brush" | "text" | "title" | "sign" | "watermark";
+const INKS = ["#000000", "#d32f2f", "#1565c0", "#2e7d32", "#f9a825", "#ffffff"];
+const MODES: [Mode, string][] = [["erase", "Smart eraser"], ["sign", "Sign"], ["watermark", "Watermark"], ["brush", "Brush"], ["text", "Add text"], ["title", "Page title"]];
+
 export function studio(root: HTMLElement) {
   void loadLibrary().then(prepareUrdu);
   const project: Project = { sources: [], pages: [], paper: "same" };
@@ -40,6 +44,10 @@ export function studio(root: HTMLElement) {
   let view: "page" | "paper" = "page";
   let cropping = false;
   let textPoints = 12;
+  let mode: Mode = "none";
+  const pen = { ink: INKS[0], width: 0.006, eraser: 0.03, text: "", size: 0.04, bold: false, title: "", wmText: "", wmOpacity: 0.25, wmSize: 0.09, wmRepeat: false };
+  let placeAt: [number, number] | null = null;
+  let signature: { strokes: [number, number][][]; aspect: number } | null = null;
   let abilities = { printers: false, word: false };
   let printers: PrinterRow[] | null = null;
   const history: string[] = [];
@@ -197,7 +205,7 @@ export function studio(root: HTMLElement) {
   // The page on the paper chosen for printing.
   let content: { key: string; canvas: HTMLCanvasElement } | null = null;
   async function paperPicture(p: PageState, into?: HTMLCanvasElement) {
-    const key = JSON.stringify([p.src, p.index, p.turns, p.crop, p.filter, p.brightness, p.contrast, p.texts]);
+    const key = JSON.stringify([p.src, p.index, p.turns, p.crop, p.filter, p.brightness, p.contrast, p.intensity, p.texts, p.marks]);
     if (content?.key !== key) content = { key, canvas: await compose(project, p, 1100, 1400) };
     const s = sheetOf(project.paper, p) ?? sheetOf("A4", p)!;
     const scale = 620 / s.width;
@@ -274,6 +282,57 @@ export function studio(root: HTMLElement) {
       Object.assign(el.style, { left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` });
     };
 
+    // Brush and smart eraser: a line is drawn with the mouse, and is kept when the button is let go.
+    const preview = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    preview.setAttribute("class", "draw");
+    preview.setAttribute("viewBox", "0 0 1 1");
+    preview.setAttribute("preserveAspectRatio", "none");
+    const trace = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    preview.append(trace);
+    layer.append(preview);
+    let ink: [number, number][] | null = null;
+    layer.addEventListener("pointerdown", (e) => {
+      if (cropping || (mode !== "erase" && mode !== "brush")) return;
+      ink = [point(e)];
+      layer.setPointerCapture(e.pointerId);
+      const r = layer.getBoundingClientRect();
+      const c = cropOf(p);
+      const across = p.turns % 2 ? r.height / c.h : r.width / c.w;
+      const px = Math.max(1, (mode === "erase" ? pen.eraser : pen.width) * across);
+      trace.setAttribute("style", `fill:none;vector-effect:non-scaling-stroke;stroke:${mode === "erase" ? "rgba(21,101,192,.35)" : pen.ink};stroke-linecap:round;stroke-linejoin:round;stroke-width:${px}px`);
+      trace.setAttribute("points", "");
+    });
+    layer.addEventListener("pointermove", (e) => {
+      if (!ink) return;
+      ink.push(point(e));
+      trace.setAttribute("points", ink.map(([a, b]) => `${a},${b}`).join(" "));
+    });
+    layer.addEventListener("pointerup", () => {
+      if (!ink) return;
+      const line = ink;
+      ink = null;
+      trace.setAttribute("points", "");
+      const pts = line.map(([a, b]) => toStored(p, a, b));
+      if (mode === "erase") change((page) => page.marks.push({ k: "erase", pts, w: pen.eraser }));
+      else change((page) => page.marks.push({ k: "stroke", pts, colour: pen.ink, w: pen.width }));
+    });
+    // Words and signature: a click chooses where they go.
+    const spot = h("div", { className: "found spot", hidden: true });
+    layer.append(spot);
+    const showSpot = () => {
+      spot.hidden = !placeAt || (mode !== "text" && mode !== "sign");
+      if (!placeAt || spot.hidden) return;
+      const [a, b] = toScreen(p, placeAt[0], placeAt[1]);
+      Object.assign(spot.style, { left: `${a * 100}%`, top: `${b * 100}%`, width: "18px", height: "18px", marginLeft: "-9px", marginTop: "-9px", borderRadius: "50%" });
+    };
+    showSpot();
+    layer.addEventListener("click", (e) => {
+      if (cropping || (mode !== "text" && mode !== "sign")) return;
+      const [a, b] = point(e);
+      placeAt = toStored(p, a, b);
+      showSpot();
+    });
+
     // A rectangle dragged over the page crops it.
     let from: [number, number] | null = null;
     layer.addEventListener("pointerdown", (e) => {
@@ -289,7 +348,7 @@ export function studio(root: HTMLElement) {
         Object.assign(outline.style, { left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` });
         return;
       }
-      if (cropping) return;
+      if (cropping || mode !== "none") return;
       const [u, v] = point(e);
       void hit(p, u, v).then((found) => {
         mark.hidden = !found;
@@ -310,7 +369,7 @@ export function studio(root: HTMLElement) {
       });
     });
     layer.addEventListener("dblclick", (e) => {
-      if (cropping) return;
+      if (cropping || mode !== "none") return;
       const [u, v] = point(e);
       void hit(p, u, v).then((found) => edit(layer, p, found, u, v));
     });
@@ -434,6 +493,7 @@ export function studio(root: HTMLElement) {
             tiny("✕", "Remove", () => (remember(), project.pages.splice(n, 1), (at = Math.max(0, Math.min(at, project.pages.length - 1))), show(true)), "danger"),
           ),
         );
+        fig.addEventListener("dblclick", () => ((at = n), void viewFull()));
         fig.addEventListener("dragstart", (e) => ((dragging = n), e.dataTransfer?.setData("text/plain", String(n))));
         fig.addEventListener("dragover", (e) => (e.preventDefault(), fig.classList.add("over")));
         fig.addEventListener("dragleave", () => fig.classList.remove("over"));
@@ -472,6 +532,9 @@ export function studio(root: HTMLElement) {
     if (!p) return;
     const bright = range(-1, 1, p.brightness, 0.05);
     const contrast = range(-1, 1, p.contrast, 0.05);
+    const strength = range(0, 1, p.intensity, 0.05);
+    strength.disabled = p.filter === "original";
+    strength.addEventListener("change", () => change((q) => (q.intensity = Number(strength.value))));
     bright.addEventListener("change", () => change((q) => (q.brightness = Number(bright.value))));
     contrast.addEventListener("change", () => change((q) => (q.contrast = Number(contrast.value))));
     const paper = select(PAPERS, project.paper);
@@ -508,14 +571,23 @@ export function studio(root: HTMLElement) {
         button("Undo crop", () => change((q) => (q.crop = null)), "ghost"),
       ),
       h("h3", {}, "Filter"),
-      h("div", { className: "chips" }, ...FILTERS.map(([id, label]) => button(label, () => change((q) => (q.filter = id as Filter)), p.filter === id ? "chip on" : "chip"))),
+      h("div", { className: "chips" }, ...FILTERS.map(([id, label]) => button(label, () => change((q) => ((q.filter = id as Filter), id !== "original" && q.intensity === 0 && (q.intensity = 1))), p.filter === id ? "chip on" : "chip"))),
+      field("Intensity", strength),
       field("Brightness", bright),
       field("Contrast", contrast),
-      button("Use this filter on every page", () => change((q) => ((q.filter = p.filter), (q.brightness = p.brightness), (q.contrast = p.contrast)), true), "ghost"),
+      ...(project.pages.length > 1 ? [button("Apply to all", () => change((q) => ((q.filter = p.filter), (q.intensity = p.intensity), (q.brightness = p.brightness), (q.contrast = p.contrast)), true), "ghost")] : []),
       h("h3", {}, "Words"),
       h("p", { className: "hint" }, "Double-click words on the page to change them, or an empty place to add new words. Changed words are printed as a picture of the words."),
       field("Size for new words (points)", size),
       ...(p.texts.length ? [button(`Undo ${p.texts.length} change${p.texts.length === 1 ? "" : "s"} to words`, () => change((q) => (q.texts = [])), "ghost")] : []),
+      ...markTools(p),
+      h("h3", {}, "Reorder pages"),
+      h("div", { className: "row wrap" },
+        button("◀ Earlier", () => movePage(-1), "ghost"),
+        button("Later ▶", () => movePage(1), "ghost"),
+        button("Reverse all", () => (remember(), project.pages.reverse(), (at = project.pages.length - 1 - at), show(true)), "ghost"),
+      ),
+      h("p", { className: "hint" }, "You can also drag the small pages on the left into a new order."),
       h("h3", {}, "Paper"),
       field("Print on", paper),
       ...(project.paper === "same"
@@ -530,8 +602,170 @@ export function studio(root: HTMLElement) {
             h("p", { className: "hint" }, "On the paper: drag the page to move it, and turn the mouse wheel to make it bigger or smaller."),
             button("Use this on every page", () => change((q) => (q.layout = { ...p.layout }), true), "ghost"),
           ]),
-      h("div", { className: "row" }, button("Start this page again", () => change((q) => Object.assign(q, { turns: 0, crop: null, filter: "original", brightness: 0, contrast: 0, texts: [], layout: { ...DEFAULT_LAYOUT } })), "ghost danger")),
+      h("div", { className: "row" }, button("Start this page again", () => change((q) => Object.assign(q, { turns: 0, crop: null, filter: "original", brightness: 0, contrast: 0, intensity: 1, marks: [], texts: [], layout: { ...DEFAULT_LAYOUT } })), "ghost danger")),
     );
+  }
+
+  // ── Drawing and marking ──
+
+  function movePage(by: number) {
+    const to = at + by;
+    if (to < 0 || to >= project.pages.length) return;
+    remember();
+    const [moved] = project.pages.splice(at, 1);
+    project.pages.splice(to, 0, moved);
+    at = to;
+    show(true);
+  }
+
+  /** Puts a mark on this page, or on every page. */
+  const addMark = (m: Mark, all: boolean) => change((q) => q.marks.push(structuredClone(m)), all);
+  const inkChips = (current: string, pick: (c: string) => void) =>
+    h("div", { className: "row wrap" }, ...INKS.map((c) => h("button", { type: "button", className: c === current ? "ink on" : "ink", style: `background:${c}`, title: c, "aria-label": `Colour ${c}`, onclick: () => pick(c) })));
+  const both = (m: () => Mark | null | undefined) =>
+    h("div", { className: "row wrap" },
+      button("Add to this page", () => { const x = m(); if (x) addMark(x, false); }, "main"),
+      ...(project.pages.length > 1 ? [button("Add to all pages", () => { const x = m(); if (x) addMark(x, true); }, "ghost")] : []),
+    );
+
+  function signPad() {
+    const canvas = h("canvas", { width: 300, height: 120, className: "signpad" });
+    const g = canvas.getContext("2d")!;
+    const strokes: [number, number][][] = [];
+    const redraw = () => {
+      g.clearRect(0, 0, 300, 120);
+      g.strokeStyle = "#111";
+      g.lineWidth = 2.2;
+      g.lineCap = g.lineJoin = "round";
+      for (const st of strokes) {
+        g.beginPath();
+        st.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+        if (st.length === 1) g.lineTo(st[0][0] + 0.1, st[0][1]);
+        g.stroke();
+      }
+    };
+    let cur: [number, number][] | null = null;
+    const at2 = (e: PointerEvent): [number, number] => {
+      const r = canvas.getBoundingClientRect();
+      return [((e.clientX - r.left) / r.width) * 300, ((e.clientY - r.top) / r.height) * 120];
+    };
+    canvas.addEventListener("pointerdown", (e) => ((cur = [at2(e)]), strokes.push(cur), canvas.setPointerCapture(e.pointerId), redraw()));
+    canvas.addEventListener("pointermove", (e) => cur && (cur.push(at2(e)), redraw()));
+    canvas.addEventListener("pointerup", () => (cur = null));
+    const use = () => {
+      const all = strokes.flat();
+      if (!all.length) return say("Draw your signature in the box first.", "bad");
+      const x0 = Math.min(...all.map((q) => q[0])), x1 = Math.max(...all.map((q) => q[0]));
+      const y0 = Math.min(...all.map((q) => q[1])), y1 = Math.max(...all.map((q) => q[1]));
+      const w = Math.max(1, x1 - x0), hh = Math.max(1, y1 - y0);
+      signature = { strokes: strokes.map((st) => st.map(([x, y]) => [(x - x0) / w, (y - y0) / hh] as [number, number])), aspect: w / hh };
+      say("Signature ready. Click on the page where it should go, then add it.", "good");
+      drawTools();
+    };
+    return h("div", {}, canvas, h("div", { className: "row wrap" }, button("Use this signature", use, "ghost"), button("Clear", () => (strokes.length = 0, redraw(), (signature = null), drawTools()), "ghost")));
+  }
+
+  function markTools(p: PageState): HTMLElement[] {
+    const out: HTMLElement[] = [
+      h("h3", {}, "Draw and mark"),
+      h("div", { className: "chips" }, ...MODES.map(([id, label]) => button(label, () => ((mode = mode === id ? "none" : id), (cropping = false), (view = "page"), show()), mode === id ? "chip on" : "chip"))),
+    ];
+    if (mode === "none") return out;
+    if (mode === "erase") {
+      const w = range(0.01, 0.1, pen.eraser, 0.005);
+      w.addEventListener("change", () => (pen.eraser = Number(w.value)));
+      out.push(h("p", { className: "hint" }, "Drag over what to remove. It is painted over with the paper's own colour."), field("Eraser size", w));
+    }
+    if (mode === "brush") {
+      const w = range(0.002, 0.03, pen.width, 0.001);
+      w.addEventListener("change", () => (pen.width = Number(w.value)));
+      out.push(h("p", { className: "hint" }, "Drag on the page to draw."), inkChips(pen.ink, (c) => ((pen.ink = c), drawTools())), field("Brush size", w));
+    }
+    if (mode === "erase" || mode === "brush") out.push(button("Undo last stroke", () => p.marks.some((m) => m.k === "erase" || m.k === "stroke") && change((q) => { for (let i = q.marks.length - 1; i >= 0; i--) if (q.marks[i].k === "erase" || q.marks[i].k === "stroke") return void q.marks.splice(i, 1); }), "ghost"));
+    if (mode === "text" || mode === "title") {
+      const title = mode === "title";
+      const input = h("input", { type: "text", placeholder: title ? "Title of the page" : "Type your text", value: title ? pen.title : pen.text });
+      input.addEventListener("input", () => (title ? (pen.title = input.value) : (pen.text = input.value)));
+      const size = range(0.015, 0.12, title ? Math.max(pen.size, 0.06) : pen.size, 0.005);
+      size.addEventListener("change", () => (pen.size = Number(size.value)));
+      out.push(
+        h("p", { className: "hint" }, title ? "A bold heading at the top of the page." : "Click on the page where it goes, then add it."),
+        field(title ? "Title" : "Text", input),
+        inkChips(pen.ink, (c) => ((pen.ink = c), drawTools())),
+        field("Text size", size),
+        both(() => {
+          const text = (title ? pen.title : pen.text).trim();
+          if (!text) return void say("Type the words first.", "bad");
+          return title
+            ? { k: "text", text, x: 0.5, y: 0.07, size: Math.max(pen.size, 0.06), colour: pen.ink, bold: true }
+            : { k: "text", text, x: placeAt?.[0] ?? 0.5, y: placeAt?.[1] ?? 0.5, size: pen.size, colour: pen.ink, bold: false };
+        }),
+      );
+    }
+    if (mode === "sign") {
+      const w = range(0.1, 0.6, 0.3, 0.01);
+      out.push(h("p", { className: "hint" }, "Draw your signature, then click on the page where it goes."), signPad());
+      if (signature) {
+        out.push(field("Signature size", w), both(() => (signature ? { k: "sign", strokes: signature.strokes, aspect: signature.aspect, x: placeAt?.[0] ?? 0.75, y: placeAt?.[1] ?? 0.88, w: Number(w.value), colour: "#0a2a8a" } : null)));
+      }
+    }
+    if (mode === "watermark") {
+      const text = h("input", { type: "text", placeholder: "Words across the page", value: pen.wmText });
+      text.addEventListener("input", () => (pen.wmText = text.value));
+      const faint = range(0.05, 0.6, pen.wmOpacity, 0.05);
+      faint.addEventListener("change", () => (pen.wmOpacity = Number(faint.value)));
+      const big = range(0.04, 0.2, pen.wmSize, 0.01);
+      big.addEventListener("change", () => (pen.wmSize = Number(big.value)));
+      const rep = tick("Repeat across the page", pen.wmRepeat);
+      rep.input.addEventListener("change", () => (pen.wmRepeat = rep.input.checked));
+      out.push(field("Words", text), field("Faintness", faint), field("Size", big), rep.row,
+        both(() => {
+          const t = pen.wmText.trim();
+          if (!t) return void say("Type the watermark words first.", "bad");
+          return { k: "mark", text: t, opacity: pen.wmOpacity, size: pen.wmSize, repeat: pen.wmRepeat };
+        }),
+      );
+    }
+    if (p.marks.length) out.push(button(`Remove all ${p.marks.length} mark${p.marks.length === 1 ? "" : "s"} from this page`, () => change((q) => (q.marks = [])), "ghost danger"));
+    return out;
+  }
+
+  // ── The page full size ──
+
+  async function viewFull() {
+    const p = project.pages[at];
+    if (!p) return;
+    const overlay = h("div", { className: "viewer", role: "dialog", "aria-label": "Page full size" });
+    const holder = h("div", { className: "viewer-page" });
+    overlay.append(holder);
+    let n = at;
+    const picture = async () => (await compose(project, project.pages[n], 2200, 2200)) as HTMLCanvasElement;
+    const draw = async () => {
+      holder.replaceChildren(await picture());
+      label.textContent = `Page ${n + 1} of ${project.pages.length}`;
+    };
+    const label = h("span", { className: "muted-label" });
+    const close = () => ((at = n), overlay.remove(), document.removeEventListener("keydown", keyed), show());
+    const keyed = (e: KeyboardEvent) => { if (e.key === "Escape") close(); else if (e.key === "ArrowRight" && n < project.pages.length - 1) (n++, void draw()); else if (e.key === "ArrowLeft" && n > 0) (n--, void draw()); };
+    document.addEventListener("keydown", keyed);
+    const bar2 = h("div", { className: "row wrap viewer-bar" },
+      button("Edit", close, "main"),
+      button("Save picture", () => void run(async () => save(`${baseName()} page ${n + 1}.png`, await encode(await picture(), "png"))), "ghost"),
+      button("Copy picture", () => void run(async () => {
+        const blob = await new Promise<Blob | null>((done) => void picture().then((c) => c.toBlob(done, "image/png")));
+        if (!blob) throw new Error("The picture couldn't be copied.");
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        say("The page picture is copied. Paste it into a message or a document.", "good");
+      }), "ghost"),
+      h("span", { className: "spacer" }),
+      label,
+      button("‹", () => n > 0 && (n--, void draw()), "ghost"),
+      button("›", () => n < project.pages.length - 1 && (n++, void draw()), "ghost"),
+      button("Close", close, "ghost"),
+    );
+    overlay.append(bar2);
+    document.body.append(overlay);
+    await draw();
   }
 
   // ── Printing and saving ──
@@ -621,6 +855,7 @@ export function studio(root: HTMLElement) {
     button("Add files", () => input.click(), "ghost"),
     button("Add a blank page", () => (remember(), project.pages.splice(at + 1, 0, blankPage(...(project.pages[at] ? ([project.pages[at].w, project.pages[at].h] as [number, number]) : A4_PT))), (at += 1), show(true)), "ghost"),
     undoButton,
+    button("View full size", () => void viewFull(), "ghost"),
     h("span", { className: "spacer" }),
     pageLabel,
     button("‹", () => ((at = Math.max(0, at - 1)), (cropping = false), show()), "ghost"),

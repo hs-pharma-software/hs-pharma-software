@@ -1,7 +1,7 @@
 /** Cleaning up scans and photos: crop, turn, filters. The same filters as the phone app. */
 import type { Box } from "./pdf.ts";
 
-export type Filter = "original" | "auto" | "white" | "text" | "grey" | "bw";
+export type Filter = "original" | "auto" | "white" | "text" | "grey" | "bw" | "lighten" | "vivid" | "warm" | "cool" | "sepia" | "receipt";
 
 export const FILTERS: [Filter, string][] = [
   ["original", "Original"],
@@ -10,6 +10,12 @@ export const FILTERS: [Filter, string][] = [
   ["text", "Clear text"],
   ["grey", "Grey"],
   ["bw", "Black & white"],
+  ["lighten", "Lighten"],
+  ["vivid", "Vivid colour"],
+  ["warm", "Warm"],
+  ["cool", "Cool"],
+  ["sepia", "Sepia"],
+  ["receipt", "Receipt"],
 ];
 
 export interface Edit {
@@ -21,9 +27,11 @@ export interface Edit {
   /** Both run from -1 to 1. */
   brightness: number;
   contrast: number;
+  /** How strongly the filter is applied, 0 to 1 (1 when missing). */
+  intensity?: number;
 }
 
-export const untouched = (): Edit => ({ filter: "original", turns: 0, crop: null, brightness: 0, contrast: 0 });
+export const untouched = (): Edit => ({ filter: "original", turns: 0, crop: null, brightness: 0, contrast: 0, intensity: 1 });
 
 type Pixels = { data: Uint8ClampedArray; width: number; height: number };
 const light = (d: Uint8ClampedArray, i: number) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
@@ -75,11 +83,37 @@ function paper({ data, width, height }: Pixels) {
   };
 }
 
-/** Applies the filter and the two sliders to the pixels, in place. */
-export function filterPixels(image: Pixels, edit: Pick<Edit, "filter" | "brightness" | "contrast">) {
+/** Applies the filter (at the chosen strength) and the two sliders to the pixels, in place. */
+export function filterPixels(image: Pixels, edit: Pick<Edit, "filter" | "brightness" | "contrast" | "intensity">) {
+  const k = edit.intensity === undefined ? 1 : Math.min(1, Math.max(0, edit.intensity));
+  if (edit.filter === "original" || k >= 1) return filterFull(image, edit);
+  // A weaker filter: the filtered picture is mixed with the original (the sliders stay at full strength).
+  const before = new Uint8ClampedArray(image.data);
+  filterFull(image, { ...edit, brightness: 0, contrast: 0 });
+  const d = image.data;
+  for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] = before[i + c] + (d[i + c] - before[i + c]) * k;
+  if (edit.brightness || edit.contrast) filterFull(image, { filter: "original", brightness: edit.brightness, contrast: edit.contrast });
+}
+
+function filterFull(image: Pixels, edit: Pick<Edit, "filter" | "brightness" | "contrast">) {
   const { data, width } = image;
   const { filter } = edit;
-  if (filter === "white" || filter === "text") {
+  if (filter === "lighten") for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c++) data[i + c] = 255 * Math.pow(data[i + c] / 255, 0.62);
+  if (filter === "vivid")
+    for (let i = 0; i < data.length; i += 4) {
+      const l = light(data, i);
+      for (let c = 0; c < 3; c++) data[i + c] = l + (data[i + c] - l) * 1.55;
+    }
+  if (filter === "warm") for (let i = 0; i < data.length; i += 4) ((data[i] *= 1.1), (data[i + 1] *= 1.02), (data[i + 2] *= 0.85));
+  if (filter === "cool") for (let i = 0; i < data.length; i += 4) ((data[i] *= 0.87), (data[i + 1] *= 1.0), (data[i + 2] *= 1.12));
+  if (filter === "sepia")
+    for (let i = 0; i < data.length; i += 4) {
+      const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+      data[i] = 0.393 * r + 0.769 * g + 0.189 * b;
+      data[i + 1] = 0.349 * r + 0.686 * g + 0.168 * b;
+      data[i + 2] = 0.272 * r + 0.534 * g + 0.131 * b;
+    }
+  if (filter === "white" || filter === "text" || filter === "receipt") {
     const bare = paper(image);
     for (let i = 0; i < data.length; i += 4) {
       const x = (i / 4) % width;
@@ -87,7 +121,8 @@ export function filterPixels(image: Pixels, edit: Pick<Edit, "filter" | "brightn
       const r = (data[i] * 255) / bare(x, y, 0);
       const g = (data[i + 1] * 255) / bare(x, y, 1);
       const b = (data[i + 2] * 255) / bare(x, y, 2);
-      if (filter === "text") data[i] = data[i + 1] = data[i + 2] = ((0.299 * r + 0.587 * g + 0.114 * b - 100) * 255) / 105;
+      if (filter === "receipt") data[i] = data[i + 1] = data[i + 2] = (0.299 * r + 0.587 * g + 0.114 * b) > 170 ? 255 : (0.299 * r + 0.587 * g + 0.114 * b) * 0.35;
+      else if (filter === "text") data[i] = data[i + 1] = data[i + 2] = ((0.299 * r + 0.587 * g + 0.114 * b - 100) * 255) / 105;
       else {
         data[i] = ((r - 35) * 255) / 195;
         data[i + 1] = ((g - 35) * 255) / 195;

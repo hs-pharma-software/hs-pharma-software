@@ -36,6 +36,14 @@ export interface TextEdit {
   cover: string;
 }
 
+/** Things drawn on a page. Places are shares of the page's width and height, as the page is stored (before turning or cropping). */
+export type Mark =
+  | { k: "stroke"; pts: [number, number][]; colour: string; w: number }
+  | { k: "erase"; pts: [number, number][]; w: number }
+  | { k: "text"; text: string; x: number; y: number; size: number; colour: string; bold: boolean }
+  | { k: "sign"; strokes: [number, number][][]; aspect: number; x: number; y: number; w: number; colour: string }
+  | { k: "mark"; text: string; opacity: number; size: number; repeat: boolean };
+
 export interface PageState {
   /** Which opened file the page comes from; -1 for a blank page. */
   src: number;
@@ -49,6 +57,10 @@ export interface PageState {
   filter: Filter;
   brightness: number;
   contrast: number;
+  /** How strongly the filter is applied, 0 to 1. */
+  intensity: number;
+  /** Drawing, signature, words and watermark put on the page. */
+  marks: Mark[];
   /** Where the page sits on the paper, when a paper size is chosen. */
   layout: Layout;
   texts: TextEdit[];
@@ -86,7 +98,7 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfDoc> {
   }
 }
 
-export const blankPage = (w: number, h: number): PageState => ({ src: -1, index: 0, w, h, turns: 0, crop: null, filter: "original", brightness: 0, contrast: 0, layout: { ...DEFAULT_LAYOUT }, texts: [] });
+export const blankPage = (w: number, h: number): PageState => ({ src: -1, index: 0, w, h, turns: 0, crop: null, filter: "original", brightness: 0, contrast: 0, intensity: 1, marks: [], layout: { ...DEFAULT_LAYOUT }, texts: [] });
 
 /** The pages a file adds. A picture becomes one page, about as big as it would print at 150 dots to the inch, but never bigger than A4. */
 export async function pagesOf(source: Source, id: number): Promise<PageState[]> {
@@ -137,7 +149,7 @@ export function sheetOf(paper: string, p: PageState) {
   return { width: sheet[0], height: sheet[1], turn, rect: place(sheet[0], sheet[1], rw, rh, p.layout) };
 }
 
-export const needsPicture = (p: PageState) => p.filter !== "original" || p.brightness !== 0 || p.contrast !== 0 || p.texts.length > 0;
+export const needsPicture = (p: PageState) => p.filter !== "original" || p.brightness !== 0 || p.contrast !== 0 || p.texts.length > 0 || p.marks.length > 0;
 
 // ── Drawing a page ──
 
@@ -208,6 +220,83 @@ export function paintTexts(canvas: HTMLCanvasElement, texts: TextEdit[]) {
   }
 }
 
+/** The colour of the paper beside a smudge: the average of the light pixels in a ring around the strokes. */
+function paperAround(g: CanvasRenderingContext2D, W: number, H: number, pts: [number, number][], r: number): string {
+  const xs = pts.map((p) => p[0] * W), ys = pts.map((p) => p[1] * H);
+  const x0 = Math.max(0, Math.floor(Math.min(...xs) - r * 2.5)), y0 = Math.max(0, Math.floor(Math.min(...ys) - r * 2.5));
+  const x1 = Math.min(W, Math.ceil(Math.max(...xs) + r * 2.5)), y1 = Math.min(H, Math.ceil(Math.max(...ys) + r * 2.5));
+  const w = x1 - x0, h = y1 - y0;
+  if (w < 1 || h < 1) return "#fff";
+  const { data } = g.getImageData(x0, y0, w, h);
+  const lights: number[][] = [];
+  for (let i = 0; i < data.length; i += 4) lights.push([data[i], data[i + 1], data[i + 2]]);
+  lights.sort((a, b) => a[0] + a[1] + a[2] - (b[0] + b[1] + b[2]));
+  const top = lights.slice(Math.floor(lights.length * 0.5));
+  const sum = [0, 0, 0];
+  for (const c of top) for (let k = 0; k < 3; k++) sum[k] += c[k];
+  const n = top.length || 1;
+  return `rgb(${Math.round(sum[0] / n)},${Math.round(sum[1] / n)},${Math.round(sum[2] / n)})`;
+}
+
+function line(g: CanvasRenderingContext2D, pts: [number, number][], W: number, H: number) {
+  g.beginPath();
+  pts.forEach(([x, y], i) => (i ? g.lineTo(x * W, y * H) : g.moveTo(x * W, y * H)));
+  if (pts.length === 1) g.lineTo(pts[0][0] * W + 0.01, pts[0][1] * H);
+  g.stroke();
+}
+
+/** Paints the marks on a page picture. */
+export function paintMarks(canvas: HTMLCanvasElement, marks: Mark[]) {
+  const g = canvas.getContext("2d", { willReadFrequently: true })!;
+  const W = canvas.width, H = canvas.height;
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  for (const m of marks) {
+    g.save();
+    if (m.k === "erase" && m.pts.length) {
+      g.strokeStyle = paperAround(g, W, H, m.pts, (m.w * W) / 2);
+      g.lineWidth = m.w * W;
+      line(g, m.pts, W, H);
+    } else if (m.k === "stroke" && m.pts.length) {
+      g.strokeStyle = m.colour;
+      g.lineWidth = m.w * W;
+      line(g, m.pts, W, H);
+    } else if (m.k === "text") {
+      const rtl = isRtl(m.text);
+      g.fillStyle = m.colour;
+      g.font = `${m.bold ? "bold " : ""}${m.size * H}px ${rtl ? urduStack("sans-serif") : "sans-serif"}`;
+      g.direction = rtl ? "rtl" : "ltr";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(m.text, m.x * W, m.y * H);
+    } else if (m.k === "sign") {
+      const bw = m.w * W, bh = bw / m.aspect;
+      g.strokeStyle = m.colour;
+      g.lineWidth = Math.max(1.5, bw * 0.012);
+      for (const s of m.strokes) line(g, s.map(([x, y]) => [m.x - m.w / 2 + x * m.w, (m.y * H - bh / 2 + y * bh) / H] as [number, number]), W, H);
+    } else if (m.k === "mark") {
+      g.globalAlpha = m.opacity;
+      g.fillStyle = "#888";
+      const rtl = isRtl(m.text);
+      g.font = `bold ${m.size * W}px ${rtl ? urduStack("sans-serif") : "sans-serif"}`;
+      g.direction = rtl ? "rtl" : "ltr";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      if (!m.repeat) {
+        g.translate(W / 2, H / 2);
+        g.rotate(-Math.PI / 6);
+        g.fillText(m.text, 0, 0);
+      } else {
+        const step = Math.max(m.size * W * 3.5, 40);
+        g.rotate(-Math.PI / 6);
+        const reach = Math.hypot(W, H);
+        for (let y = -reach; y < reach; y += step * 0.8) for (let x = -reach; x < reach; x += step * 1.4) g.fillText(m.text, x, y);
+      }
+    }
+    g.restore();
+  }
+}
+
 /** The page the way it will print: texts changed, turned, cropped and filtered. `width` is the dots across the whole page. */
 export async function compose(project: Project, p: PageState, width: number, most: number, keep = true) {
   const base = keep ? await baseCanvas(project, p, width) : await renderBase(project, p, width);
@@ -220,7 +309,17 @@ export async function compose(project: Project, p: PageState, width: number, mos
     source.getContext("2d")!.drawImage(base, 0, 0);
     paintTexts(source, p.texts);
   }
-  return draw(source, { filter: p.filter, turns: p.turns, crop: p.crop, brightness: p.brightness, contrast: p.contrast }, most);
+  if (p.marks.length) {
+    if (source === base) {
+      source = document.createElement("canvas");
+      source.width = base.width;
+      source.height = base.height;
+      source.getContext("2d")!.drawImage(base, 0, 0);
+    }
+    if (p.marks.some((m) => (m.k === "text" || m.k === "mark") && isRtl(m.text))) await prepareUrdu();
+    paintMarks(source, p.marks);
+  }
+  return draw(source, { filter: p.filter, turns: p.turns, crop: p.crop, brightness: p.brightness, contrast: p.contrast, intensity: p.intensity }, most);
 }
 
 // ── Text on a page ──
