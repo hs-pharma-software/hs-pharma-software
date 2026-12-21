@@ -246,14 +246,14 @@ export function photos(root: HTMLElement) {
       const x = box.x * scale, y = box.y * scale, bw = box.w * scale, bh = box.h * scale;
       if (which !== null && pictures[which]) ctx.drawImage(render(pictures[which], box, 90), x, y, bw, bh);
       else {
-        ctx.fillStyle = "#f4eefa";
+        ctx.fillStyle = "#eefafa";
         ctx.fillRect(x, y, bw, bh);
-        ctx.fillStyle = "#9a7ab5";
+        ctx.fillStyle = "#508f90";
         ctx.font = "13px sans-serif";
         ctx.textAlign = "center";
         ctx.fillText("empty", x + bw / 2, y + bh / 2);
       }
-      ctx.strokeStyle = "#c9a8e0";
+      ctx.strokeStyle = "#9ddbdc";
       ctx.lineWidth = 1;
       ctx.strokeRect(x, y, bw, bh);
     });

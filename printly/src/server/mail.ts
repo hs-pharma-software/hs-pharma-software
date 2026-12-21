@@ -34,9 +34,9 @@ It expires in ${minutes} minutes. If you did not ask to reset your password, ign
 
 Never share this code. PrintLey staff will never ask you for it.`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:auto;color:#2b3040">
-<p style="font-size:18px;font-weight:bold;color:#4b0487">PrintLey</p>
+<p style="font-size:18px;font-weight:bold;color:#005456">PrintLey</p>
 <p>Your password reset code is:</p>
-<p style="font-size:32px;font-weight:bold;letter-spacing:6px;color:#4b0487;margin:16px 0">${esc(code)}</p>
+<p style="font-size:32px;font-weight:bold;letter-spacing:6px;color:#005456;margin:16px 0">${esc(code)}</p>
 <p>It expires in ${minutes} minutes.</p>
 <p style="color:#5d6375;font-size:13px">If you did not ask to reset your password, ignore this email: your password stays the same. Never share this code; PrintLey staff will never ask you for it.</p>
 </div>`;

@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   title: { default: `${brand.name}: Scan, Pay, Print`, template: `%s · ${brand.shortName}` },
   description: "Scan the QR on the counter, upload your file, pay and collect your pages. No app, no sending files to the shopkeeper.",
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#4b0487" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#005456" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
